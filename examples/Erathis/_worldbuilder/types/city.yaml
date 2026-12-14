@@ -1,0 +1,14 @@
+name: City
+extends: place
+icon: city
+color: "#edae49"
+template: "Templates/City.md"
+dates: { start: Founded, end: Destroyed }
+fields:
+  population: { type: number, temporal: linear }
+  ruler: { type: link, target: [ character, faction ], relation: "ruled by", temporal: step }
+  allies: { type: links, target: [ city, faction ], relation: "allied with", symmetric: true }
+  size: { type: enum, values: [ hamlet, village, town, city, metropolis ] }
+  secret-agenda: { type: text, secret: true }
+map:
+  marker: { size: "by population" }

@@ -1,0 +1,397 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { compileQuery, newNoteText, Vault, type Cursor, type MapInfo, type Mutation } from "@worldbuilder/core";
+import { Explorer } from "./Explorer.tsx";
+import { MapView, type LayerState, type LinkSettings, type MapTarget } from "./MapView.tsx";
+import { NotePanel } from "./NotePanel.tsx";
+import { NewNoteDialog, type NewNoteRequest } from "./NewNoteDialog.tsx";
+import { FilterBar, buildQuery, EMPTY_FILTER, type FilterState } from "./FilterBar.tsx";
+import { LayersPanel, LinksPanel } from "./LayersPanel.tsx";
+import { QuickSwitcher } from "./QuickSwitcher.tsx";
+import { SchemaEditor } from "./SchemaEditor.tsx";
+import { AssetManager } from "./AssetManager.tsx";
+import { TimeBar, type SyncGroup } from "./TimeBar.tsx";
+import { Timeline } from "./Timeline.tsx";
+import { CalendarEditor } from "./CalendarEditor.tsx";
+import { mapStartCursor } from "./timeui.ts";
+import { isTauri, openVault, type VaultInfo } from "./platform.ts";
+import { useVaultVersion } from "./util.ts";
+
+type Status = { text: string; kind: "info" | "error" } | null;
+
+export function App() {
+  const [vault, setVault] = useState<Vault | null>(null);
+  const [info, setInfo] = useState<VaultInfo | null>(null);
+  const [phase, setPhase] = useState<"starting" | "welcome" | "loading" | "ready">("starting");
+  const [loadInfo, setLoadInfo] = useState("");
+  const [status, setStatus] = useState<Status>(null);
+  const version = useVaultVersion(vault);
+
+  const open = useCallback(async (pick: boolean) => {
+    try {
+      const o = await openVault({ pick });
+      if (!o) { setPhase((p) => (p === "starting" ? "welcome" : p)); return; }
+      setPhase("loading");
+      const v = new Vault(o.fs);
+      const r = await v.load();
+      v.watch();
+      setVault((old) => { old?.close(); return v; });
+      setInfo(o.info);
+      setLoadInfo(`${r.notes} notes indexed in ${Math.round(r.ms)} ms`);
+      setPhase("ready");
+      if (import.meta.env.DEV) (window as any).__wb = { vault: v };
+    } catch (e) {
+      setStatus({ text: "Couldn't open the vault: " + (e instanceof Error ? e.message : String(e)), kind: "error" });
+      setPhase("welcome");
+    }
+  }, []);
+
+  useEffect(() => { void open(false); }, [open]);
+
+  if (phase === "starting" || phase === "loading") return <div className="center muted">{phase === "loading" ? "Indexing vault…" : ""}</div>;
+  if (phase === "welcome" || !vault || !info) {
+    return (
+      <div className="center welcome">
+        <h1>Worldbuilder</h1>
+        <p>Open an Obsidian vault, or any folder of Markdown notes. Notes stay as plain files: you can keep editing them in Obsidian.</p>
+        <button className="primary" onClick={() => open(true)}>Open vault folder…</button>
+        {status && <div className={"banner " + status.kind}>{status.text}</div>}
+      </div>
+    );
+  }
+  return <Workspace key={info.root} vault={vault} info={info} version={version} loadInfo={loadInfo} status={status} setStatus={setStatus} onOpenVault={() => open(true)} />;
+}
+
+interface WorkspaceProps {
+  vault: Vault; info: VaultInfo; version: number; loadInfo: string;
+  status: Status; setStatus: (s: Status) => void; onOpenVault: () => void;
+}
+
+const DEFAULT_LINKS: LinkSettings = { on: false, mode: "selected", hops: 2, body: true, properties: true, embeds: false };
+const store = {
+  get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or disabled */ } },
+};
+const layersKey = (root: string, map: string) => `wb.layers:${root}:${map}`;
+function loadLayers(root: string, map: string, info?: MapInfo, types: string[] = []): LayerState {
+  const raw = store.get<{ hidden: string[]; opacity: Record<string, number>; order: string[]; labels: boolean } | null>(layersKey(root, map), null);
+  if (raw) return { hidden: new Set(raw.hidden), opacity: raw.opacity ?? {}, order: raw.order ?? [], labels: raw.labels ?? true };
+  // a map note's `layers` list names the types shown at first; "labels" switches names on
+  const listed = info?.layers;
+  return {
+    hidden: new Set(listed ? types.filter((t) => !listed.includes(t)) : []),
+    opacity: {}, order: [], labels: listed ? listed.includes("labels") || !listed.length : true,
+  };
+}
+
+function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVault }: WorkspaceProps) {
+  // parents before children: world, varn, drowned-lantern
+  const spaces = useMemo(() => vault.spaces().sort((a, b) => vault.spaceChain(a).join("\u0000").localeCompare(vault.spaceChain(b).join("\u0000"))), [vault, version]);
+  const allMaps = useMemo(() => vault.maps(), [vault, version]);
+  const firstMapOf = useCallback((space: string) => vault.maps(space)[0]?.path, [vault]);
+
+  // which map: a map note, or a space without one
+  const [where, setWhere] = useState<{ space: string; mapPath?: string }>(() => {
+    const saved = store.get<{ space: string; mapPath?: string } | null>(`wb.map:${info.root}`, null);
+    if (saved && (saved.mapPath ? vault.get(saved.mapPath) : true)) return saved;
+    const s = vault.placed(vault.defaultSpace).length ? vault.defaultSpace : vault.spaces().find((x) => vault.placed(x).length) ?? vault.defaultSpace;
+    return { space: s, mapPath: vault.maps(s)[0]?.path };
+  });
+  // the chosen map note; if it's gone (deleted, renamed) or none was chosen, the space's first map
+  const mapInfo = useMemo(() => (where.mapPath ? allMaps.find((m) => m.path === where.mapPath) : undefined) ?? allMaps.find((m) => m.space === where.space),
+    [allMaps, where.mapPath, where.space]);
+  // a map note whose space was edited moves the view with it
+  const space = mapInfo?.space ?? where.space;
+  const target = useMemo<MapTarget>(() => ({ space, info: mapInfo }), [space, mapInfo]);
+  const mapKey = mapInfo?.path ?? "space:" + space;
+  useEffect(() => store.set(`wb.map:${info.root}`, where), [where, info.root]);
+  const goSpace = useCallback((s: string) => setWhere({ space: s, mapPath: firstMapOf(s) }), [firstMapOf]);
+  const goMap = useCallback((path: string) => { const m = vault.maps().find((x) => x.path === path); if (m) setWhere({ space: m.space, mapPath: m.path }); }, [vault]);
+
+  // ---- time: one cursor per sync group, plus a private one for a bar set to "None"
+  const [viewMode, setViewMode] = useState<"map" | "timeline" | "split">(() => store.get(`wb.view:${info.root}`, "map"));
+  useEffect(() => store.set(`wb.view:${info.root}`, viewMode), [viewMode, info.root]);
+  const initialCursor = (): Cursor => mapStartCursor(vault, mapInfo?.date) ?? vault.present() ?? null;
+  const [cursors, setCursors] = useState<{ main: Cursor; map: Cursor; timeline: Cursor }>(() => {
+    const saved = store.get<{ main: Cursor; map: Cursor; timeline: Cursor } | null>(`wb.time:${info.root}`, null);
+    if (saved) return saved;
+    const c = initialCursor();
+    return { main: c, map: c, timeline: c };
+  });
+  const [sync, setSync] = useState<{ map: SyncGroup; timeline: SyncGroup }>(() => store.get(`wb.sync:${info.root}`, { map: "main", timeline: "main" }));
+  const [windowDays, setWindowDays] = useState<number | null>(() => { const w = store.get<number | null | "all">(`wb.window:${info.root}`, null); return w === "all" ? Infinity : w; });
+  useEffect(() => { const t = setTimeout(() => store.set(`wb.time:${info.root}`, cursors), 400); return () => clearTimeout(t); }, [cursors, info.root]);
+  useEffect(() => store.set(`wb.sync:${info.root}`, sync), [sync, info.root]);
+  useEffect(() => store.set(`wb.window:${info.root}`, windowDays === Infinity ? "all" : windowDays), [windowDays, info.root]);
+  const mapCursor = sync.map === "main" ? cursors.main : cursors.map;
+  const timelineCursor = sync.timeline === "main" ? cursors.main : cursors.timeline;
+  const setMapCursor = useCallback((t: Cursor) => setCursors((c) => (sync.map === "main" ? { ...c, main: t } : { ...c, map: t })), [sync.map]);
+  const setTimelineCursor = useCallback((t: Cursor) => setCursors((c) => (sync.timeline === "main" ? { ...c, main: t } : { ...c, timeline: t })), [sync.timeline]);
+  // a map note with a `date` opens at that date
+  const lastMap = useRef(mapKey);
+  useEffect(() => {
+    if (lastMap.current === mapKey) return;
+    lastMap.current = mapKey;
+    const c = mapStartCursor(vault, mapInfo?.date);
+    if (c !== undefined) setMapCursor(c);
+  }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [selected, setSelected] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FilterState>(() => ({ ...EMPTY_FILTER, ...store.get(`wb.filter:${info.root}`, {}) }));
+  useEffect(() => store.set(`wb.filter:${info.root}`, filter), [filter, info.root]);
+  const [links, setLinks] = useState<LinkSettings>(() => ({ ...DEFAULT_LINKS, ...store.get(`wb.links:${info.root}`, {}) }));
+  useEffect(() => store.set(`wb.links:${info.root}`, links), [links, info.root]);
+  const placedHere = useMemo(() => vault.placed(space), [vault, version, space]);
+  const typeCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of placedHere) m.set(n.type, (m.get(n.type) ?? 0) + 1);
+    return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [placedHere]);
+  const [layers, setLayersState] = useState<LayerState>(() => loadLayers(info.root, mapKey, mapInfo, typeCounts.map(([t]) => t)));
+  useEffect(() => { setLayersState(loadLayers(info.root, mapKey, mapInfo, typeCounts.map(([t]) => t))); }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const setLayers = (l: LayerState) => { setLayersState(l); store.set(layersKey(info.root, mapKey), { hidden: [...l.hidden], opacity: l.opacity, order: l.order, labels: l.labels }); };
+
+  const [focus, setFocus] = useState<{ path: string; nonce: number } | null>(null);
+  const [newNote, setNewNote] = useState<NewNoteRequest | null>(null);
+  const [switcher, setSwitcher] = useState(false);
+  const [schemaEditor, setSchemaEditor] = useState<string | null>(null);
+  const [assets, setAssets] = useState(false);
+  const [calendarEditor, setCalendarEditor] = useState(false);
+  const [searchNonce, setSearchNonce] = useState(0);
+
+  // the combined filter for this map
+  const query = useMemo(() => buildQuery(filter, mapInfo?.defaultFilter), [filter, mapInfo?.defaultFilter]);
+  // filters see properties at the cursor: recompile when it moves (cheap)
+  const compiled = useMemo(() => compileQuery(query, vault.queryContext(mapCursor)), [query, vault, version, mapCursor]);
+  const match = compiled.ok && !compiled.empty ? compiled.test : null;
+  const compiledTl = useMemo(() => (timelineCursor === mapCursor ? compiled : compileQuery(query, vault.queryContext(timelineCursor))), [compiled, query, vault, version, timelineCursor, mapCursor]);
+  const matchTl = compiledTl.ok && !compiledTl.empty ? compiledTl.test : null;
+  const queryError = compiled.ok ? null : `Filter not applied: ${compiled.error}`;
+  const shownNow = useMemo(() => vault.placedAt(space, mapCursor), [vault, version, space, mapCursor]);
+  const shownCount = useMemo(() => shownNow.filter(({ n }) => !layers.hidden.has(n.type) && (!match || match(n))).length, [shownNow, layers, match]);
+  const allTypes = useMemo(() => [...new Set([...vault.schemas.types(), ...[...vault.notes.values()].map((n) => n.type)])].sort(), [vault, version]);
+
+  const run = useCallback(async (label: string, ms: Mutation[]) => {
+    const r = await vault.apply(label, ms);
+    if (!r.ok) setStatus({ text: r.error, kind: "error" });
+    else if (r.entry.changes.length) setStatus({ text: label, kind: "info" });
+    return r.ok;
+  }, [vault, setStatus]);
+
+  const undo = useCallback(async () => {
+    const label = vault.undoLabel();
+    if (!label) return;
+    const r = await vault.undo();
+    setStatus(r.ok ? { text: `Undid: ${label}`, kind: "info" } : { text: r.error, kind: "error" });
+  }, [vault, setStatus]);
+  const redo = useCallback(async () => {
+    const label = vault.redoLabel();
+    if (!label) return;
+    const r = await vault.redo();
+    setStatus(r.ok ? { text: `Redid: ${label}`, kind: "info" } : { text: r.error, kind: "error" });
+  }, [vault, setStatus]);
+
+  // keyboard: undo/redo, quick switcher, search, links
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const typing = t instanceof Element && !!t.closest(".cm-editor, input, textarea, select, [contenteditable=true]");
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === "o") { e.preventDefault(); setSwitcher(true); return; }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "f") { e.preventDefault(); setSearchNonce(Date.now()); return; }
+      if (typing) return;
+      if (!(e.ctrlKey || e.metaKey) && !e.altKey && k === "l") { setLinks((l) => ({ ...l, on: !l.on })); return; }
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); void undo(); }
+      else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); void redo(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
+
+  const openNote = useCallback((path: string) => {
+    setSelected(path);
+    const n = vault.get(path);
+    if (n?.place && n.place.space !== space) goSpace(n.place.space);
+  }, [vault, space, goSpace]);
+
+  const title = (path: string) => vault.get(path)?.title ?? path;
+  const onMove = useCallback((path: string, x: number, y: number, key: string) =>
+    run(`Move ${title(path)}${key !== "coords" ? ` (${key})` : ""}`, [{ kind: "setProperty", path, key, value: [x, y] }]), [run]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onPlace = useCallback((path: string, sp: string, x: number, y: number) => {
+    const n = vault.get(path);
+    if (!n) return;
+    const ms: Mutation[] = [];
+    if ((n.place?.space ?? null) !== sp || (n.data.space === undefined && sp !== vault.defaultSpace)) ms.push({ kind: "setProperty", path, key: "space", value: sp });
+    ms.push({ kind: "setProperty", path, key: "coords", value: [x, y] });
+    if (n.data["map-hidden"] === true) ms.push({ kind: "deleteProperty", path, key: "map-hidden" });
+    void run(`${n.place ? "Move" : "Place"} ${n.title} on the map`, ms).then((ok) => ok && setSelected(path));
+  }, [vault, run]);
+
+  const onSaveBody = useCallback(async (path: string, text: string, base: string) => {
+    const r = await vault.apply(`Edit text of ${title(path)}`, [{ kind: "setBody", path, body: text, baseBody: base }]);
+    if (r.ok) return "ok" as const;
+    if (/changed elsewhere/.test(r.error)) return "conflict" as const;
+    setStatus({ text: r.error, kind: "error" });
+    return "error" as const;
+  }, [vault, setStatus]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** New note: the type's template (if any) plus type, space, coords and any dates from the timeline. */
+  const create = async (path: string, name: string, type: string, req: NewNoteRequest = newNote!) => {
+    const props: Record<string, unknown> = { type, ...req.props };
+    if (req.x !== undefined) { if (req.space !== vault.defaultSpace) props.space = req.space; props.coords = [req.x, req.y]; }
+    let body = `# ${name}\n`;
+    const tpl = vault.schemas.resolve(type)?.template;
+    // the note's own date if it has one (a new session), else the time cursor
+    const own = req.props?.["fc-date"];
+    const ownDay = typeof own === "string" ? vault.calendars.parse(own) : undefined;
+    const worldDate = ownDay && !("error" in ownDay) ? vault.calendars.format(ownDay.from, ownDay.precision) : mapCursor === null ? "" : vault.calendars.format(Math.floor(mapCursor));
+    if (tpl) {
+      const tp = vault.resolve(tpl.replace(/\.md$/i, "")) ?? vault.resolve(tpl);
+      const tn = tp ? vault.get(tp) : undefined;
+      if (tn) body = tn.text.replace(/\{\{\s*title\s*\}\}|<%\s*tp\.file\.title\s*%>/g, name).replace(/\{\{\s*date\s*\}\}/g, new Date().toISOString().slice(0, 10))
+        .replace(/\{\{\s*world-date\s*\}\}/g, worldDate).replace(/\{\{\s*space\s*\}\}/g, req.space ?? "").replace(/\{\{\s*x\s*\}\}/g, String(req.x ?? "")).replace(/\{\{\s*y\s*\}\}/g, String(req.y ?? ""));
+      else setStatus({ text: `The ${type} template "${tpl}" wasn't found; created a plain note`, kind: "error" });
+    }
+    setNewNote(null);
+    if (await run(`Create ${name}`, [{ kind: "create", path, text: newNoteText(props, body) }])) setSelected(path);
+  };
+
+  /** The next session note: numbered, played today, starting where the last one ended in-world. */
+  const newSession = () => {
+    const list = vault.time.sessions(vault.notes.values());
+    const num = Math.max(0, ...list.map((n) => (typeof n.data.session === "number" ? n.data.session : 0))) + 1;
+    const last = vault.time.lastSession(vault.notes.values());
+    const props: Record<string, unknown> = { session: num, "played-on": new Date().toISOString().slice(0, 10) };
+    if (last) props["fc-date"] = vault.calendars.fc(last.day, "day", vault.time.noteTime(last.note).calendar);
+    const folder = list.at(-1)?.folder ?? "Sessions";
+    let name = `Session ${num}`;
+    while (vault.get(`${folder ? folder + "/" : ""}${name}.md`)) name += " (new)";
+    void create(`${folder ? folder + "/" : ""}${name}.md`, name, "session", { props });
+  };
+
+  const trash = async (path: string) => {
+    if (!confirm(`Move "${title(path)}" to the vault's .trash folder? You can undo this.`)) return;
+    if (await run(`Delete ${title(path)}`, [{ kind: "trash", path }])) setSelected(null);
+  };
+
+  const timeErrors = vault.timeErrors();
+  const drift = vault.calendarDrift();
+  const chain = vault.spaceChain(space);
+  const ext = vault.lastExternalChange;
+  const configErrors = vault.config.errors;
+
+  return (
+    <div className="app">
+      <header className="toolbar">
+        <strong className="vault-name" title={info.root}>{info.name}</strong>
+        <label className="space-select">Map
+          <select value={mapInfo ? mapInfo.path : "space:" + space} aria-label="Map"
+            onChange={(e) => { const v = e.target.value; if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }}>
+            {spaces.map((s) => {
+              const maps = allMaps.filter((m) => m.space === s);
+              const units = vault.spaceDef(s).units;
+              return (
+                <optgroup key={s} label={`${s}${units ? ` (${units})` : ""}`}>
+                  {maps.map((m) => <option key={m.path} value={m.path}>{m.title}</option>)}
+                  {!maps.length && <option value={"space:" + s}>{s} (no map note)</option>}
+                </optgroup>
+              );
+            })}
+          </select>
+        </label>
+        <nav className="crumbs" aria-label="Map breadcrumb">
+          {chain.map((s, i) => {
+            const last = i === chain.length - 1;
+            const label = last ? (mapInfo?.title ?? s) : (vault.maps(s)[0]?.title ?? s);
+            return (
+              <span key={s}>
+                {i > 0 && <span className="sep">›</span>}
+                {last ? <b>{label}</b> : <button className="crumb" onClick={() => goSpace(s)} title={`Up to ${label}`}>{label}</button>}
+              </span>
+            );
+          })}
+          {vault.childSpaces(space).length > 0 && (
+            <select className="drill" value="" aria-label="Open a map inside this one" onChange={(e) => e.target.value && goSpace(e.target.value)}>
+              <option value="">↓ Inside…</option>
+              {vault.childSpaces(space).map((c) => <option key={c.name} value={c.name}>{vault.maps(c.name)[0]?.title ?? c.name}</option>)}
+            </select>
+          )}
+        </nav>
+        <div className="spacer" />
+        <button onClick={() => setSwitcher(true)} title="Quick switcher (Ctrl+O)">Go to…</button>
+        <button onClick={() => setSchemaEditor(selected ? vault.get(selected)?.type ?? "" : "")} title="Type schemas">Types</button>
+        <button onClick={() => setAssets(true)} title="Marker icons for this world">Icons</button>
+        <button onClick={() => setCalendarEditor(true)} title="Calendars of this world">Calendars</button>
+        <div className="seg" role="group" aria-label="View">
+          <button className={viewMode === "map" ? "on" : ""} onClick={() => setViewMode("map")}>Map</button>
+          <button className={viewMode === "timeline" ? "on" : ""} onClick={() => setViewMode("timeline")}>Timeline</button>
+          <button className={viewMode === "split" ? "on" : ""} onClick={() => setViewMode("split")} title="Map above, timeline below">Both</button>
+        </div>
+        <button onClick={undo} disabled={!vault.canUndo()} title={vault.canUndo() ? `Undo: ${vault.undoLabel()} (Ctrl+Z)` : "Nothing to undo"}>Undo</button>
+        <button onClick={redo} disabled={!vault.canRedo()} title={vault.canRedo() ? `Redo: ${vault.redoLabel()} (Ctrl+Shift+Z)` : "Nothing to redo"}>Redo</button>
+        {isTauri() && <button onClick={onOpenVault}>Open vault…</button>}
+      </header>
+      <div className="toolbar second">
+        <FilterBar vault={vault} version={version} pool={placedHere} filter={filter} onChange={setFilter} mapDefault={mapInfo?.defaultFilter} error={queryError} />
+        <div className="spacer" />
+        <LayersPanel vault={vault} types={typeCounts} layers={layers} onChange={setLayers} />
+        <LinksPanel links={links} onChange={setLinks} />
+      </div>
+      {configErrors.length > 0 && <div className="banner warn slim">_worldbuilder/config.yaml: {configErrors.join("; ")}</div>}
+      {timeErrors.length > 0 && <div className="banner warn slim">Time settings: {timeErrors.join("; ")}</div>}
+      {drift.length > 0 && <div className="banner warn slim">Calendarium's {drift.map((d) => d.name).join(", ")} changed since it was imported. <button onClick={() => setCalendarEditor(true)}>Review in Calendars</button></div>}
+      <main className="panes">
+        <Explorer vault={vault} version={version} selected={selected} onOpen={openNote} onNewNote={() => setNewNote({})}
+          match={match} onFilterMap={(q) => setFilter({ ...filter, advanced: q })} searchNonce={searchNonce} />
+        <div className={"center-pane view-" + viewMode}>
+          {viewMode !== "timeline" && (
+            <div className="map-col">
+              <div className="map-pane">
+                <MapView vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={links} focus={focus}
+                  cursor={mapCursor} windowDays={windowDays}
+                  onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace} />
+                <div className="map-hint">Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
+              </div>
+              <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
+                windowDays={windowDays} onWindow={setWindowDays} what="map" />
+            </div>
+          )}
+          {viewMode !== "map" && (
+            <div className="timeline-col">
+              <Timeline vault={vault} version={version} cursor={timelineCursor} onCursor={setTimelineCursor} match={matchTl} selected={selected} onSelect={openNote}
+                run={run} onNewSession={newSession}
+                onCreate={(type, fcDate, fcEnd) => setNewNote({ type, folder: "History", props: { "fc-date": fcDate, ...(fcEnd ? { "fc-end": fcEnd } : {}) }, what: fcEnd ? `from ${fcDate} to ${fcEnd}` : `on ${fcDate}` })} />
+              {(viewMode === "timeline" || sync.timeline === "none") && (
+                <TimeBar vault={vault} version={version} cursor={timelineCursor} onChange={setTimelineCursor} sync={sync.timeline} onSync={(g) => setSync({ ...sync, timeline: g })}
+                  windowDays={windowDays} onWindow={setWindowDays} what="timeline" />
+              )}
+            </div>
+          )}
+        </div>
+        {selected
+          ? <NotePanel vault={vault} version={version} path={selected} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
+              onShowOnMap={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }}
+              onOpenSpace={goSpace} onOpenMap={goMap}
+              onSetProperty={(p, k, v) => void run(`Set ${k} of ${title(p)}`, [{ kind: "setProperty", path: p, key: k, value: v }])}
+              onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
+              onSaveBody={onSaveBody} onTrash={trash} />
+          : <aside className="note-panel"><div className="empty">Pick a note in the list or on the map.</div></aside>}
+      </main>
+      <footer className="status-bar">
+        <span data-testid="shown-count">{vault.notes.size} notes · {shownCount} of {placedHere.length} places shown</span>
+        <span className="muted">{loadInfo}</span>
+        {ext && <span className="muted" data-testid="last-external">Updated from disk: {ext.paths.map((p) => p.split("/").pop()).join(", ")} at {new Date(ext.at).toLocaleTimeString()}</span>}
+        <div className="spacer" />
+        {status && <span className={"status " + status.kind} role="status">{status.text}</span>}
+      </footer>
+      {newNote && <NewNoteDialog request={newNote} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
+        templateFor={(t) => vault.schemas.resolve(t)?.template} onCreate={create} onCancel={() => setNewNote(null)} />}
+      {switcher && <QuickSwitcher vault={vault} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
+      {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}
+      {calendarEditor && <CalendarEditor vault={vault} version={version} run={run} onClose={() => setCalendarEditor(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
+      {assets && <AssetManager vault={vault} version={version} onClose={() => setAssets(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
+    </div>
+  );
+}
+

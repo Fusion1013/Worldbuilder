@@ -1,0 +1,8 @@
+name: Map
+icon: map
+color: "#adb5bd"
+fields:
+  map-kind: { type: enum, values: [ world, region, city, building, battle, other ] }
+  image: { type: image }
+  grid: { type: enum, values: [ none, square, hex-flat, hex-pointy ] }
+  grid-size: { type: number }

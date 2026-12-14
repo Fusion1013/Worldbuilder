@@ -1,0 +1,8 @@
+node_modules/
+dist/
+target/
+.out/
+apps/desktop/src-tauri/gen/
+*.wbtmp
+.trash/
+.claude/settings.local.json

@@ -1,0 +1,32 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "worldbuilder-web",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "apps/desktop/dev-bridge/server.ts",
+        "examples/Erathis"
+      ],
+      "port": 1421
+    },
+    {
+      "name": "worldbuilder-web-stress",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "apps/desktop/dev-bridge/server.ts",
+        ".out/stress-vault",
+        "1422"
+      ],
+      "port": 1422
+    },
+    {
+      "name": "map-perf-spike",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "spikes/map-perf/serve.mjs"
+      ],
+      "port": 5177
+    }
+  ]
+}

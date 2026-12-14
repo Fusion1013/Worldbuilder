@@ -1,0 +1,4 @@
+name: Landmark
+extends: place
+icon: tower
+color: "#00798c"

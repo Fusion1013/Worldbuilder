@@ -1,0 +1,6 @@
+name: Army
+icon: shield
+color: "#9d0208"
+fields:
+  faction: { type: link, target: [ faction ], relation: "fights for" }
+  strength: { type: number }

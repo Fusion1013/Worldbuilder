@@ -1,0 +1,784 @@
+import { useEffect, useRef } from "react";
+import L from "leaflet";
+import { journeyStops, routeProgress, type Cursor, type MapInfo, type NoteRecord, type Place, type Vault } from "@worldbuilder/core";
+import { roundCoord } from "./util.ts";
+import { IconImages, typeStyle, type TypeStyle } from "./mapstyle.ts";
+import { lingerOf, rendererOf, spanLabel } from "./timeui.ts";
+
+export interface MapTarget { space: string; info?: MapInfo }
+
+export interface LayerState {
+  hidden: Set<string>;               // types switched off
+  opacity: Record<string, number>;   // per type, 0..1
+  order: string[];                   // back to front; types not listed keep their natural order
+  labels: boolean;
+}
+
+export interface LinkSettings {
+  on: boolean;
+  mode: "all" | "selected" | "neighborhood";
+  hops: number;
+  body: boolean;
+  properties: boolean;
+  embeds: boolean;
+}
+
+interface Props {
+  vault: Vault;
+  version: number;
+  target: MapTarget;
+  selected: string | null;
+  /** Combined filter; null = everything. */
+  match: ((n: NoteRecord) => boolean) | null;
+  filterMode: "hide" | "dim";
+  layers: LayerState;
+  links: LinkSettings;
+  focus: { path: string; nonce: number } | null;
+  /** Time cursor (world day) or null for timeless. */
+  cursor: Cursor;
+  /** History window from the time bar (null: each type's linger). */
+  windowDays: number | null;
+  onSelect: (path: string) => void;
+  /** Resolves false if the write failed; the marker then goes back where it was. `key` is coords or the dated coords in force. */
+  onMove: (path: string, x: number, y: number, key: string) => Promise<boolean>;
+  onCreateAt: (space: string, x: number, y: number) => void;
+  onDrill: (space: string) => void;
+  /** A note dragged in from the explorer. */
+  onPlace: (path: string, space: string, x: number, y: number) => void;
+}
+
+// Space coordinates: x right, y down (like images). Leaflet CRS.Simple: lng right, lat up.
+const toLL = (x: number, y: number) => L.latLng(-y, x);
+const fromLL = (ll: L.LatLng): [number, number] => [ll.lng, -ll.lat];
+const boxBounds = (b: [[number, number], [number, number]]) => L.latLngBounds(toLL(b[0][0], b[0][1]), toLL(b[1][0], b[1][1]));
+
+export const NOTE_DRAG_TYPE = "application/x-worldbuilder-note";
+
+/**
+ * Leaflet's canvas renderer can run a queued redraw after its canvas was torn down (map removed or
+ * remounted), which throws "reading 'clearRect'". Skip such redraws. Also draws icon markers.
+ */
+const SafeCanvas = L.Canvas.extend({
+  _redraw(this: any) {
+    if (!this._ctx) { this._redrawRequest = null; return; }
+    this._wbAnim = false;
+    (L.Canvas.prototype as any)._redraw.call(this);
+    // markers fading in or out, or pulsing: keep drawing frames until they settle
+    if (this._wbAnim && !this._wbFrame) this._wbFrame = requestAnimationFrame(() => { this._wbFrame = 0; if (this._ctx) { this._redrawBounds = null; this._redraw(); } });
+  },
+  _updateIconMarker(this: any, layer: any) {
+    if (!this._drawing || layer._empty() || layer._zoomHidden()) return;
+    const ctx: CanvasRenderingContext2D = this._ctx;
+    const o = layer.options;
+    const p = layer._point, r = Math.max(layer._radius, 1);
+    ctx.save();
+    let fade = 1;
+    if (o.wbFadeIn || o.wbFadeOut) {
+      const k = Math.min(1, (performance.now() - (o.wbFadeIn || o.wbFadeOut)) / 350);
+      fade = o.wbFadeIn ? k : 1 - k;
+      if (k < 1) this._wbAnim = true; else if (o.wbFadeIn) o.wbFadeIn = 0;
+    }
+    ctx.globalAlpha = (o.wbAlpha ?? 1) * fade;
+    if (o.wbPulse > 0) {   // a history note the cursor just passed: an expanding ring
+      const q = o.wbPulse as number;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 4 + (1 - q) * 18, 0, Math.PI * 2);
+      ctx.lineWidth = 2.5; ctx.strokeStyle = o.fillColor; ctx.globalAlpha = ctx.globalAlpha * q; ctx.stroke();
+      ctx.globalAlpha = (o.wbAlpha ?? 1) * fade;
+    }
+    if (o.wbRing) {   // anchors of child maps: an outer ring
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
+      ctx.lineWidth = 2; ctx.strokeStyle = "#ffd166"; ctx.stroke();
+    }
+    if (o.wbSecret) {   // GM-only: dashed outer ring
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + (o.wbRing ? 7 : 3.5), 0, Math.PI * 2);
+      ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = "#ff8fa3"; ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = o.fillColor; ctx.fill();
+    ctx.lineWidth = o.weight; ctx.strokeStyle = o.color; ctx.stroke();
+    const img: HTMLImageElement | null = o.wbImage ? o.wbImage() : null;
+    if (img && r >= 5) { const s = r * 1.35; ctx.drawImage(img, p.x - s / 2, p.y - s / 2, s, s); }
+    ctx.restore();
+  },
+}) as unknown as new (o?: L.RendererOptions & { tolerance?: number }) => L.Canvas;
+
+/** A circle marker drawn with an icon, a secret ring and an anchor ring; hidden outside its zoom range. */
+const IconMarker = (L.CircleMarker as any).extend({
+  _updatePath(this: any) { this._renderer._updateIconMarker(this); },
+  _zoomHidden(this: any) {
+    const z = relZoom(this._map);
+    const o = this.options;
+    return z !== undefined && ((o.wbMinZoom !== undefined && z < o.wbMinZoom) || (o.wbMaxZoom !== undefined && z > o.wbMaxZoom));
+  },
+  _containsPoint(this: any, pt: L.Point) { return !this._zoomHidden() && (L.CircleMarker.prototype as any)._containsPoint.call(this, pt); },
+}) as new (ll: L.LatLng, o: any) => L.CircleMarker;
+
+/**
+ * Zoom as type schemas count it: levels in from the map's starting view (0 = as opened, 1 = one
+ * level closer), so `min-zoom` means the same on a world map in km and a floor plan in feet.
+ */
+function relZoom(map: L.Map | undefined): number | undefined {
+  if (!map) return undefined;
+  return map.getZoom() - ((map as any)._wbHome ?? 0);
+}
+
+/** A plain decorative grid for blank maps. */
+const PlainGrid = L.GridLayer.extend({
+  createTile(this: L.GridLayer) { const t = document.createElement("div"); t.className = "wb-grid-tile"; return t; },
+});
+
+/** Square or hex grid in space units (`grid-size`), drawn per tile. */
+const SpaceGrid = L.GridLayer.extend({
+  createTile(this: any, coords: L.Coords) {
+    const ts = this.getTileSize() as L.Point;
+    const c = document.createElement("canvas");
+    c.width = ts.x; c.height = ts.y;
+    const ctx = c.getContext("2d")!;
+    const scale = 2 ** coords.z;                       // CRS.Simple: 1 unit = 1 px at zoom 0
+    const x0 = (coords.x * ts.x) / scale, y0 = (coords.y * ts.y) / scale;
+    const g = this.options.size as number;
+    if (g * scale < 7) return c;                       // too dense to be useful
+    ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 1;
+    const px = (x: number) => (x - x0) * scale, py = (y: number) => (y - y0) * scale;
+    ctx.beginPath();
+    if (this.options.kind === "square") {
+      for (let x = Math.floor(x0 / g) * g; px(x) <= ts.x; x += g) { ctx.moveTo(Math.round(px(x)) + 0.5, 0); ctx.lineTo(Math.round(px(x)) + 0.5, ts.y); }
+      for (let y = Math.floor(y0 / g) * g; py(y) <= ts.y; y += g) { ctx.moveTo(0, Math.round(py(y)) + 0.5); ctx.lineTo(ts.x, Math.round(py(y)) + 0.5); }
+    } else {
+      // g = distance between opposite flat sides
+      const flat = this.options.kind === "hex-flat";
+      const r = g / Math.sqrt(3);                      // centre-to-corner
+      const colW = flat ? 1.5 * r : g, rowH = flat ? g : 1.5 * r;
+      const x1 = x0 + ts.x / scale, y1 = y0 + ts.y / scale;
+      for (let col = Math.floor(x0 / colW) - 1; col * colW <= x1 + colW; col++) {
+        for (let row = Math.floor(y0 / rowH) - 1; row * rowH <= y1 + rowH; row++) {
+          const odd = flat ? Math.abs(col) % 2 === 1 : Math.abs(row) % 2 === 1;
+          const cx = flat ? col * colW : col * colW + (odd ? g / 2 : 0);
+          const cy = flat ? row * rowH + (odd ? g / 2 : 0) : row * rowH;
+          for (let k = 0; k <= 6; k++) {
+            const a = (Math.PI / 3) * k + (flat ? 0 : Math.PI / 6);
+            const X = px(cx + r * Math.cos(a)), Y = py(cy + r * Math.sin(a));
+            if (k) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+          }
+        }
+      }
+    }
+    ctx.stroke();
+    return c;
+  },
+});
+
+interface LabelItem { ll: L.LatLng; text: string; priority: number; radius: number; minZoom?: number; selected: boolean; dim: boolean; hiddenAt?: (z: number) => boolean }
+
+const FONT = "11.5px system-ui, 'Segoe UI', sans-serif";
+
+/**
+ * Names next to markers, drawn on one canvas with greedy collision avoidance: higher-priority
+ * labels (selected, bigger markers) are placed first; a label that would overlap is tried on the
+ * left, then dropped. Redrawn after each pan or zoom.
+ */
+const LabelLayer = L.Layer.extend({
+  initialize(this: any) { this._items = []; this._widths = new Map(); this._enabled = true; },
+  onAdd(this: any, map: L.Map) {
+    this._canvas = L.DomUtil.create("canvas", "wb-labels");
+    map.getPane("wbLabels")!.appendChild(this._canvas);
+    map.on("moveend zoomend resize viewreset", this._redraw, this);
+    map.on("zoomstart", this._hide, this);
+    this._redraw();
+  },
+  onRemove(this: any, map: L.Map) {
+    map.off("moveend zoomend resize viewreset", this._redraw, this);
+    map.off("zoomstart", this._hide, this);
+    this._canvas.remove();
+  },
+  setItems(this: any, items: LabelItem[], enabled: boolean) { this._items = items; this._enabled = enabled; this._redraw(); },
+  _hide(this: any) { if (this._canvas) this._canvas.style.visibility = "hidden"; },
+  _redraw(this: any) {
+    const map: L.Map = this._map;
+    if (!map || !this._canvas) return;
+    const size = map.getSize(), dpr = window.devicePixelRatio || 1;
+    const c: HTMLCanvasElement = this._canvas;
+    c.width = size.x * dpr; c.height = size.y * dpr;
+    c.style.width = size.x + "px"; c.style.height = size.y + "px";
+    c.style.visibility = "visible";
+    L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]));
+    const ctx = c.getContext("2d")!;
+    ctx.scale(dpr, dpr);
+    if (!this._enabled) return;
+    ctx.font = FONT;
+    ctx.textBaseline = "middle";
+    const z = relZoom(map)!;
+    const cell = 64, grid = new Map<number, number[][]>();
+    const key = (cx: number, cy: number) => cx * 100003 + cy;
+    const cellsOf = (r: number[], f: (k: number) => boolean | void) => {
+      for (let cx = Math.floor(r[0] / cell); cx <= Math.floor(r[2] / cell); cx++)
+        for (let cy = Math.floor(r[1] / cell); cy <= Math.floor(r[3] / cell); cy++) if (f(key(cx, cy))) return true;
+      return false;
+    };
+    const hits = (r: number[]) => cellsOf(r, (k) => (grid.get(k) ?? []).some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]));
+    const put = (r: number[]) => { cellsOf(r, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push(r); }); };
+    let drawn = 0;
+    for (const it of this._items as LabelItem[]) {
+      if (drawn > 900) break;
+      if ((it.minZoom !== undefined && z < it.minZoom && !it.selected) || it.hiddenAt?.(z)) continue;
+      const p = map.latLngToContainerPoint(it.ll);
+      if (p.x < -100 || p.y < -20 || p.x > size.x + 100 || p.y > size.y + 20) continue;
+      let w = this._widths.get(it.text);
+      if (w === undefined) { w = ctx.measureText(it.text).width; this._widths.set(it.text, w); }
+      const W = (w as number) + 10, H = 16;
+      const right = [p.x + it.radius + 3, p.y - H / 2, p.x + it.radius + 3 + W, p.y + H / 2];
+      const left = [p.x - it.radius - 3 - W, p.y - H / 2, p.x - it.radius - 3, p.y + H / 2];
+      const r = !hits(right) ? right : !hits(left) ? left : it.selected ? right : null;
+      if (!r) continue;
+      put(r);
+      drawn++;
+      ctx.globalAlpha = it.dim ? 0.35 : 1;
+      ctx.fillStyle = it.selected ? "#e0b25c" : "rgba(0,0,0,0.72)";
+      ctx.beginPath();
+      if ((ctx as any).roundRect) (ctx as any).roundRect(r[0], r[1], W, H, 4); else ctx.rect(r[0], r[1], W, H);
+      ctx.fill();
+      ctx.fillStyle = it.selected ? "#1b1f24" : "#f1f3f5";
+      ctx.font = it.selected ? "600 " + FONT : FONT;
+      ctx.fillText(it.text, r[0] + 5, p.y + 0.5);
+    }
+    this._drawn = drawn;
+  },
+}) as unknown as new () => L.Layer & { setItems(items: LabelItem[], enabled: boolean): void };
+
+interface Edge { a: string; b: string; relation: string; color: string; dash: boolean; arrow: boolean; weight: number; line?: number; source: string }
+
+type MapState = {
+  map: L.Map; renderer: L.Canvas;
+  markers: Map<string, L.CircleMarker>;
+  bg: L.Layer | null; bgKey: string; grid: L.Layer | null; gridKey: string;
+  links: L.LayerGroup; extents: L.LayerGroup; children: L.LayerGroup; childZoom: number;
+  /** Journeys, the party's route, change highlights. */
+  history: L.LayerGroup;
+  /** Notes with their own coords (others are placed by `at` and can't be dragged). */
+  draggable: Set<string>;
+  labels: L.Layer & { setItems(items: LabelItem[], enabled: boolean): void };
+  icons: IconImages;
+  drag: { path: string; marker: L.CircleMarker; moved: boolean; from: L.LatLng } | null;
+  mapKey: string | null; orderKey: string; assetsKey: string;
+  /** Redraw the link overlay (arrowheads are sized in screen pixels, so after each zoom). */
+  redrawLinks: () => void;
+  /** Frame the current map (its view, else its bounds, else its places). */
+  frame: () => void;
+};
+
+export function MapView(p: Props) {
+  const el = useRef<HTMLDivElement>(null);
+  const st = useRef<MapState | null>(null);
+  const props = useRef(p);
+  props.current = p;
+
+  // create the map once
+  useEffect(() => {
+    const map = L.map(el.current!, { crs: L.CRS.Simple, minZoom: -6, maxZoom: 9, zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false, zoomControl: true, doubleClickZoom: false });
+    map.createPane("wbBg").style.zIndex = "150";
+    map.createPane("wbGrid").style.zIndex = "250";
+    const lp = map.createPane("wbLabels"); lp.style.zIndex = "450"; lp.style.pointerEvents = "none";
+    const renderer = new SafeCanvas({ padding: 0.5, tolerance: 4 });
+    const links = L.layerGroup().addTo(map);
+    const history = L.layerGroup().addTo(map);
+    const extents = L.layerGroup().addTo(map);
+    const children = L.layerGroup();
+    const labels = new LabelLayer();
+    labels.addTo(map);
+    let queued = false;
+    const icons = new IconImages(() => {   // an icon finished loading: repaint the markers once
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; (renderer as any)._redraw(); });
+    });
+    const s: MapState = { map, renderer, markers: new Map(), bg: null, bgKey: "", grid: null, gridKey: "", links, extents, children, childZoom: Infinity, history, draggable: new Set(), labels, icons, drag: null, mapKey: null, orderKey: "", assetsKey: "", redrawLinks: () => {}, frame: () => {} };
+    st.current = s;
+    map.setView([0, 0], 0);
+    // ⌂ button: back to the map's starting view
+    const Home = L.Control.extend({
+      onAdd() {
+        const b = L.DomUtil.create("a", "wb-home");
+        b.href = "#"; b.title = "Fit the map"; b.setAttribute("role", "button"); b.setAttribute("aria-label", "Fit the map"); b.textContent = "⌂";
+        L.DomEvent.on(b, "click", (e) => { L.DomEvent.stop(e); s.frame(); });
+        L.DomEvent.disableClickPropagation(b);
+        const wrap = L.DomUtil.create("div", "leaflet-bar");
+        wrap.appendChild(b);
+        return wrap;
+      },
+    });
+    new Home({ position: "topleft" }).addTo(map);
+    if (import.meta.env.DEV) (window as any).__wbMap = { map, toPoint: (x: number, y: number) => map.latLngToContainerPoint(toLL(x, y)), container: el.current, labels };
+
+    const endDrag = () => {
+      const d = s.drag;
+      if (!d) return;
+      s.drag = null;
+      map.dragging.enable();
+      el.current?.classList.remove("dragging");
+      if (d.moved) {
+        const [x, y] = fromLL(d.marker.getLatLng());
+        const z = map.getZoom();
+        const n = props.current.vault.get(d.path);
+        const key = (n && props.current.vault.time.effectiveKey(n, "coords", props.current.cursor)) ?? "coords";
+        props.current.onMove(d.path, roundCoord(x, z), roundCoord(y, z), key).then((ok) => { if (!ok) d.marker.setLatLng(d.from); });
+      } else {
+        props.current.onSelect(d.path);
+      }
+    };
+    map.on("mousemove", (e: L.LeafletMouseEvent) => {
+      const d = s.drag;
+      if (!d) return;
+      if (!d.moved && map.latLngToContainerPoint(d.from).distanceTo(e.containerPoint) < 3) return;
+      d.moved = true;
+      d.marker.setLatLng(e.latlng);
+    });
+    map.on("mouseup", endDrag);
+    const docUp = () => endDrag();
+    document.addEventListener("mouseup", docUp);
+    map.on("contextmenu", (e: L.LeafletMouseEvent) => {
+      const [x, y] = fromLL(e.latlng);
+      const z = map.getZoom();
+      props.current.onCreateAt(props.current.target.space, roundCoord(x, z), roundCoord(y, z));
+    });
+    // child maps' contents show inside their footprint once it is big enough on screen
+    map.on("zoomend", () => {
+      s.redrawLinks();
+      const show = map.getZoom() >= s.childZoom;
+      if (show && !map.hasLayer(children)) children.addTo(map);
+      if (!show && map.hasLayer(children)) children.remove();
+    });
+    // notes dragged in from the explorer
+    const c = el.current!;
+    const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes(NOTE_DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } };
+    const drop = (e: DragEvent) => {
+      const path = e.dataTransfer?.getData(NOTE_DRAG_TYPE);
+      if (!path) return;
+      e.preventDefault();
+      const [x, y] = fromLL(map.mouseEventToLatLng(e as unknown as MouseEvent));
+      const z = map.getZoom();
+      props.current.onPlace(path, props.current.target.space, roundCoord(x, z), roundCoord(y, z));
+    };
+    c.addEventListener("dragover", over);
+    c.addEventListener("drop", drop);
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(c);
+    return () => {
+      ro.disconnect();
+      document.removeEventListener("mouseup", docUp);
+      c.removeEventListener("dragover", over);
+      c.removeEventListener("drop", drop);
+      // remove canvas paths before the renderer goes, or Leaflet redraws a canvas that no longer exists
+      for (const m of s.markers.values()) m.remove();
+      links.clearLayers(); extents.clearLayers(); children.clearLayers(); history.clearLayers();
+      map.remove();
+      st.current = null;
+    };
+  }, []);
+
+  // everything drawn from the vault, kept in step with it
+  useEffect(() => {
+    const s = st.current;
+    if (!s) return;
+    const { vault, target, selected, match, filterMode, layers, links, cursor, windowDays } = p;
+    const time = vault.time;
+    const space = target.space, info = target.info;
+    const mapKey = (info?.path ?? "space:") + "|" + space;
+    const mapChanged = s.mapKey !== mapKey;
+    s.mapKey = mapKey;
+    const assetsKey = JSON.stringify([...vault.assetMtime]);
+    if (assetsKey !== s.assetsKey) { s.icons.update(vault); s.assetsKey = assetsKey; }
+
+    // ---- background and grid
+    let bgBounds: L.LatLngBounds | null = null, url: string | undefined, bgKey = "none";
+    if (info?.image && info.bounds) {
+      const img = vault.resolveAsset(info.image);
+      if (img) { bgBounds = boxBounds(info.bounds); url = vault.assetUrl(img); bgKey = url + JSON.stringify(info.bounds); }
+    }
+    if (bgKey !== s.bgKey) {
+      s.bg?.remove();
+      s.bg = url && bgBounds ? L.imageOverlay(url, bgBounds, { className: "wb-bg", pane: "wbBg" }) : null;
+      s.bg?.addTo(s.map);
+      s.bgKey = bgKey;
+    }
+    const gridKind = info?.grid ?? "none";
+    const gridKey = gridKind !== "none" && info?.gridSize ? gridKind + info.gridSize : !url ? "plain" : "";
+    if (gridKey !== s.gridKey) {
+      s.grid?.remove();
+      // GridLayer defaults to minZoom 0; maps of large spaces sit at negative zooms
+      const z = { minZoom: -20, maxZoom: 30 };
+      s.grid = gridKey === "plain" ? new (PlainGrid as any)({ tileSize: 128, pane: "wbGrid", ...z })
+        : gridKey ? new (SpaceGrid as any)({ tileSize: 256, pane: "wbGrid", kind: gridKind, size: info!.gridSize, ...z }) : null;
+      s.grid?.addTo(s.map);
+      s.gridKey = gridKey;
+    }
+
+    // ---- markers
+    const styles = new Map<string, TypeStyle>();
+    const styleOf = (t: string) => { let x = styles.get(t); if (!x) { x = typeStyle(vault, t); styles.set(t, x); } return x; };
+    const lingerFn = (n: NoteRecord) => lingerOf(vault, n, windowDays);
+    const placedNow = vault.placedAt(space, cursor, lingerFn);
+    const pos = new Map<string, Place>(placedNow.map((x) => [x.n.path, x.place]));
+    const sizeValue = (n: NoteRecord, by: string) => { const v = time.valueAt(n, by, cursor); return typeof v === "number" ? v : undefined; };
+    const maxBy = new Map<string, number>();
+    for (const { n } of placedNow) {
+      const ts = styleOf(n.type);
+      if (typeof ts.size === "object") { const v = sizeValue(n, ts.size.by); if (v !== undefined) maxBy.set(ts.size.by, Math.max(maxBy.get(ts.size.by) ?? 0, v)); }
+    }
+    const radius = (ts: TypeStyle, n: NoteRecord) => {
+      if (typeof ts.size === "number") return ts.size;
+      const v = sizeValue(n, ts.size.by), max = maxBy.get(ts.size.by) ?? 0;
+      return v === undefined || v <= 0 || max <= 0 ? 6 : 5 + 9 * Math.sqrt(v / max);
+    };
+    const shown: { n: NoteRecord; place: Place; dim: boolean; r: number; st: TypeStyle; alpha: number; pulse: number }[] = [];
+    for (const { n, place } of placedNow) {
+      if (layers.hidden.has(n.type)) continue;
+      if (rendererOf(vault, n.type) === "path") continue;   // drawn as routes below
+      const ok = !match || match(n);
+      if (!ok && filterMode === "hide" && n.path !== selected) continue;
+      const ts = styleOf(n.type);
+      const linger = lingerFn(n);
+      let pulse = 0;
+      if (cursor !== null && time.noteTime(n).history) {
+        const age = cursor - time.noteTime(n).from, len = Math.max(1, Math.min(linger, vault.calendars.default.meanYear) * 0.35);
+        if (age >= 0 && age <= len) pulse = 1 - age / len;
+      }
+      shown.push({ n, place, dim: !ok, r: radius(ts, n), st: ts, alpha: time.alpha(n, cursor, linger), pulse });
+    }
+    const keep = new Set<string>();
+    const plainDots = shown.length > 3000;   // icons cost a drawImage each; plain dots above this
+    s.draggable = new Set(shown.filter((x) => x.n.place || Object.keys(x.n.data).some((k) => k.startsWith("coords@"))).map((x) => x.n.path));
+    const timeDriven = !mapChanged && cursor !== null;
+    for (const { n, place, dim, r, st: ts, alpha, pulse } of shown) {
+      keep.add(n.path);
+      const ll = toLL(place.x, place.y);
+      const sel = n.path === selected;
+      const anchors = vault.spacesAnchoredAt(n.path).length > 0;
+      const iconName = ts.icon;
+      const opts = {
+        radius: sel ? r + 3 : r, color: sel ? "#ffffff" : "#1b1f24", weight: sel ? 3 : 1.5, fillColor: ts.color, fillOpacity: 1,
+        wbAlpha: (dim ? 0.28 : 1) * (layers.opacity[n.type] ?? 1) * alpha, wbPulse: pulse,
+        wbRing: anchors, wbSecret: vault.isSecret(n),
+        wbMinZoom: ts.minZoom, wbMaxZoom: ts.maxZoom,
+        wbImage: plainDots && !sel ? null : () => s.icons.get(iconName),
+      };
+      let m = s.markers.get(n.path);
+      if (!m) {
+        m = new IconMarker(ll, { ...opts, renderer: s.renderer, bubblingMouseEvents: false, wbFadeIn: timeDriven ? performance.now() : 0 });
+        const path = n.path, marker = m;
+        m.on("mousedown", (e: L.LeafletMouseEvent) => {
+          if (e.originalEvent.button !== 0) return;
+          L.DomEvent.stop(e);
+          if (!s.draggable.has(path)) { props.current.onSelect(path); return; }   // placed by `at`: follows its place
+          s.map.dragging.disable();
+          el.current?.classList.add("dragging");
+          s.drag = { path, marker, moved: false, from: marker.getLatLng() };
+        });
+        m.on("dblclick", (e: L.LeafletMouseEvent) => {
+          L.DomEvent.stop(e);
+          const child = props.current.vault.spacesAnchoredAt(path)[0];
+          if (child) props.current.onDrill(child.name);
+        });
+        m.on("contextmenu", (e: L.LeafletMouseEvent) => { L.DomEvent.stop(e); props.current.onSelect(path); });
+        m.addTo(s.map);
+        s.markers.set(n.path, m);
+      } else if (s.drag?.path !== n.path && !m.getLatLng().equals(ll, 1e-9)) {
+        m.setLatLng(ll);
+      }
+      Object.assign(m.options, opts);
+      m.setRadius(opts.radius);   // also requests the redraw
+      const when = time.noteTime(n).dated ? ` · ${spanLabel(vault, n)}` : "";
+      const tip = n.title + when + (anchors ? " · double-click to open its map" : "");
+      if (m.getTooltip()?.getContent() !== tip) { m.unbindTooltip(); m.bindTooltip(tip, { direction: "top", offset: [0, -8], className: "wb-tip" }); }
+    }
+    for (const [path, m] of s.markers) {
+      if (keep.has(path)) continue;
+      s.markers.delete(path);
+      if (timeDriven && vault.get(path)) {   // gone because of the time cursor: fade out
+        Object.assign(m.options, { wbFadeOut: performance.now(), wbFadeIn: 0, interactive: false });
+        m.unbindTooltip();
+        m.redraw();
+        setTimeout(() => m.remove(), 380);
+      } else m.remove();
+    }
+    // layer order: listed types back to front, selected on top
+    const orderKey = layers.order.join(",") + "|" + s.markers.size;
+    if (orderKey !== s.orderKey) {
+      s.orderKey = orderKey;
+      const rank = new Map(layers.order.map((t, i) => [t, i]));
+      for (const x of shown.filter((x) => rank.has(x.n.type)).sort((a, b) => rank.get(a.n.type)! - rank.get(b.n.type)!)) s.markers.get(x.n.path)?.bringToFront();
+    }
+    if (selected) s.markers.get(selected)?.bringToFront();
+
+    // ---- child maps: footprints, and their places projected in when zoomed in
+    s.extents.clearLayers(); s.children.clearLayers();
+    let childZoom = Infinity;
+    for (const child of vault.childSpaces(space)) {
+      if (!child.extent) continue;
+      const title = vault.maps(child.name)[0]?.title ?? child.name;
+      L.rectangle(boxBounds(child.extent), { renderer: s.renderer, color: "#ffd166", weight: 1.5, dashArray: "5 4", fill: true, fillOpacity: 0.04, interactive: true })
+        .bindTooltip(`${title} · double-click to open`, { sticky: true, className: "wb-tip" })
+        .on("dblclick", (e: L.LeafletMouseEvent) => { L.DomEvent.stop(e); props.current.onDrill(child.name); })
+        .addTo(s.extents)
+        .bringToBack();   // under the markers, so a small footprint doesn't swallow clicks on its anchor
+      childZoom = Math.min(childZoom, Math.log2(240 / (child.extent[1][0] - child.extent[0][0])));   // footprint ~240 px wide
+      const pr = vault.projectorFor(child.name);
+      if (!pr) continue;
+      for (const { n: cn, place: cp } of vault.placedAt(child.name, cursor, lingerFn)) {
+        const ok = !match || match(cn);
+        if (layers.hidden.has(cn.type) || (!ok && filterMode === "hide")) continue;
+        const [x, y] = pr.toParent(cp.x, cp.y);
+        const path = cn.path;
+        new IconMarker(toLL(x, y), { renderer: s.renderer, radius: 4.5, color: "#1b1f24", weight: 1, fillColor: styleOf(cn.type).color, fillOpacity: 1, wbAlpha: ok ? 0.95 : 0.28, wbSecret: vault.isSecret(cn), bubblingMouseEvents: false })
+          .bindTooltip(`${cn.title} (${title})`, { direction: "top", className: "wb-tip" })
+          .on("click", () => props.current.onSelect(path))
+          .addTo(s.children);
+      }
+    }
+    s.childZoom = childZoom;
+    const showChildren = s.map.getZoom() >= childZoom;
+    if (showChildren && !s.map.hasLayer(s.children)) s.children.addTo(s.map);
+    if (!showChildren && s.map.hasLayer(s.children)) s.children.remove();
+
+    // ---- labels
+    const items: LabelItem[] = shown.map(({ n, place, dim, r, st: ts, alpha }) => ({
+      ll: toLL(place.x, place.y), text: n.title, radius: n.path === selected ? r + 3 : r, dim: dim || alpha < 0.9,
+      priority: (n.path === selected ? 1e9 : 0) + (dim ? 0 : 1e6) + r * 1000 - n.title.length,
+      minZoom: ts.labelZoom, selected: n.path === selected,
+      hiddenAt: ts.minZoom !== undefined || ts.maxZoom !== undefined ? (z: number) => (ts.minZoom !== undefined && z < ts.minZoom) || (ts.maxZoom !== undefined && z > ts.maxZoom) : undefined,
+    })).sort((a, b) => b.priority - a.priority);
+
+    // ---- frame the map when switching to it (before labels, which depend on the view)
+    s.frame = () => {
+      const frameBox = info?.view ?? info?.bounds;
+      const pts = vault.placed(space).map((n) => toLL(n.place!.x, n.place!.y));
+      const frame = frameBox ? boxBounds(frameBox) : pts.length ? L.latLngBounds(pts).pad(0.2) : null;
+      if (frame && frame.isValid()) s.map.fitBounds(frame, { animate: false, padding: [24, 24] });
+      else s.map.setView([0, 0], 0, { animate: false });
+      (s.map as any)._wbHome = s.map.getZoom();
+    };
+    if (mapChanged) s.frame();
+    s.labels.setItems(items, layers.labels);
+
+    // ---- history: journeys, the party's route, what a treaty changes
+    drawHistory(s, vault, space, cursor, lingerFn, pos, { match, filterMode, hidden: layers.hidden, selected, styleOf }, (path) => props.current.onSelect(path));
+
+    // ---- links
+    const visible = new Map(shown.map((x) => [x.n.path, x.place]));
+    s.redrawLinks = () => drawLinks(s, vault, visible, selected, links, cursor, (path) => props.current.onSelect(path));
+    s.redrawLinks();
+  }, [p.version, p.target, p.selected, p.match, p.filterMode, p.layers, p.links, p.vault, p.cursor, p.windowDays]);
+
+  // pan to a note on request
+  useEffect(() => {
+    const s = st.current;
+    const n = p.focus && p.vault.get(p.focus.path);
+    if (!s || !n?.place) return;
+    s.map.panTo(toLL(n.place.x, n.place.y));
+  }, [p.focus]);
+
+  return <div ref={el} className="map" data-testid="map" />;
+}
+
+/**
+ * The link overlay: body links, property relations (styled from the schema) and embeds between
+ * notes on this map. Links into child maps end at the child's anchor; links to notes on no visible
+ * map are counted in an "+N off-map" badge next to the selected note.
+ */
+function drawLinks(s: MapState, vault: Vault, visibleAt: Map<string, Place>, selected: string | null, ls: LinkSettings, cursor: Cursor, open: (path: string) => void) {
+  s.links.clearLayers();
+  if (!ls.on) return;
+  const visible = [...visibleAt.keys()].map((p) => vault.get(p)).filter((n): n is NoteRecord => !!n);
+  const pos = new Map<string, L.LatLng>([...visibleAt].map(([p, pl]) => [p, toLL(pl.x, pl.y)]));
+  const linksOf = (n: NoteRecord) => vault.time.linksAt(n, cursor);
+  const via = (path: string): string | undefined => {
+    if (pos.has(path)) return path;
+    const n = vault.get(path);
+    const pl = n ? vault.time.placeAt(n, cursor) : undefined;
+    if (!pl || (cursor !== null && n && !vault.time.exists(n, cursor))) return undefined;
+    for (const sp of vault.spaceChain(pl.space).reverse()) {
+      const a = vault.anchorNote(sp);
+      if (a && pos.has(a.path)) return a.path;
+    }
+    return undefined;
+  };
+  type Link = NoteRecord["links"][number];
+  const wanted = (l: Link) => (l.embed ? ls.embeds : l.source === "body" ? ls.body : ls.properties);
+  const edgeOf = (n: NoteRecord, l: Link, target: string): Edge => {
+    if (l.source.startsWith("property:")) {
+      const key = l.source.slice(9);
+      const f = vault.schemas.field(n.type, key);
+      return { a: n.path, b: target, relation: f?.relation ?? key, color: f?.line?.color ?? "#9ecbff", dash: f?.line?.dash ?? false, arrow: !f?.symmetric, weight: 1.8, source: l.source };
+    }
+    return { a: n.path, b: target, relation: l.embed ? "embeds" : "links to", color: "#ced4da", dash: false, arrow: false, weight: 1.1, line: l.line, source: l.source };
+  };
+
+  // which notes' links to draw
+  let focus: Set<string> | null = null;
+  if (ls.mode !== "all") {
+    focus = new Set(selected ? [selected] : []);
+    if (ls.mode === "neighborhood" && selected) {
+      let frontier = [selected];
+      for (let h = 0; h < ls.hops; h++) {
+        const next: string[] = [];
+        for (const p0 of frontier) {
+          const n = vault.get(p0);
+          const nbrs = [...(n ? linksOf(n).filter(wanted).map((l) => vault.resolve(l.target)) : []), ...vault.backlinks(p0).map((b) => b.path)];
+          for (const q of nbrs) if (q && !focus.has(q)) { focus.add(q); next.push(q); }
+        }
+        frontier = next;
+      }
+    }
+  }
+  const edges: Edge[] = [];
+  const seen = new Set<string>();
+  const offMap = new Set<string>();
+  const consider = (n: NoteRecord) => {
+    for (const l of linksOf(n)) {
+      if (!wanted(l) || edges.length > 5000) continue;
+      const t = vault.resolve(l.target);
+      if (!t || t === n.path) continue;
+      const a = via(n.path), b = via(t);
+      if (!a) continue;
+      if (!b) { if (n.path === selected) offMap.add(vault.get(t)?.title ?? t); continue; }
+      if (a === b) continue;
+      const e = edgeOf(n, l, t);
+      const k = [a, b].sort().join("|") + "|" + e.relation;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      edges.push({ ...e, a, b });
+    }
+  };
+  const sources = focus ? [...focus].map((x) => vault.get(x)).filter((x): x is NoteRecord => !!x) : visible;
+  for (const n of sources) consider(n);
+  if (selected && focus) for (const b of vault.backlinks(selected)) if (!focus.has(b.path) && (cursor === null || vault.time.exists(b, cursor))) consider(b);   // links *to* it
+  if (selected) for (const b of vault.backlinks(selected)) if (!via(b.path)) offMap.add(b.title);
+
+  for (const e of edges) {
+    const touches = e.a === selected || e.b === selected;
+    const pts = curve(pos.get(e.a)!, pos.get(e.b)!);
+    const color = touches && e.color === "#ced4da" ? "#ffd166" : e.color;
+    const line = L.polyline(pts, {
+      renderer: s.renderer, color, weight: touches ? e.weight + 1 : e.weight, opacity: touches || ls.mode !== "all" ? 0.95 : 0.55,
+      dashArray: e.dash ? "6 5" : undefined, interactive: true, bubblingMouseEvents: false,
+    });
+    const ta = vault.get(e.a)?.title ?? e.a, tb = vault.get(e.b)?.title ?? e.b;
+    const where = e.line !== undefined ? ` (line ${e.line + 1})` : e.source.startsWith("property:") ? ` (${e.source.slice(9)})` : "";
+    line.bindTooltip(`${ta} — ${e.relation} → ${tb}${where}`, { sticky: true, className: "wb-tip" });
+    line.on("click", () => open(e.a));
+    line.addTo(s.links);
+    if (e.arrow) arrowHead(s, pts, color, touches).addTo(s.links);
+  }
+  if (offMap.size && selected && pos.has(selected)) {
+    const names = [...offMap];
+    L.marker(pos.get(selected)!, {
+      interactive: true, keyboard: false,
+      icon: L.divIcon({ className: "wb-offmap", html: `+${names.length} off-map`, iconSize: undefined as any, iconAnchor: [-14, 28] }),
+      title: "Linked notes not on this map: " + names.join(", "),
+    }).addTo(s.links);
+  }
+}
+
+function arrowHead(s: MapState, pts: L.LatLng[], color: string, big: boolean): L.Polygon {
+  const i = Math.round(pts.length * 0.6);
+  const pa = s.map.latLngToLayerPoint(pts[i - 1]), pb = s.map.latLngToLayerPoint(pts[i]);
+  const ang = Math.atan2(pb.y - pa.y, pb.x - pa.x), size = big ? 10 : 8;
+  const corner = (d: number) => s.map.layerPointToLatLng(L.point(pb.x - size * Math.cos(ang + d), pb.y - size * Math.sin(ang + d)));
+  return L.polygon([pts[i], corner(-0.45), corner(0.45)], { renderer: s.renderer, color, fillColor: color, fillOpacity: 1, weight: 1, interactive: false });
+}
+
+/** A gently curved line, so links between the same notes in both directions (or parallel ones) stay apart. */
+function curve(a: L.LatLng, b: L.LatLng): L.LatLng[] {
+  const A = { x: a.lng, y: -a.lat }, B = { x: b.lng, y: -b.lat };
+  const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy);
+  if (!len) return [a, b];
+  const k = 0.12 * len;
+  const cx = (A.x + B.x) / 2 - (dy / len) * k, cy = (A.y + B.y) / 2 + (dx / len) * k;
+  const out: L.LatLng[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12, u = 1 - t;
+    out.push(toLL(u * u * A.x + 2 * u * t * cx + t * t * B.x, u * u * A.y + 2 * u * t * cy + t * t * B.y));
+  }
+  return out;
+}
+
+/**
+ * History renderers that aren't plain markers: journeys drawn along their stops with the travelers
+ * moving, the party's route across sessions, and the places a treaty changes flashing at its date.
+ */
+function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, lingerFn: (n: NoteRecord) => number, pos: Map<string, Place>,
+  f: { match: ((n: NoteRecord) => boolean) | null; filterMode: "hide" | "dim"; hidden: Set<string>; selected: string | null; styleOf: (t: string) => TypeStyle },
+  open: (path: string) => void) {
+  s.history.clearLayers();
+  const time = vault.time;
+  const where = (target: string): Place | undefined => {
+    const p = vault.resolve(target);
+    const n = p ? vault.get(p) : undefined;
+    const pl = n ? pos.get(n.path) ?? time.placeAt(n, cursor) : undefined;
+    return pl && pl.space === space ? pl : undefined;
+  };
+  const token = (ll: L.LatLng, color: string, tip: string, path: string, big = false) =>
+    new IconMarker(ll, { renderer: s.renderer, radius: big ? 7 : 6, color: "#ffffff", weight: 2, fillColor: color, fillOpacity: 1, bubblingMouseEvents: false })
+      .bindTooltip(tip, { direction: "top", offset: [0, -8], className: "wb-tip" })
+      .on("click", () => open(path)).addTo(s.history);
+
+  for (const n of vault.notes.values()) {
+    const kind = rendererOf(vault, n.type);
+    if (kind === "path" && vault.schemas.isA(n.type, "journey")) {
+      if (f.hidden.has(n.type)) continue;
+      const ok = !f.match || f.match(n);
+      if (!ok && f.filterMode === "hide" && n.path !== f.selected) continue;
+      const linger = lingerFn(n);
+      if (cursor !== null && !time.exists(n, cursor, linger)) continue;
+      const { stops } = journeyStops(n, time);
+      const pts = stops.map((st) => ({ st, pl: where(st.target) })).filter((x): x is { st: typeof x.st; pl: Place } => !!x.pl);
+      if (pts.length < 2) continue;
+      const color = f.styleOf(n.type).color;
+      const alpha = time.alpha(n, cursor, linger) * (ok ? 1 : 0.3);
+      const lls = pts.map((x) => toLL(x.pl.x, x.pl.y));
+      const sel = n.path === f.selected;
+      L.polyline(lls, { renderer: s.renderer, color, weight: sel ? 3 : 2, opacity: 0.35 * alpha, dashArray: "4 6", interactive: true, bubblingMouseEvents: false })
+        .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history);
+      const prog = routeProgress(pts.map((x) => x.st.day), cursor);
+      if (!prog) continue;
+      const done = [...lls.slice(0, prog.leg + 1)];
+      const a = lls[prog.leg], b = lls[Math.min(prog.leg + 1, lls.length - 1)];
+      const here = L.latLng(a.lat + (b.lat - a.lat) * prog.f, a.lng + (b.lng - a.lng) * prog.f);
+      done.push(here);
+      L.polyline(done, { renderer: s.renderer, color, weight: sel ? 4 : 3, opacity: 0.95 * alpha, interactive: true, bubblingMouseEvents: false })
+        .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history);
+      if (alpha > 0.5) {
+        const travelers = (Array.isArray(n.data.travelers) ? n.data.travelers : []).map((x) => String(x).replace(/^\[\[|\]\]$/g, "").split("|")[0]);
+        token(here, color, `${travelers.length ? travelers.join(", ") : n.title}${cursor !== null ? " · " + vault.calendars.format(cursor) : ""}`, n.path);
+      }
+    }
+    if (kind === "change" && cursor !== null) {
+      const nt = time.noteTime(n);
+      const len = Math.max(1, lingerFn(n) * 0.35), age = cursor - nt.from;
+      if (age < 0 || age > len) continue;
+      const q = 1 - age / len;
+      const affects = Array.isArray(n.data.affects) ? n.data.affects : n.data.affects ? [n.data.affects] : [];
+      for (const a of affects) {
+        const pl = typeof a === "string" ? where(a.replace(/^\[\[|\]\]$/g, "").split("|")[0]) : undefined;
+        if (!pl) continue;
+        L.circleMarker(toLL(pl.x, pl.y), { renderer: s.renderer, radius: 16 + (1 - q) * 14, color: f.styleOf(n.type).color, weight: 2.5, opacity: q, fill: false, dashArray: "5 4", interactive: false }).addTo(s.history);
+      }
+    }
+  }
+
+  // the party's route: places of the sessions played so far, in order
+  const sessions = time.sessions(vault.notes.values()).filter((n) => n.data.flashback !== true && (cursor === null || time.noteTime(n).from <= cursor));
+  const route: { ll: L.LatLng; session: NoteRecord }[] = [];
+  for (const ses of sessions) {
+    for (const pl of Array.isArray(ses.data.places) ? ses.data.places : []) {
+      const w = typeof pl === "string" ? where(pl.replace(/^\[\[|\]\]$/g, "").split("|")[0]) : undefined;
+      if (!w) continue;
+      const ll = toLL(w.x, w.y);
+      if (!route.length || !route.at(-1)!.ll.equals(ll)) route.push({ ll, session: ses });
+    }
+  }
+  if (route.length && !f.hidden.has("session")) {
+    if (route.length > 1) L.polyline(route.map((r) => r.ll), { renderer: s.renderer, color: "#ffd166", weight: 2.5, opacity: 0.85, dashArray: "1 6", lineCap: "round", interactive: false }).addTo(s.history);
+    const last = route.at(-1)!;
+    token(last.ll, "#ffd166", `The party · after ${last.session.title}`, last.session.path, true);
+  }
+}

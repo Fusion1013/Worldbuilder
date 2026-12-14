@@ -1,0 +1,28 @@
+# Worldbuilder settings for this vault
+default-space: world
+secret-folders: [GM]
+# time: dates are in this calendar (_worldbuilder/calendars/imperial.yaml)
+default-calendar: imperial
+present: "1040-04-15"
+bookmarks:
+  The Founding: "0562-01-01"
+  Isra's exile: "1009-02"
+  Salt War begins: "1036-05"
+filters:
+  big cities: "type = city and population >= 10000"
+  ports: "tag:port"
+  royal: "linksTo [[Queen Isra]]"
+spaces:
+  world:
+    units: km
+  varn:
+    units: m
+    parent: world
+    anchor: "[[Varn]]"
+    # Varn City covers 1 km x 1 km around Varn on the world map
+    extent: [[1179.5, 1419.5], [1180.5, 1420.5]]
+    bounds: [[0, 0], [1000, 1000]]
+  drowned-lantern:
+    units: ft
+    parent: varn
+    anchor: "[[The Drowned Lantern]]"

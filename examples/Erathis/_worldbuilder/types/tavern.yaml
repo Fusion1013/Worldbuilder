@@ -1,0 +1,6 @@
+name: Tavern
+extends: place
+icon: mug
+color: "#c77d3a"
+fields:
+  owner: { type: link, target: [character], relation: "run by" }

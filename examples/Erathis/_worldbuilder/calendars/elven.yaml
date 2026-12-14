@@ -1,0 +1,13 @@
+# The elves of the Thessan Isles count years from the first tree.
+name: Elven Count
+epoch-name: Leaf
+months:
+  - { name: Bud, days: 45 }
+  - { name: Bloom, days: 45 }
+  - { name: Leaf, days: 45 }
+  - { name: Fruit, days: 45 }
+  - { name: Fall, days: 45 }
+  - { name: Bare, days: 45 }
+  - { name: Frost, days: 45 }
+  - { name: Root, days: 45 }
+aligns: { date: "5000-01-01", default: "0562-01-01" }

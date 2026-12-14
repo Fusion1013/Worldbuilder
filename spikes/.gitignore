@@ -1,0 +1,5 @@
+node_modules/
+tiler/target/
+watcher/target/
+map-perf/.out/
+obsidian-check-vault/.obsidian/

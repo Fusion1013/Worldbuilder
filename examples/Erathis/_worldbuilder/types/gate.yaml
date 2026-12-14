@@ -1,0 +1,4 @@
+name: Gate
+extends: place
+icon: gate
+color: "#8d99ae"

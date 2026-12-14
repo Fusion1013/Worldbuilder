@@ -1,0 +1,5 @@
+name: Item
+icon: gem
+color: "#c77dff"
+fields:
+  owner: { type: link, target: [ character, faction ], relation: "owned by" }

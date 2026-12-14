@@ -1,0 +1,7 @@
+name: Character
+icon: person
+color: "#3d8bd9"
+dates: { start: Born, end: Died }
+fields:
+  faction: { type: link, target: [ faction ], relation: "member of" }
+  home: { type: link, target: [ place ], relation: "lives in" }

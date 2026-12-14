@@ -1,0 +1,6 @@
+name: Room
+extends: place
+icon: dot
+color: "#bfa58a"
+map:
+  marker: { size: 8 }

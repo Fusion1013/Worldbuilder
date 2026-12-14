@@ -1,0 +1,4 @@
+name: Town
+extends: city
+icon: house
+color: "#e9c46a"

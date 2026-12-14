@@ -1,0 +1,4 @@
+---
+type: stub
+tags: [a]
+---

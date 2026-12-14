@@ -1,0 +1,7 @@
+name: Battle
+extends: event
+icon: swords
+color: "#e63946"
+fields:
+  part-of: { type: link, target: [ war ], relation: "part of" }
+  outcome: { type: text }

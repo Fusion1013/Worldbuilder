@@ -1,0 +1,4 @@
+name: Temple
+extends: place
+icon: temple
+color: "#90a8c3"

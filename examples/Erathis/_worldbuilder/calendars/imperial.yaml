@@ -1,0 +1,25 @@
+# The calendar of Aldor and most of Erathis. Edit it in Worldbuilder (Calendars) or by hand.
+name: Imperial Reckoning
+epoch-name: AE
+weekdays: [ Moonday, Tideday, Grainday, Hearthday, Freeday, Starday, Sunday ]
+months:
+  - { name: Deepwinter, days: 30 }
+  - { name: Thawmoon, days: 30 }
+  - { name: Seedtide, days: 30 }
+  - { name: Rainmoon, days: 30 }
+  - { name: Greenrise, days: 30 }
+  - { name: Highsun, days: 30 }
+  - { name: Midsun Fest, days: 5, intercalary: true }
+  - { name: Goldmoon, days: 30 }
+  - { name: Harvest, days: 30 }
+  - { name: Emberfall, days: 30 }
+  - { name: Frostmere, days: 30 }
+  - { name: Longnight, days: 30 }
+leap-days:
+  - { name: Starfall, month: Midsun Fest, every: 4, except-every: 100, intercalary: true }
+eras:
+  - { name: First Empire, abbr: FE, to: 561 }
+  - { name: Kingdom of Aldor, abbr: AE, from: 562 }
+moons:
+  - { name: Selune, cycle: 29.5, color: "#d8dee9" }
+  - { name: Ruin, cycle: 73, shift: 12, color: "#e5484d" }

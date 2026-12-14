@@ -1,0 +1,7 @@
+name: Faction
+icon: banner
+color: "#b56576"
+dates: { start: Founded, end: Dissolved }
+fields:
+  leader: { type: link, target: [ character ], relation: "led by" }
+  enemies: { type: links, target: [ faction ], relation: "at war with", symmetric: true, line: { color: "#e63946", dash: true } }

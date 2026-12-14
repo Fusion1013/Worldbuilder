@@ -1,0 +1,191 @@
+import { useEffect, useMemo, useState } from "react";
+import { FIELD_TYPES, STARTER_SCHEMAS, TYPES_FOLDER, writeSchemaText, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
+import { iconEntries, colorOf } from "./mapstyle.ts";
+import { typeColor, useEscape } from "./util.ts";
+
+interface Props {
+  vault: Vault;
+  version: number;
+  run: (label: string, ms: Mutation[]) => Promise<boolean>;
+  onClose: () => void;
+  initial?: string;
+}
+
+const pathOf = (vault: Vault, type: string) => vault.schemas.byType.get(type)?.path ?? `${TYPES_FOLDER}/${type}.yaml`;
+const csv = (xs?: string[]) => (xs ?? []).join(", ");
+const fromCsv = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+
+function draftOf(vault: Vault, type: string): SchemaDraft {
+  const s = vault.schemas.byType.get(type);
+  if (!s) return { name: type[0].toUpperCase() + type.slice(1), fields: [], marker: {}, label: {} };
+  return { name: s.name, extends: s.extends, icon: s.icon, color: s.color, template: s.template, fields: s.fields.map((f) => ({ ...f })), marker: { ...s.marker }, label: { ...s.label } };
+}
+
+/** Edit `_worldbuilder/types/*.yaml` with a form. Saving edits the YAML in place (comments survive) and can be undone. */
+export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
+  useEscape(onClose);
+  const used = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of vault.notes.values()) m.set(n.type, (m.get(n.type) ?? 0) + 1);
+    return m;
+  }, [vault, version]);
+  const types = useMemo(() => [...new Set([...vault.schemas.types(), ...used.keys()])].sort(), [vault, version, used]);
+  const [type, setType] = useState<string | null>(initial ?? types[0] ?? null);
+  const [draft, setDraft] = useState<SchemaDraft | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [newType, setNewType] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const icons = useMemo(() => iconEntries(vault), [vault, version]);
+  const fileText = type ? vault.fileText(pathOf(vault, type)) : null;
+
+  // load the selected schema; reload when its file changes on disk, unless there are unsaved edits
+  useEffect(() => { if (type && !dirty) setDraft(draftOf(vault, type)); }, [type, fileText]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const missingStarters = Object.keys(STARTER_SCHEMAS).filter((t) => !vault.schemas.has(t));
+  const addStarters = async () => {
+    const ok = await run(`Add ${missingStarters.length} starter schemas`, missingStarters.map((t) => ({ kind: "create", path: `${TYPES_FOLDER}/${t}.yaml`, text: STARTER_SCHEMAS[t] })));
+    if (ok && type && !dirty) setDraft(draftOf(vault, type));
+  };
+
+  const select = (t: string) => {
+    if (dirty && !confirm("Discard unsaved changes to this type?")) return;
+    setDirty(false); setError(null); setType(t); setDraft(draftOf(vault, t));
+  };
+  const edit = (patch: Partial<SchemaDraft>) => { setDraft((d) => d && { ...d, ...patch }); setDirty(true); };
+  const editField = (i: number, patch: Partial<FieldDef>) => edit({ fields: draft!.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
+
+  const save = async () => {
+    if (!type || !draft) return;
+    const path = pathOf(vault, type);
+    const prev = vault.fileText(path);
+    const names = draft.fields.map((f) => f.name.trim());
+    if (names.some((n) => !n)) { setError("Every field needs a name."); return; }
+    if (new Set(names).size !== names.length) { setError("Two fields have the same name."); return; }
+    if (draft.extends && draft.extends === type) { setError("A type can't extend itself."); return; }
+    const text = writeSchemaText(prev, { ...draft, fields: draft.fields.map((f) => ({ ...f, name: f.name.trim() })) });
+    const ok = await run(`${prev === null ? "Create" : "Edit"} the ${type} type`, [{ kind: "setText", path, text, baseText: prev }]);
+    if (ok) { setDirty(false); setError(null); }
+    else setError("Couldn't save: the file was changed elsewhere. Reopen the type to see the new version.");
+  };
+
+  const remove = async () => {
+    if (!type) return;
+    const path = pathOf(vault, type);
+    if (vault.fileText(path) === null) return;
+    if (!confirm(`Delete the ${type} schema? Notes of this type keep all their data. You can undo this.`)) return;
+    if (await run(`Delete the ${type} type`, [{ kind: "trash", path }])) { setDirty(false); setDraft(draftOf(vault, type)); }
+  };
+
+  const create = () => {
+    const t = newType.trim().toLowerCase().replace(/\s+/g, "-");
+    if (!t || /[\\/:*?"<>|]/.test(t)) return;
+    setNewType("");
+    setDirty(true); setType(t); setDraft(draftOf(vault, t));
+  };
+
+  const hasFile = type ? vault.fileText(pathOf(vault, type)) !== null : false;
+  const resolved = type ? vault.schemas.resolve(type) : null;
+  const sizeText = typeof draft?.marker.size === "number" ? String(draft.marker.size) : draft?.marker.size ?? "";
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal schema-editor" role="dialog" aria-label="Types">
+        <div className="modal-head">
+          <h3>Types</h3>
+          <div className="spacer" />
+          {missingStarters.length > 0 && <button onClick={addStarters} title={missingStarters.join(", ")}>Add starter types ({missingStarters.length})</button>}
+          <button onClick={onClose}>Close</button>
+        </div>
+        <div className="schema-body">
+          <div className="schema-list">
+            {types.map((t) => (
+              <button key={t} className={t === type ? "on" : ""} onClick={() => select(t)}>
+                <span className="dot" style={{ background: vault.schemas.has(t) ? colorOf(vault, t) : "transparent", borderColor: colorOf(vault, t) }} />
+                <span className="title">{t}</span>
+                {!vault.schemas.has(t) && <span className="sub">no schema</span>}
+                {used.get(t) ? <span className="count">{used.get(t)}</span> : null}
+              </button>
+            ))}
+            <div className="new-type">
+              <input placeholder="new type" value={newType} onChange={(e) => setNewType(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} aria-label="New type name" />
+              <button className="icon" onClick={create} title="Create type">+</button>
+            </div>
+          </div>
+          {type && draft ? (
+            <div className="schema-form">
+              <div className="muted small">{pathOf(vault, type)}{!hasFile && " (not created yet)"} · {used.get(type) ?? 0} notes{resolved && resolved.chain.length > 1 && ` · inherits from ${resolved.chain.slice(1).join(" → ")}`}</div>
+              {resolved?.errors.map((e, i) => <div key={i} className="banner warn">{e}</div>)}
+              <div className="form-grid">
+                <label>Name<input value={draft.name} onChange={(e) => edit({ name: e.target.value })} /></label>
+                <label>Extends
+                  <select value={draft.extends ?? ""} onChange={(e) => edit({ extends: e.target.value || undefined })}>
+                    <option value="">—</option>
+                    {vault.schemas.types().filter((t) => t !== type).map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </label>
+                <label>Colour
+                  <span className="row">
+                    <input type="color" value={draft.color ?? (resolved?.color ?? typeColor(type)).slice(0, 7)} onChange={(e) => edit({ color: e.target.value })} />
+                    {draft.color && <button className="icon" title="Use the inherited colour" onClick={() => edit({ color: undefined })}>×</button>}
+                  </span>
+                </label>
+                <label>Icon
+                  <span className="row">
+                    <select value={draft.icon ?? ""} onChange={(e) => edit({ icon: e.target.value || undefined })}>
+                      <option value="">{resolved?.icon && !draft.icon ? `(inherited: ${resolved.icon})` : "—"}</option>
+                      {icons.map((i) => <option key={i.name} value={i.name}>{i.name}{i.override ? " (this world)" : ""}</option>)}
+                    </select>
+                    <span className="type-icon" style={{ background: draft.color ?? resolved?.color ?? typeColor(type) }}>
+                      {(draft.icon ?? resolved?.icon) && <img alt="" src={icons.find((i) => i.name === (draft.icon ?? resolved?.icon))?.url} />}
+                    </span>
+                  </span>
+                </label>
+                <label>Template<input value={draft.template ?? ""} placeholder="Templates/City.md" onChange={(e) => edit({ template: e.target.value || undefined })} /></label>
+                <label title="A number of pixels, or by <property>">Marker size<input value={sizeText} placeholder="7, or by population"
+                  onChange={(e) => { const v = e.target.value.trim(); edit({ marker: { ...draft.marker, size: v === "" ? undefined : /^\d+(\.\d+)?$/.test(v) ? Number(v) : v } }); }} /></label>
+                <label title="Hide markers below this zoom level">Min zoom<input type="number" step={0.5} value={draft.marker.minZoom ?? ""} onChange={(e) => edit({ marker: { ...draft.marker, minZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
+                <label title="Hide markers above this zoom level">Max zoom<input type="number" step={0.5} value={draft.marker.maxZoom ?? ""} onChange={(e) => edit({ marker: { ...draft.marker, maxZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
+                <label title="Show names from this zoom level">Labels from zoom<input type="number" step={0.5} value={draft.label.showAtZoom ?? ""} onChange={(e) => edit({ label: { showAtZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
+              </div>
+              <h4>Fields</h4>
+              <div className="fields">
+                <div className="field-row head"><span>Name</span><span>Type</span><span>Values / targets</span><span>Relation</span><span title="Symmetric relation (no arrow)">Sym.</span><span title="GM-only">GM</span><span /></div>
+                {draft.fields.map((f, i) => (
+                  <div key={i} className="field-row">
+                    <input value={f.name} aria-label="Field name" onChange={(e) => editField(i, { name: e.target.value })} />
+                    <select value={f.type} aria-label="Field type" onChange={(e) => editField(i, { type: e.target.value as FieldType })}>
+                      {FIELD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                    {f.type === "enum"
+                      ? <input value={csv(f.values)} placeholder="a, b, c" aria-label="Values" onChange={(e) => editField(i, { values: fromCsv(e.target.value) })} />
+                      : f.type === "link" || f.type === "links"
+                        ? <input value={csv(f.target)} placeholder="any type" aria-label="Target types" list="wb-schema-types" onChange={(e) => editField(i, { target: fromCsv(e.target.value) })} />
+                        : <span className="muted small">—</span>}
+                    {f.type === "link" || f.type === "links"
+                      ? <input value={f.relation ?? ""} placeholder="ruled by" aria-label="Relation" onChange={(e) => editField(i, { relation: e.target.value || undefined })} />
+                      : <span />}
+                    <input type="checkbox" checked={!!f.symmetric} disabled={f.type !== "links" && f.type !== "link"} aria-label="Symmetric" onChange={(e) => editField(i, { symmetric: e.target.checked || undefined })} />
+                    <input type="checkbox" checked={!!f.secret} aria-label="GM-only" onChange={(e) => editField(i, { secret: e.target.checked || undefined })} />
+                    <button className="icon" title="Remove field" onClick={() => edit({ fields: draft.fields.filter((_, j) => j !== i) })}>×</button>
+                  </div>
+                ))}
+                <button onClick={() => edit({ fields: [...draft.fields, { name: "", type: "text" }] })}>Add field</button>
+                {resolved && resolved.chain.length > 1 && (
+                  <div className="muted small">Inherited fields: {resolved.fields.filter((f) => !draft.fields.some((d) => d.name === f.name)).map((f) => f.name).join(", ") || "none"}</div>
+                )}
+              </div>
+              <datalist id="wb-schema-types">{vault.schemas.types().map((t) => <option key={t} value={t} />)}</datalist>
+              {error && <div className="banner error">{error}</div>}
+              <div className="modal-buttons">
+                {hasFile && <button className="danger" onClick={remove}>Delete type</button>}
+                <div className="spacer" />
+                {dirty && <button onClick={() => { setDirty(false); setDraft(draftOf(vault, type)); setError(null); }}>Revert</button>}
+                <button className="primary" disabled={!dirty} onClick={save}>{hasFile ? "Save" : "Create"}</button>
+              </div>
+            </div>
+          ) : <div className="muted pad">Pick a type.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

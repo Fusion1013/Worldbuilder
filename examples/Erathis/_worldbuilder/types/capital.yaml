@@ -1,0 +1,4 @@
+name: Capital
+extends: city
+icon: crown
+color: "#d1495b"

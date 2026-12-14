@@ -1,0 +1,9 @@
+name: Journey
+extends: event
+icon: boot
+color: "#2a9d8f"
+fields:
+  travelers: { type: links, relation: "traveled" }
+  stops: { type: links, target: [ place ], relation: "stops at" }
+map:
+  renderer: path

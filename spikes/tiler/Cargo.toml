@@ -1,0 +1,11 @@
+[package]
+name = "tiler"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "rayon"] }
+rayon = "1"
+
+[profile.release]
+debug = false

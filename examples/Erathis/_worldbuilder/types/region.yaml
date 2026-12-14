@@ -1,0 +1,8 @@
+name: Region
+extends: place
+icon: flag
+color: "#66a182"
+fields:
+  ruler: { type: link, target: [ character, faction ], relation: "ruled by" }
+map:
+  marker: { size: 9 }

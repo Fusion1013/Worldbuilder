@@ -1,0 +1,4 @@
+name: Ruin
+extends: landmark
+icon: ruin
+color: "#9c6644"

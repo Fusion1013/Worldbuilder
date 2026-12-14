@@ -1,0 +1,8 @@
+name: Village
+extends: city
+icon: house
+color: "#a3b18a"
+# zoom levels count from the map's starting view: village names appear one level in
+map:
+  marker: { size: 6 }
+  label: { show-at-zoom: 1 }

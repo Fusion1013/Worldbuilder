@@ -1,0 +1,6 @@
+name: Fortress
+extends: place
+icon: castle
+color: "#8d99ae"
+fields:
+  garrison: { type: number }

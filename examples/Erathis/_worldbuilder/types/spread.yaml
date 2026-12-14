@@ -1,0 +1,4 @@
+name: Spread
+extends: event
+icon: wave
+color: "#6a4c93"

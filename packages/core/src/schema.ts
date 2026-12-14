@@ -1,0 +1,424 @@
+/**
+ * Type schemas: `_worldbuilder/types/<type>.yaml`. Optional and advisory: a note with an unknown
+ * type, or with properties a schema doesn't list, keeps working and keeps all its data.
+ */
+import { parse as parseYaml, parseDocument, isMap, isScalar } from "yaml";
+import type { NoteRecord } from "./types.ts";
+import { WB_FOLDER } from "./world.ts";
+
+export const TYPES_FOLDER = `${WB_FOLDER}/types`;
+
+export const FIELD_TYPES = ["text", "number", "bool", "date", "enum", "link", "links", "coords", "shape", "image"] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+export interface FieldDef {
+  name: string;
+  type: FieldType;
+  values?: string[];          // enum
+  target?: string[];          // link(s): allowed note types (and their subtypes)
+  relation?: string;          // label for link lines and backlinks ("ruled by")
+  symmetric?: boolean;
+  secret?: boolean;
+  temporal?: "step" | "linear";
+  /** Link line style on the map. */
+  line?: { color?: string; dash?: boolean };
+}
+
+export interface TypeSchema {
+  type: string;               // file name without .yaml
+  path?: string;
+  name: string;
+  extends?: string;
+  icon?: string;
+  color?: string;
+  template?: string;
+  fields: FieldDef[];
+  marker: { icon?: string; size?: number | string; minZoom?: number; maxZoom?: number };
+  label: { showAtZoom?: number };
+  /** What fc-date and fc-end mean for this type ("Founded", "Destroyed"). */
+  dates?: { start?: string; end?: string };
+  /** How history notes of this type are drawn (design §9.5). */
+  renderer?: Renderer;
+  /** How long a history marker stays (fading) after it ends: "1y", "30d". */
+  linger?: string;
+  errors: string[];
+}
+
+export const RENDERERS = ["pin", "band", "change", "path", "appear"] as const;
+export type Renderer = (typeof RENDERERS)[number];
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const strList = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).filter((x) => typeof x === "string" || typeof x === "number").map(String);
+
+export function parseSchema(type: string, text: string, path?: string): TypeSchema {
+  const s: TypeSchema = { type, path, name: type, fields: [], marker: {}, label: {}, errors: [] };
+  let raw: any;
+  try { raw = parseYaml(text); } catch (e) { s.errors.push("can't be read: " + (e instanceof Error ? e.message : String(e))); return s; }
+  if (!raw || typeof raw !== "object") return s;
+  s.name = str(raw.name) ?? type;
+  s.extends = str(raw.extends);
+  s.icon = str(raw.icon);
+  s.color = str(raw.color);
+  s.template = str(raw.template)?.replace(/^\[\[|\]\]$/g, "");
+  if (raw.fields && typeof raw.fields === "object") {
+    for (const [name, f] of Object.entries<any>(raw.fields)) {
+      const ft = typeof f === "string" ? f : f?.type;
+      const type: FieldType = (FIELD_TYPES as readonly string[]).includes(ft) ? ft : "text";
+      if (ft !== undefined && type !== ft) s.errors.push(`field ${name}: unknown type "${ft}"`);
+      const d: FieldDef = { name, type };
+      if (f && typeof f === "object") {
+        if (f.values !== undefined) d.values = strList(f.values);
+        if (f.target !== undefined) d.target = strList(f.target);
+        d.relation = str(f.relation);
+        if (f.symmetric === true) d.symmetric = true;
+        if (f.secret === true) d.secret = true;
+        if (f.temporal === "step" || f.temporal === "linear") d.temporal = f.temporal;
+        if (f.line && typeof f.line === "object") d.line = { color: str(f.line.color), dash: f.line.dash === true };
+      }
+      s.fields.push(d);
+    }
+  }
+  const m = raw.map?.marker;
+  if (m && typeof m === "object") {
+    s.marker = { icon: str(m.icon), size: num(m.size) ?? str(m.size), minZoom: num(m["min-zoom"]), maxZoom: num(m["max-zoom"]) };
+  }
+  const l = raw.map?.label;
+  if (l && typeof l === "object") s.label = { showAtZoom: num(l["show-at-zoom"]) };
+  if (raw.dates && typeof raw.dates === "object") s.dates = { start: str(raw.dates.start), end: str(raw.dates.end) };
+  const r = str(raw.map?.renderer);
+  if (r) { if ((RENDERERS as readonly string[]).includes(r)) s.renderer = r as Renderer; else s.errors.push(`unknown renderer "${r}" (use ${RENDERERS.join(", ")})`); }
+  const lg = raw.map?.linger;
+  if (typeof lg === "string" || typeof lg === "number") s.linger = String(lg);
+  return s;
+}
+
+/** A schema with everything it inherits through `extends` folded in. */
+export interface ResolvedSchema extends TypeSchema { chain: string[] }
+
+export class SchemaSet {
+  readonly byType = new Map<string, TypeSchema>();
+  private cache = new Map<string, ResolvedSchema | null>();
+
+  constructor(schemas: TypeSchema[] = []) { for (const s of schemas) this.byType.set(s.type, s); }
+
+  has(type: string) { return this.byType.has(type); }
+  types() { return [...this.byType.keys()].sort(); }
+
+  /** Inherited fields first, own fields override by name; scalar settings from the nearest schema. */
+  resolve(type: string): ResolvedSchema | null {
+    if (this.cache.has(type)) return this.cache.get(type)!;
+    const own = this.byType.get(type);
+    if (!own) { this.cache.set(type, null); return null; }
+    const chain: TypeSchema[] = [];
+    const seen = new Set<string>();
+    for (let s: TypeSchema | undefined = own; s && !seen.has(s.type); s = s.extends ? this.byType.get(s.extends) : undefined) { seen.add(s.type); chain.push(s); }
+    const r: ResolvedSchema = { ...own, fields: [], marker: {}, label: {}, chain: chain.map((s) => s.type), errors: [...own.errors] };
+    const fields = new Map<string, FieldDef>();
+    for (const s of [...chain].reverse()) {
+      for (const f of s.fields) fields.set(f.name, f);
+      r.icon = s.icon ?? r.icon; r.color = s.color ?? r.color; r.template = s.template ?? r.template;
+      r.marker = { ...r.marker, ...defined(s.marker) };
+      r.label = { ...r.label, ...defined(s.label) };
+      if (s.dates) r.dates = { ...r.dates, ...defined(s.dates) };
+      r.renderer = s.renderer ?? r.renderer;
+      r.linger = s.linger ?? r.linger;
+    }
+    // own scalars win over inherited ones
+    r.icon = own.icon ?? r.icon; r.color = own.color ?? r.color; r.template = own.template ?? r.template;
+    r.fields = [...fields.values()];
+    if (own.extends && !this.byType.has(own.extends)) r.errors.push(`extends "${own.extends}", which has no schema`);
+    if (seen.has(own.type) && chain.length > 1 && chain.at(-1)!.extends === own.type) r.errors.push("extends itself (through a loop)");
+    this.cache.set(type, r);
+    return r;
+  }
+
+  /** true if `type` is `base` or extends it. */
+  isA(type: string, base: string): boolean {
+    if (type === base) return true;
+    return this.resolve(type)?.chain.includes(base) ?? false;
+  }
+
+  field(type: string, key: string): FieldDef | undefined { return this.resolve(type)?.fields.find((f) => f.name === key); }
+}
+
+const defined = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+export interface Hint { key: string; message: string }
+
+const LINK = /^\s*!?\[\[[^\]]+\]\]\s*$/;
+const linkName = (v: string) => /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim();
+
+/**
+ * Advisory checks against the note's schema. Never blocks anything; shown next to the field.
+ * `typeOf` resolves a link target to the type of the note it points to (undefined = no such note).
+ */
+export function validateNote(n: NoteRecord, schemas: SchemaSet, typeOf: (target: string) => string | undefined): Hint[] {
+  const s = schemas.resolve(n.type);
+  if (!s) return [];
+  const hints: Hint[] = [];
+  for (const f of s.fields) {
+    if (!(f.name in n.data)) continue;
+    const v = n.data[f.name];
+    if (v === null || v === undefined || v === "") continue;
+    const bad = (message: string) => hints.push({ key: f.name, message });
+    const checkLink = (x: unknown) => {
+      if (typeof x === "string") x = x.replace(/\]\]\s*@\s*\S.*$/, "]]");   // journey stops: "[[Varn]] @ 1040-03"
+      else if (x && typeof x === "object" && typeof (x as any).at === "string") x = (x as any).at;
+      if (typeof x !== "string" || !LINK.test(x)) return bad(`${f.name} should be a link, like "[[Name]]"`);
+      const t = typeOf(linkName(x));
+      if (t === undefined) return bad(`no note called "${linkName(x)}" yet`);
+      if (f.target?.length && !f.target.some((b) => schemas.isA(t, b))) bad(`${linkName(x)} is a ${t}; ${f.name} expects ${f.target.join(" or ")}`);
+    };
+    switch (f.type) {
+      case "number": if (typeof v !== "number") bad(`${f.name} should be a number`); break;
+      case "bool": if (typeof v !== "boolean") bad(`${f.name} should be true or false`); break;
+      case "enum": if (f.values?.length && !f.values.includes(String(v))) bad(`${f.name} should be one of: ${f.values.join(", ")}`); break;
+      case "link": checkLink(v); break;
+      case "links": (Array.isArray(v) ? v : [v]).forEach(checkLink); break;
+      case "coords": if (!Array.isArray(v) || v.length !== 2 || !v.every((x) => typeof x === "number")) bad(`${f.name} should be two numbers, like [120, 340]`); break;
+      case "date":
+        if (typeof v === "number") bad(`write the year as text ("${String(v).padStart(4, "0")}"), or Calendarium reads it as a repeating date`);
+        else if (typeof v !== "string") bad(`${f.name} should be a date, like 1040-06-01`);
+        break;
+      case "text": if (typeof v === "object") bad(`${f.name} should be text`); break;
+    }
+  }
+  return hints;
+}
+
+// ---------- writing schemas (schema editor) ----------
+
+export interface SchemaDraft {
+  name: string;
+  extends?: string;
+  icon?: string;
+  color?: string;
+  template?: string;
+  fields: FieldDef[];
+  marker: TypeSchema["marker"];
+  label: TypeSchema["label"];
+  dates?: TypeSchema["dates"];
+  renderer?: Renderer;
+  linger?: string;
+}
+
+/**
+ * Write a schema back to YAML, editing the existing document in place so comments and
+ * keys the editor doesn't know about survive.
+ */
+export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
+  const doc = parseDocument(prev ?? "");
+  if (!isMap(doc.contents)) doc.contents = doc.createNode({}) as any;
+  const set = (path: (string | number)[], v: unknown) => {
+    if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) { if (doc.hasIn(path)) doc.deleteIn(path); }
+    else doc.setIn(path, v);
+  };
+  set(["name"], d.name);
+  set(["extends"], d.extends);
+  set(["icon"], d.icon);
+  set(["color"], d.color);
+  set(["template"], d.template);
+  // fields: keep existing nodes (and their comments) for fields that stay
+  const keep = new Set(d.fields.map((f) => f.name));
+  const fieldsNode = doc.getIn(["fields"]);
+  if (isMap(fieldsNode)) {
+    for (const it of [...fieldsNode.items]) {
+      const k = isScalar(it.key) ? String(it.key.value) : String(it.key);
+      if (!keep.has(k)) fieldsNode.delete(it.key as any);
+    }
+  }
+  for (const f of d.fields) {
+    const base = ["fields", f.name];
+    if (!isMap(doc.getIn(base))) doc.setIn(base, doc.createNode({}));
+    set([...base, "type"], f.type);
+    set([...base, "values"], f.type === "enum" ? f.values : undefined);
+    set([...base, "target"], f.type === "link" || f.type === "links" ? f.target : undefined);
+    set([...base, "relation"], f.type === "link" || f.type === "links" ? f.relation : undefined);
+    set([...base, "symmetric"], f.symmetric || undefined);
+    set([...base, "secret"], f.secret || undefined);
+    set([...base, "temporal"], f.temporal);
+    const fn = doc.getIn(base);
+    if (isMap(fn)) fn.flow = true;   // one line per field reads best
+  }
+  if (!d.fields.length && doc.hasIn(["fields"])) doc.deleteIn(["fields"]);
+  set(["map", "marker", "icon"], d.marker.icon);
+  set(["map", "marker", "size"], d.marker.size);
+  set(["map", "marker", "min-zoom"], d.marker.minZoom);
+  set(["map", "marker", "max-zoom"], d.marker.maxZoom);
+  set(["map", "label", "show-at-zoom"], d.label.showAtZoom);
+  set(["map", "renderer"], d.renderer);
+  set(["map", "linger"], d.linger);
+  if (d.dates !== undefined) {
+    set(["dates", "start"], d.dates?.start);
+    set(["dates", "end"], d.dates?.end);
+    const dn = doc.getIn(["dates"]);
+    if (isMap(dn)) { if (!dn.items.length) doc.deleteIn(["dates"]); else dn.flow = true; }
+  }
+  for (const p of [["map", "marker"], ["map", "label"], ["map"]]) {
+    const n = doc.getIn(p);
+    if (isMap(n) && !n.items.length) doc.deleteIn(p);
+  }
+  return doc.toString({ lineWidth: 0 });
+}
+
+// ---------- starter pack ----------
+
+/** Schemas a new world starts with (design §4.6). Written only where no schema exists yet. */
+export const STARTER_SCHEMAS: Record<string, string> = {
+  place: `name: Place
+icon: pin
+color: "#8d99ae"
+fields:
+  region: { type: link, target: [ region ], relation: "located in" }
+`,
+  region: `name: Region
+extends: place
+icon: flag
+color: "#66a182"
+fields:
+  ruler: { type: link, target: [ character, faction ], relation: "ruled by" }
+map:
+  marker: { size: 9 }
+`,
+  city: `name: City
+extends: place
+icon: city
+color: "#edae49"
+template: "Templates/City.md"
+dates: { start: Founded, end: Destroyed }
+fields:
+  population: { type: number, temporal: linear }
+  ruler: { type: link, target: [ character, faction ], relation: "ruled by", temporal: step }
+  allies: { type: links, target: [ city, faction ], relation: "allied with", symmetric: true }
+  size: { type: enum, values: [ hamlet, village, town, city, metropolis ] }
+  secret-agenda: { type: text, secret: true }
+map:
+  marker: { size: "by population" }
+`,
+  landmark: `name: Landmark
+extends: place
+icon: tower
+color: "#00798c"
+`,
+  character: `name: Character
+icon: person
+color: "#3d8bd9"
+dates: { start: Born, end: Died }
+fields:
+  faction: { type: link, target: [ faction ], relation: "member of" }
+  home: { type: link, target: [ place ], relation: "lives in" }
+`,
+  faction: `name: Faction
+icon: banner
+color: "#b56576"
+dates: { start: Founded, end: Dissolved }
+fields:
+  leader: { type: link, target: [ character ], relation: "led by" }
+  enemies: { type: links, target: [ faction ], relation: "at war with", symmetric: true, line: { color: "#e63946", dash: true } }
+`,
+  army: `name: Army
+icon: shield
+color: "#9d0208"
+fields:
+  faction: { type: link, target: [ faction ], relation: "fights for" }
+  strength: { type: number }
+`,
+  item: `name: Item
+icon: gem
+color: "#c77dff"
+fields:
+  owner: { type: link, target: [ character, faction ], relation: "owned by" }
+`,
+  species: `name: Species
+icon: paw
+color: "#90be6d"
+`,
+  lore: `name: Lore
+icon: scroll
+color: "#bc8a5f"
+`,
+  map: `name: Map
+icon: map
+color: "#adb5bd"
+fields:
+  map-kind: { type: enum, values: [ world, region, city, building, battle, other ] }
+  image: { type: image }
+  grid: { type: enum, values: [ none, square, hex-flat, hex-pointy ] }
+  grid-size: { type: number }
+`,
+  session: `name: Session
+icon: dice
+color: "#4d908e"
+dates: { start: Began (in-world), end: Ended (in-world) }
+template: "Templates/Session.md"
+fields:
+  session: { type: number }
+  played-on: { type: text }
+  party: { type: link, relation: "played by" }
+  places: { type: links, target: [ place ], relation: "visited" }
+  flashback: { type: bool }
+map:
+  renderer: path
+`,
+  event: `name: Event
+icon: star
+color: "#f4a261"
+dates: { start: Began, end: Ended }
+fields:
+  at: { type: link, target: [ place ], relation: "at" }
+  participants: { type: links, relation: "involved" }
+  part-of: { type: link, target: [ event ], relation: "part of" }
+map:
+  renderer: pin
+  linger: 1y
+`,
+  battle: `name: Battle
+extends: event
+icon: swords
+color: "#e63946"
+fields:
+  part-of: { type: link, target: [ war ], relation: "part of" }
+  outcome: { type: text }
+`,
+  war: `name: War
+extends: event
+icon: swords
+color: "#9d0208"
+map:
+  renderer: band
+`,
+  journey: `name: Journey
+extends: event
+icon: boot
+color: "#2a9d8f"
+fields:
+  travelers: { type: links, relation: "traveled" }
+  stops: { type: links, target: [ place ], relation: "stops at" }
+map:
+  renderer: path
+`,
+  spread: `name: Spread
+extends: event
+icon: wave
+color: "#6a4c93"
+`,
+  reign: `name: Reign
+extends: event
+icon: crown
+color: "#e9c46a"
+fields:
+  ruler: { type: link, target: [ character ], relation: "reign of" }
+map:
+  renderer: band
+`,
+  treaty: `name: Treaty
+extends: event
+icon: scroll
+color: "#457b9d"
+fields:
+  affects: { type: links, target: [ place ], relation: "changes" }
+map:
+  renderer: change
+`,
+};

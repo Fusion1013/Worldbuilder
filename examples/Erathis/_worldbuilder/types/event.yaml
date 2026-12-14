@@ -1,0 +1,11 @@
+name: Event
+icon: star
+color: "#f4a261"
+dates: { start: Began, end: Ended }
+fields:
+  at: { type: link, target: [ place ], relation: "at" }
+  participants: { type: links, relation: "involved" }
+  part-of: { type: link, target: [ event ], relation: "part of" }
+map:
+  renderer: pin
+  linger: 1y

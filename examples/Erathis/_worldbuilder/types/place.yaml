@@ -1,0 +1,5 @@
+name: Place
+icon: pin
+color: "#8d99ae"
+fields:
+  region: { type: link, target: [ region ], relation: "located in" }

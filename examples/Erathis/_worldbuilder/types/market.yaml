@@ -1,0 +1,4 @@
+name: Market
+extends: place
+icon: fish
+color: "#5e9c8c"

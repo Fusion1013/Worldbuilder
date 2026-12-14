@@ -1,0 +1,16 @@
+{
+  "name": "worldbuilder-phase0-spikes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"yaml-roundtrip/*.test.ts\" \"calendar/*.test.ts\" \"map-perf/*.test.ts\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "fast-check": "^4.11.0",
+    "js-yaml": "^5.6.0",
+    "leaflet": "^1.9.4",
+    "pixi.js": "^8.23.0",
+    "yaml": "^2.9.1"
+  }
+}

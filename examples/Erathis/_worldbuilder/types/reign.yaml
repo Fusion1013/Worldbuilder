@@ -1,0 +1,8 @@
+name: Reign
+extends: event
+icon: crown
+color: "#e9c46a"
+fields:
+  ruler: { type: link, target: [ character ], relation: "reign of" }
+map:
+  renderer: band

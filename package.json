@@ -1,0 +1,20 @@
+{
+  "name": "worldbuilder",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm run test -w @worldbuilder/core",
+    "typecheck": "tsc -p packages/core && tsc -p apps/desktop",
+    "dev:web": "npm run dev:web -w @worldbuilder/desktop",
+    "dev": "npm run tauri -w @worldbuilder/desktop -- dev",
+    "build": "npm run tauri -w @worldbuilder/desktop -- build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

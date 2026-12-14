@@ -1,0 +1,8 @@
+name: Treaty
+extends: event
+icon: scroll
+color: "#457b9d"
+fields:
+  affects: { type: links, target: [ place ], relation: "changes" }
+map:
+  renderer: change

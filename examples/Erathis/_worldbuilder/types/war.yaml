@@ -1,0 +1,6 @@
+name: War
+extends: event
+icon: swords
+color: "#9d0208"
+map:
+  renderer: band

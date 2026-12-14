@@ -1,0 +1,13 @@
+name: Session
+icon: dice
+color: "#4d908e"
+dates: { start: Began (in-world), end: Ended (in-world) }
+template: "Templates/Session.md"
+fields:
+  session: { type: number }
+  played-on: { type: text }
+  party: { type: link, relation: "played by" }
+  places: { type: links, target: [ place ], relation: "visited" }
+  flashback: { type: bool }
+map:
+  renderer: path

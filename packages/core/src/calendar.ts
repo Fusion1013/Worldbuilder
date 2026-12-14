@@ -1,0 +1,459 @@
+/**
+ * Calendars (design §9.2). A calendar maps dates to a day number; the world's **default** calendar's
+ * day number is world time, and other calendars are aligned to it with an offset.
+ *
+ * The model follows Calendarium's (months with lengths, intercalary months, months that only occur
+ * every N years, leap days with interval conditions, eras, moons), so its calendars import cleanly.
+ * Ported from the Phase 0 spike, with weekdays now skipping intercalary days as Calendarium does.
+ */
+import { parse as parseYaml, parseDocument, isMap } from "yaml";
+import { WB_FOLDER } from "./world.ts";
+
+export const CALENDARS_FOLDER = `${WB_FOLDER}/calendars`;
+
+export interface MonthDef {
+  name: string;
+  short?: string;
+  length: number;
+  /** Not part of the week cycle (festival days). */
+  intercalary?: boolean;
+  /** Only exists in years where (year - offset) % interval == 0. */
+  interval?: number;
+  offset?: number;
+}
+
+export interface LeapCondition { interval: number; exclusive?: boolean; ignore?: boolean }
+
+export interface LeapDayDef {
+  name: string;
+  /** Index into months. The day is added at the end of that month. */
+  month: number;
+  conditions: LeapCondition[];
+  offset?: number;
+  intercalary?: boolean;
+}
+
+export interface EraDef { name: string; abbr?: string; fromYear: number; toYear?: number }
+export interface MoonDef { name: string; cycle: number; shift?: number; color?: string }
+
+export interface CalendarDef {
+  id: string;
+  name: string;
+  months: MonthDef[];
+  leapDays?: LeapDayDef[];
+  weekdays?: string[];
+  /** Weekday index of day 0. */
+  firstWeekday?: number;
+  eras?: EraDef[];
+  moons?: MoonDef[];
+  /** Written after years: "1040 AE". */
+  epochName?: string;
+  firstYear?: number;
+  dayHours?: number;
+  /** Day 0 of this calendar in world time (set from `aligns` or `epoch-offset`). */
+  epochOffset?: number;
+  /** "this date in this calendar is that date in the default calendar". */
+  aligns?: { date: string; default: string };
+  /** Where an imported calendar came from, and a hash of the source, to notice drift. */
+  importedFrom?: string;
+  importHash?: string;
+}
+
+export interface CalDate { year: number; month: number; day: number }   // month 0-based, day 1-based
+export type Precision = "year" | "month" | "day";
+export interface ParsedDate { date: CalDate; precision: Precision; order?: string }
+export type ParseResult =
+  | { ok: true; value: ParsedDate; warnings: string[] }
+  | { ok: true; recurring: true; raw: unknown; warnings: string[] }
+  | { ok: false; error: string };
+
+const mod = (a: number, n: number) => ((a % n) + n) % n;
+const fdiv = (a: number, n: number) => Math.floor(a / n);
+
+/** Exactly Calendarium's testLeapDay() semantics. */
+export function leapDayOccurs(ld: LeapDayDef, year: number): boolean {
+  const off = ld.offset ?? 0;
+  const conds = [...ld.conditions].filter((c) => !c.ignore).sort((a, b) => a.interval - b.interval);
+  return conds.some(({ interval, exclusive }, i, arr) => {
+    if (!interval) return false;
+    if (exclusive && i === 0) return mod(year - off, interval) !== 0;
+    if (exclusive) return false;
+    const next = arr[i + 1];
+    if (next && next.exclusive) return mod(year - off, interval) === 0 && mod(year - off, next.interval) !== 0;
+    return mod(year - off, interval) === 0;
+  });
+}
+
+function gcd(a: number, b: number): number { return b ? gcd(b, a % b) : a; }
+function lcm(a: number, b: number): number { return (a / gcd(a, b)) * b; }
+
+export class Calendar {
+  readonly def: CalendarDef;
+  private period: number;
+  private prefix: number[];        // days in years [0, i) of one period
+  private interPrefix: number[];   // intercalary days in years [0, i)
+  private periodDays: number;
+  private periodInter: number;
+
+  constructor(def: CalendarDef) {
+    if (!def.months.length) throw new Error("a calendar needs at least one month");
+    if (def.months.some((m) => !(m.length >= 0))) throw new Error("month lengths must be numbers");
+    this.def = def;
+    let p = 1;
+    for (const m of def.months) if (m.interval && m.interval > 1) p = lcm(p, m.interval);
+    for (const ld of def.leapDays ?? []) for (const c of ld.conditions) if (c.interval > 0 && !c.ignore) p = lcm(p, c.interval);
+    if (p > 1_000_000) throw new Error(`the calendar repeats only every ${p} years; simplify its leap rules`);
+    this.period = p;
+    this.prefix = [0];
+    this.interPrefix = [0];
+    for (let y = 0; y < p; y++) {
+      this.prefix.push(this.prefix[y] + this.daysInYear(y));
+      this.interPrefix.push(this.interPrefix[y] + this.intercalaryDaysInYear(y));
+    }
+    this.periodDays = this.prefix[p];
+    this.periodInter = this.interPrefix[p];
+    if (this.periodDays <= 0) throw new Error("the calendar has no days");
+  }
+
+  get id() { return this.def.id; }
+  get name() { return this.def.name; }
+
+  monthExists(m: number, year: number): boolean {
+    const md = this.def.months[m];
+    if (!md) return false;
+    if (!md.interval || md.interval <= 1) return true;
+    return mod(year - (md.offset ?? 0), md.interval) === 0;
+  }
+
+  private leapDaysIn(m: number, year: number, intercalaryOnly = false): number {
+    let n = 0;
+    for (const ld of this.def.leapDays ?? []) if (ld.month === m && (!intercalaryOnly || ld.intercalary) && leapDayOccurs(ld, year)) n++;
+    return n;
+  }
+
+  daysInMonth(m: number, year: number): number {
+    if (!this.monthExists(m, year)) return 0;
+    return this.def.months[m].length + this.leapDaysIn(m, year);
+  }
+
+  daysInYear(year: number): number {
+    let n = 0;
+    for (let m = 0; m < this.def.months.length; m++) n += this.daysInMonth(m, year);
+    return n;
+  }
+
+  private intercalaryDaysInYear(year: number): number {
+    let n = 0;
+    for (let m = 0; m < this.def.months.length; m++) {
+      if (!this.monthExists(m, year)) continue;
+      n += this.def.months[m].intercalary ? this.daysInMonth(m, year) : this.leapDaysIn(m, year, true);
+    }
+    return n;
+  }
+
+  /** Average year length, for durations like "1y". */
+  get meanYear(): number { return this.periodDays / this.period; }
+  /** Months that occur every year and aren't intercalary. */
+  get regularMonths(): number { return Math.max(1, this.def.months.filter((m) => !m.intercalary && !(m.interval && m.interval > 1)).length); }
+
+  /** Days from the start of year 0 to the start of `year`. O(1). */
+  daysBeforeYear(year: number): number {
+    return fdiv(year, this.period) * this.periodDays + this.prefix[mod(year, this.period)];
+  }
+
+  toDay(d: CalDate): number {
+    if (!this.monthExists(d.month, d.year)) throw new RangeError(`${this.def.months[d.month]?.name ?? "that month"} doesn't occur in year ${d.year}`);
+    const dim = this.daysInMonth(d.month, d.year);
+    if (d.day < 1 || d.day > dim) throw new RangeError(`day ${d.day} is out of range for ${this.def.months[d.month].name} ${d.year} (${dim} days)`);
+    let n = this.daysBeforeYear(d.year);
+    for (let m = 0; m < d.month; m++) n += this.daysInMonth(m, d.year);
+    return n + d.day - 1;
+  }
+
+  fromDay(day: number): CalDate {
+    day = Math.floor(day);
+    let year = Math.floor(day / this.meanYear);
+    while (this.daysBeforeYear(year) > day) year--;
+    while (this.daysBeforeYear(year + 1) <= day) year++;
+    let rest = day - this.daysBeforeYear(year);
+    for (let m = 0; m < this.def.months.length; m++) {
+      const dim = this.daysInMonth(m, year);
+      if (rest < dim) return { year, month: m, day: rest + 1 };
+      rest -= dim;
+    }
+    throw new Error("unreachable");
+  }
+
+  /** World time from this calendar's day number, and back. */
+  toWorld(d: CalDate): number { return this.toDay(d) + (this.def.epochOffset ?? 0); }
+  fromWorld(t: number): CalDate { return this.fromDay(t - (this.def.epochOffset ?? 0)); }
+
+  /** Days covered by a (possibly partial) date, in world time: [first, last]. */
+  span(p: ParsedDate): [number, number] {
+    const off = this.def.epochOffset ?? 0;
+    const { year, month } = p.date;
+    if (p.precision === "year") return [this.daysBeforeYear(year) + off, this.daysBeforeYear(year + 1) - 1 + off];
+    if (p.precision === "month") {
+      const first = this.toDay({ year, month, day: 1 });
+      return [first + off, first + this.daysInMonth(month, year) - 1 + off];
+    }
+    const d = this.toDay(p.date) + off;
+    return [d, d];
+  }
+
+  /** Week days before `day` (intercalary days don't advance the week, as in Calendarium). */
+  private weekCount(day: number): number {
+    const d = this.fromDay(day);
+    let inter = fdiv(d.year, this.period) * this.periodInter + this.interPrefix[mod(d.year, this.period)];
+    for (let m = 0; m < d.month; m++) {
+      if (!this.monthExists(m, d.year)) continue;
+      inter += this.def.months[m].intercalary ? this.daysInMonth(m, d.year) : this.leapDaysIn(m, d.year, true);
+    }
+    const md = this.def.months[d.month];
+    if (md.intercalary) inter += d.day - 1;
+    return day - inter;
+  }
+
+  /** Weekday name of a world day, or undefined on intercalary days and in calendars without weeks. */
+  weekday(t: number): string | undefined {
+    const wd = this.def.weekdays;
+    if (!wd?.length) return undefined;
+    const day = t - (this.def.epochOffset ?? 0);
+    const d = this.fromDay(day);
+    const md = this.def.months[d.month];
+    if (md.intercalary) return undefined;
+    const ldInter = (this.def.leapDays ?? []).filter((l) => l.month === d.month && l.intercalary && leapDayOccurs(l, d.year)).length;
+    if (ldInter && d.day > md.length) return undefined;   // the intercalary leap day itself
+    return wd[mod(this.weekCount(day) + (this.def.firstWeekday ?? 0), wd.length)];
+  }
+
+  era(year: number): EraDef | undefined {
+    return (this.def.eras ?? []).find((e) => year >= e.fromYear && (e.toYear === undefined || year <= e.toYear));
+  }
+
+  /** Moon phases at a world day: 0 = new, 0.5 = full. */
+  moonPhases(t: number): { name: string; phase: number; color?: string }[] {
+    return (this.def.moons ?? []).filter((m) => m.cycle > 0).map((m) => ({ name: m.name, color: m.color, phase: mod(t - (this.def.epochOffset ?? 0) - (m.shift ?? 0), m.cycle) / m.cycle }));
+  }
+
+  // ---------- fc-date parsing, compatible with Calendarium ----------
+
+  resolveMonth(seg: string): number | undefined {
+    if (/^\d+$/.test(seg)) {
+      const n = Number(seg);
+      return n >= 1 && n <= this.def.months.length ? n - 1 : undefined;
+    }
+    const s = seg.toLowerCase();
+    const idx = this.def.months.findIndex((m) => m.name.toLowerCase().startsWith(s) || m.short?.toLowerCase().startsWith(s));
+    return idx >= 0 ? idx : undefined;
+  }
+
+  /** Parse an `fc-date` value as YAML hands it over: a string, a number, or {year, month, day}. */
+  parse(value: unknown): ParseResult {
+    const warnings: string[] = [];
+    if (value === null || value === undefined || value === "") return { ok: false, error: "empty date" };
+    if (typeof value === "number") {
+      warnings.push(`Calendarium reads the bare number ${value} as a repeating event; write the year as a quoted string, "${pad4(value)}"`);
+      if (!Number.isInteger(value)) return { ok: false, error: `not a year: ${value}` };
+      return { ok: true, value: { date: { year: value, month: 0, day: 1 }, precision: "year" }, warnings };
+    }
+    if (value instanceof Date) {
+      return this.fromSegments([String(value.getUTCFullYear()), String(value.getUTCMonth() + 1), String(value.getUTCDate())], undefined, warnings);
+    }
+    if (typeof value === "object") {
+      const o = value as Record<string, unknown>;
+      if ([o.year, o.month, o.day].some((x) => x === "*")) return { ok: true, recurring: true, raw: value, warnings };
+      const segs = [o.year, o.month, o.day].map((x) => (x === undefined || x === null ? undefined : String(x)));
+      // Calendarium's object months are 0-based numbers
+      if (typeof o.month === "number") segs[1] = String(o.month + 1);
+      return this.fromSegments(segs, typeof o.order === "string" ? o.order : undefined, warnings);
+    }
+    if (typeof value !== "string") return { ok: false, error: "unsupported date value" };
+    const segs = value.trim().split(/(?!^)[-–—](?![^[]*])/);
+    if (segs.some((s) => s === "*" || s.startsWith("["))) return { ok: true, recurring: true, raw: value, warnings };
+    return this.fromSegments([segs[0], segs[1], segs[2]], segs[3], warnings);
+  }
+
+  private fromSegments(segs: (string | undefined)[], order: string | undefined, warnings: string[]): ParseResult {
+    const [ys, ms, ds] = segs.map((s) => s?.trim());
+    if (!ys || !/^-?\d+$/.test(ys)) return { ok: false, error: `"${ys ?? ""}" isn't a year` };
+    const year = Number(ys);
+    if (!ms) return { ok: true, value: { date: { year, month: 0, day: 1 }, precision: "year", order }, warnings };
+    const month = this.resolveMonth(ms);
+    if (month === undefined) return { ok: false, error: `no month "${ms}" in ${this.name}` };
+    if (!this.monthExists(month, year)) return { ok: false, error: `${this.def.months[month].name} doesn't occur in year ${year}` };
+    if (!ds) return { ok: true, value: { date: { year, month, day: 1 }, precision: "month", order }, warnings };
+    if (!/^\d+$/.test(ds)) return { ok: false, error: `"${ds}" isn't a day` };
+    const day = Number(ds);
+    const dim = this.daysInMonth(month, year);
+    if (day < 1 || day > dim) return { ok: false, error: `${this.def.months[month].name} ${year} has ${dim} days` };
+    return { ok: true, value: { date: { year, month, day }, precision: "day", order }, warnings };
+  }
+
+  /** The string Worldbuilder writes: zero-padded, numeric month (Calendarium reads it). */
+  format(p: ParsedDate): string {
+    const y = pad4(p.date.year);
+    if (p.precision === "year") return y;
+    const m = String(p.date.month + 1).padStart(2, "0");
+    if (p.precision === "month") return `${y}-${m}`;
+    return `${y}-${m}-${String(p.date.day).padStart(2, "0")}`;
+  }
+
+  /** "12 Frostmere 1040 AE", "Frostmere 1040 AE", "1040 AE". */
+  formatLong(d: CalDate, precision: Precision = "day"): string {
+    const era = this.era(d.year);
+    const suffix = era?.abbr ?? this.def.epochName;
+    const y = `${d.year}${suffix ? " " + suffix : ""}`;
+    if (precision === "year") return y;
+    const mn = this.def.months[d.month]?.name ?? "?";
+    if (precision === "month") return `${mn} ${y}`;
+    return `${d.day} ${mn} ${y}`;
+  }
+
+  // ---------- Calendarium import ----------
+
+  /** A calendar from Calendarium's settings (`data.json` → `calendars[]`). */
+  static defFromCalendarium(c: any): CalendarDef {
+    const st = c.static ?? {};
+    const months: MonthDef[] = (st.months ?? []).map((m: any) => ({
+      name: String(m.name ?? "Month"), short: m.short || undefined, length: Number(m.length) || 0,
+      intercalary: m.type === "intercalary" || undefined,
+      interval: m.interval && m.interval > 1 ? m.interval : undefined,
+      offset: m.offset || undefined,
+    }));
+    const leapDays: LeapDayDef[] = (st.leapDays ?? []).map((l: any) => ({
+      name: String(l.name ?? "Leap day"), month: Number(l.timespan) || 0, offset: l.offset || undefined, intercalary: !!l.intercalary || undefined,
+      conditions: (l.interval ?? []).map((i: any) => ({ interval: Number(i.interval) || 0, exclusive: !!i.exclusive || undefined, ignore: !!i.ignore || undefined })),
+    }));
+    const eras: EraDef[] = (st.eras ?? []).filter((e: any) => !e.isStartingEra && e.date).map((e: any) => ({ name: String(e.name), fromYear: Number(e.date.year) }))
+      .sort((a: EraDef, b: EraDef) => a.fromYear - b.fromYear);
+    for (let i = 0; i < eras.length - 1; i++) eras[i].toYear = eras[i + 1].fromYear - 1;
+    const starting = (st.eras ?? []).find((e: any) => e.isStartingEra);
+    if (starting) eras.unshift({ name: String(starting.name), fromYear: -1e9, toYear: eras[0] ? eras[0].fromYear - 1 : undefined });
+    const moons: MoonDef[] = (st.moons ?? []).map((m: any) => ({ name: String(m.name), cycle: Number(m.cycle) || 0, shift: Number(m.offset) || undefined, color: m.faceColor || undefined }));
+    return {
+      id: slug(String(c.name ?? c.id ?? "calendar")), name: String(c.name ?? "Calendar"),
+      months, leapDays: leapDays.length ? leapDays : undefined,
+      weekdays: (st.weekdays ?? []).map((w: any) => String(w.name)),
+      firstWeekday: typeof st.firstWeekDay === "number" ? st.firstWeekDay : undefined,
+      eras: eras.length ? eras : undefined, moons: moons.length ? moons : undefined,
+      importedFrom: `calendarium:${c.id ?? c.name}`,
+    };
+  }
+}
+
+const pad4 = (y: number) => (y < 0 ? "-" + String(-y).padStart(4, "0") : String(y).padStart(4, "0"));
+
+export const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "calendar";
+
+/** A plain calendar used when a world has none: Gregorian months and leap rule, years as written. */
+export const GREGORIAN: CalendarDef = {
+  id: "gregorian", name: "Gregorian",
+  months: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((length, i) => ({
+    name: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][i], length,
+  })),
+  leapDays: [{ name: "Leap Day", month: 1, conditions: [{ interval: 4 }, { interval: 100, exclusive: true }, { interval: 400 }] }],
+  weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+  firstWeekday: 5,   // 1 January of year 0 (proleptic) was a Saturday
+};
+
+// ---------- YAML ----------
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : undefined);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+
+/** Read `_worldbuilder/calendars/<id>.yaml`. */
+export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef; errors: string[] } {
+  const errors: string[] = [];
+  let raw: any;
+  try { raw = parseYaml(text); } catch (e) { return { errors: ["can't be read: " + (e instanceof Error ? e.message : String(e))] }; }
+  if (!raw || typeof raw !== "object") return { errors: ["is empty"] };
+  const months: MonthDef[] = [];
+  for (const m of Array.isArray(raw.months) ? raw.months : []) {
+    if (!m || typeof m !== "object") { errors.push("each month needs a name and days"); continue; }
+    const length = num(m.days ?? m.length);
+    if (length === undefined || length < 0) { errors.push(`month ${m.name ?? months.length + 1} needs a number of days`); continue; }
+    months.push({ name: str(m.name) ?? `Month ${months.length + 1}`, short: str(m.short), length, intercalary: m.intercalary === true || undefined, interval: num(m.every), offset: num(m.offset) });
+  }
+  if (!months.length) return { errors: [...errors, "needs a list of months"] };
+  const monthIndex = (v: unknown): number | undefined => {
+    if (typeof v === "number") return v >= 1 && v <= months.length ? v - 1 : undefined;
+    const s = str(v)?.toLowerCase();
+    const i = months.findIndex((m) => m.name.toLowerCase() === s);
+    return i >= 0 ? i : undefined;
+  };
+  const leapDays: LeapDayDef[] = [];
+  for (const l of Array.isArray(raw["leap-days"]) ? raw["leap-days"] : []) {
+    const month = monthIndex(l?.month);
+    if (month === undefined) { errors.push(`leap day: no month "${l?.month}"`); continue; }
+    const conditions: LeapCondition[] = [];
+    if (num(l.every)) conditions.push({ interval: l.every });
+    if (num(l["except-every"])) conditions.push({ interval: l["except-every"], exclusive: true });
+    if (num(l["but-every"])) conditions.push({ interval: l["but-every"] });
+    if (!conditions.length) { errors.push(`leap day in ${months[month].name} needs "every"`); continue; }
+    leapDays.push({ name: str(l.name) ?? "Leap day", month, conditions, offset: num(l.offset), intercalary: l.intercalary === true || undefined });
+  }
+  const eras: EraDef[] = [];
+  for (const e of Array.isArray(raw.eras) ? raw.eras : []) {
+    if (!e || typeof e !== "object" || !str(e.name)) continue;
+    eras.push({ name: str(e.name)!, abbr: str(e.abbr), fromYear: num(e.from) ?? -1e9, toYear: num(e.to) });
+  }
+  const moons: MoonDef[] = [];
+  for (const m of Array.isArray(raw.moons) ? raw.moons : []) {
+    if (m && typeof m === "object" && str(m.name) && num(m.cycle)) moons.push({ name: str(m.name)!, cycle: m.cycle, shift: num(m.shift), color: str(m.color) });
+  }
+  const def: CalendarDef = {
+    id, name: str(raw.name) ?? id, months,
+    leapDays: leapDays.length ? leapDays : undefined,
+    weekdays: Array.isArray(raw.weekdays) ? raw.weekdays.map(String) : undefined,
+    firstWeekday: num(raw["first-weekday"]),
+    eras: eras.length ? eras : undefined,
+    moons: moons.length ? moons : undefined,
+    epochName: str(raw["epoch-name"]),
+    firstYear: num(raw["first-year"]),
+    dayHours: num(raw["day-hours"]),
+    epochOffset: num(raw["epoch-offset"]),
+    aligns: raw.aligns && typeof raw.aligns === "object" && str(raw.aligns.date) && str(raw.aligns.default) ? { date: str(raw.aligns.date)!, default: str(raw.aligns.default)! } : undefined,
+    importedFrom: str(raw["imported-from"]),
+    importHash: str(raw["import-hash"]),
+  };
+  try { new Calendar(def); } catch (e) { return { errors: [...errors, (e as Error).message] }; }
+  return { def, errors };
+}
+
+/** Write a calendar back, editing the existing YAML so comments and unknown keys survive. */
+export function writeCalendarText(prev: string | null, d: CalendarDef): string {
+  const doc = parseDocument(prev ?? "");
+  if (!isMap(doc.contents)) doc.contents = doc.createNode({}) as any;
+  const set = (path: (string | number)[], v: unknown) => {
+    if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) { if (doc.hasIn(path)) doc.deleteIn(path); }
+    else doc.setIn(path, v);
+  };
+  set(["name"], d.name);
+  set(["epoch-name"], d.epochName);
+  set(["first-year"], d.firstYear);
+  set(["weekdays"], d.weekdays?.length ? d.weekdays : undefined);
+  set(["first-weekday"], d.firstWeekday || undefined);
+  const flowList = (key: string, items: Record<string, unknown>[]) => {
+    if (!items.length) { set([key], undefined); return; }
+    const node = doc.createNode(items.map((o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== false))));
+    for (const it of (node as any).items) it.flow = true;
+    doc.setIn([key], node);
+  };
+  flowList("months", d.months.map((m) => ({ name: m.name, short: m.short, days: m.length, intercalary: m.intercalary || undefined, every: m.interval, offset: m.offset })));
+  flowList("leap-days", (d.leapDays ?? []).map((l) => {
+    const inc = l.conditions.filter((c) => !c.exclusive).map((c) => c.interval).sort((a, b) => a - b);
+    const exc = l.conditions.find((c) => c.exclusive)?.interval;
+    return { name: l.name, month: d.months[l.month]?.name ?? l.month + 1, every: inc[0], "except-every": exc, "but-every": inc[1], offset: l.offset, intercalary: l.intercalary || undefined };
+  }));
+  flowList("eras", (d.eras ?? []).map((e) => ({ name: e.name, abbr: e.abbr, from: e.fromYear > -1e8 ? e.fromYear : undefined, to: e.toYear })));
+  flowList("moons", (d.moons ?? []).map((m) => ({ name: m.name, cycle: m.cycle, shift: m.shift, color: m.color })));
+  set(["day-hours"], d.dayHours);
+  set(["epoch-offset"], d.aligns ? undefined : d.epochOffset || undefined);
+  if (d.aligns) set(["aligns"], { date: d.aligns.date, default: d.aligns.default }); else set(["aligns"], undefined);
+  const al = doc.getIn(["aligns"]);
+  if (isMap(al)) al.flow = true;
+  set(["imported-from"], d.importedFrom);
+  set(["import-hash"], d.importHash);
+  return doc.toString({ lineWidth: 0 });
+}
