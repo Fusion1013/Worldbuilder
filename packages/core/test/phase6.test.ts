@@ -205,3 +205,17 @@ test("obsidian types.json: adds missing keys only, keeps the user's choices", as
   assert.equal((await syncObsidianTypes(vo)).written, false);
   assert.equal(await off.read(OBSIDIAN_TYPES_PATH), null);
 });
+
+test("player files: secret callouts and inline secret fields are removed from CRLF notes too", async () => {
+  const crlf = [
+    "---", "type: city", "gm-notes: XC1 a note", "---", "# Port",
+    "Visible text.", "> [!secret] GM only", "> XC2 the harbourmaster is a spy.", "# Next",
+    "gm-notes:: XC3 inline", "More visible text.", "",
+  ].join("\r\n");
+  const v = new Vault(new MemoryFileService({ ...WORLD, "Places/Port.md": crlf }));
+  await v.load();
+  const port = playerFiles(v, {}).files.get("Places/Port.md")!;
+  assert.deepEqual([...port.matchAll(/XC\d+/g)].map((m) => m[0]), []);
+  assert.match(port, /Visible text\.\r\n# Next/);
+  assert.match(port, /More visible text\./);
+});

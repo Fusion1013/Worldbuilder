@@ -17,6 +17,8 @@ import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
 
 /** Where Calendarium (and its predecessor, Fantasy Calendar) keep their settings. */
 export const CALENDARIUM_PATHS = [".obsidian/plugins/calendarium/data.json", ".obsidian/plugins/fantasy-calendar/data.json"];
+/** Obsidian's core Templates plugin settings: `folder` is where templates live (default `Templates`). */
+export const OBSIDIAN_TEMPLATES_PATH = ".obsidian/templates.json";
 
 export interface Bookmark { name: string; day: number; kind: "present" | "session" | "config" }
 
@@ -108,6 +110,8 @@ export class Vault {
   time!: TimeEngine;
   /** Calendarium's settings file, read when the vault opens (dot-folders aren't watched). */
   calendarium: { path: string; text: string } | null = null;
+  /** Obsidian's templates folder; its notes are parsed as plain notes. */
+  templatesFolder = "Templates";
   private fallbackSpace: string;
   private assetTimer: ReturnType<typeof setTimeout> | null = null;
   private resolver = new LinkResolver([]);
@@ -155,6 +159,7 @@ export class Vault {
     // settings first: the default space decides how notes are parsed
     for (const e of all) if (isTextFile(e.path)) { const c = await this.fs.read(e.path).catch(() => null); if (c) this.files.set(e.path, c); }
     await this.readCalendarium();
+    await this.readTemplatesFolder();
     this.rebuildWorld(false);
     const paths = all.filter((e) => isNotePath(e.path)).map((e) => e.path);
     if (this.fs.readMany) {
@@ -360,6 +365,14 @@ export class Vault {
       out.push({ n, place });
     }
     return out;
+  }
+
+  /** Read the templates folder from Obsidian's Templates settings (a dot-folder, so read once at load). */
+  async readTemplatesFolder(): Promise<void> {
+    const c = await this.fs.read(OBSIDIAN_TEMPLATES_PATH).catch(() => null);
+    let folder = "Templates";
+    try { const f = c ? JSON.parse(c.text)?.folder : undefined; if (typeof f === "string" && f.trim()) folder = f.trim().replace(/^\/+|\/+$/g, ""); } catch { /* keep the default */ }
+    this.templatesFolder = folder;
   }
 
   /** Re-read Calendarium's settings (it lives in a dot-folder, which the watcher skips). */
@@ -986,7 +999,7 @@ export class Vault {
       return;
     }
     const isNew = !this.notes.has(path);
-    this.notes.set(path, parseNoteRecord(path, c.text, c.hash, { defaultSpace: this.defaultSpace }));
+    this.notes.set(path, parseNoteRecord(path, c.text, c.hash, { defaultSpace: this.defaultSpace, templatesFolder: this.templatesFolder }));
     if (isNew) this.resolver.add(path);
     this.backlinkCache = null;
     this.aliasIndex = null;

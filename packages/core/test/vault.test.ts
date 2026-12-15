@@ -223,3 +223,32 @@ test("NodeFileService: CAS, atomic write, trash, path safety, dot-folders skippe
     assert.equal(vault.notes.size, 1);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("a tags string with commas or spaces is several tags, as in Obsidian", async () => {
+  const { parseNoteRecord } = await import("../src/note.ts");
+  const r = parseNoteRecord("a.md", "---\ntags: person, alive, saxum_council\n---\n", "h", { defaultSpace: "world" });
+  assert.deepEqual(r.tags, ["person", "alive", "saxum_council"]);
+  const s = parseNoteRecord("b.md", "---\ntags: \"#city/major dwarf\"\n---\n", "h", { defaultSpace: "world" });
+  assert.deepEqual(s.tags, ["city/major", "dwarf"]);
+  const l = parseNoteRecord("c.md", "---\ntags:\n  - one\n  - two\n---\n", "h", { defaultSpace: "world" });
+  assert.deepEqual(l.tags, ["one", "two"]);
+});
+
+test("notes in Obsidian's templates folder are templates: plain notes even with type and coords", async () => {
+  const files = {
+    ".obsidian/templates.json": JSON.stringify({ folder: "Templates/Notes/" }),
+    "Templates/Notes/City.md": "---\ntype: city\ncoords: [1, 2]\n---\n# <% tp.file.title %>\n",
+    "Templates/Other.md": "---\ntype: city\n---\n",
+    "Places/Varn.md": "---\ntype: city\ncoords: [3, 4]\n---\n",
+  };
+  const v = new Vault(new MemoryFileService({ ...files }));
+  await v.load();
+  assert.equal(v.templatesFolder, "Templates/Notes");
+  assert.equal(v.get("Templates/Notes/City.md")!.type, "note");
+  assert.equal(v.get("Templates/Notes/City.md")!.place, undefined);
+  assert.equal(v.get("Templates/Other.md")!.type, "city", "outside the configured folder");
+  assert.equal(v.get("Places/Varn.md")!.type, "city");
+  const d = new Vault(new MemoryFileService({ "Templates/City.md": "---\ntype: city\n---\n" }));
+  await d.load();
+  assert.equal(d.get("Templates/City.md")!.type, "note", "Templates is the default folder");
+});

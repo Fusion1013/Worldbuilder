@@ -6,3 +6,4 @@ apps/desktop/src-tauri/gen/
 *.wbtmp
 .trash/
 .claude/settings.local.json
+worlds/

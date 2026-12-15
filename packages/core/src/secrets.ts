@@ -175,7 +175,8 @@ export class Redactor {
     const lines = b.split("\n");
     const out: string[] = [];
     for (let i = 0; i < lines.length; i++) {
-      const m = /^(\s*)>\s*\[!secret\][-+]?\s*(.*)$/i.exec(lines[i]);
+      // `\r?`: in a CRLF note every line ends in \r, which `.` does not match
+      const m = /^(\s*)>\s*\[!secret\][-+]?\s*(.*?)\r?$/i.exec(lines[i]);
       if (!m) { out.push(lines[i]); continue; }
       let j = i + 1;
       while (j < lines.length && /^\s*>/.test(lines[j])) j++;
