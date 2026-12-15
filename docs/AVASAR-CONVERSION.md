@@ -161,12 +161,24 @@ Scale and map sizes: see [section 6](#6-world-scale). `AvasarWorldmapOld.jpg` is
 
 ### Step 11 — Verify
 
+**Done in Worldbuilder; Obsidian left to the user.** Checked with `packages/core` after each step and in the app through the web dev bridge (launch entry `worldbuilder-web-avasar`, port 1423):
+- The vault loads 499 notes with no console errors. All 23 placed cities and towns show; the markers sit on the map symbols of Turochan/Saxum and the 200 km scale bar spans 3⅓ hexes. The date reads 13 Sahr 1378 APC.
+- **Timeline:** 44 dated notes from 0 APC to the 1300s. **Table:** 437 entries. **Note panel:** typed properties, with `todo`/`editors` marked GM. **Dataview:** the council table renders its members.
+- **Preview as player:** 473 of 499 notes. TO-DO, Ideas, the templates and the resources are hidden.
+- Opening the vault in the app wrote nothing to it.
+- **Not checked here:** Obsidian (properties panel, Dataview pages, Fantasy Calendar, Templater). Open the `worldbuilder-conversion` branch in Obsidian; obsidian-git will push it on its next backup.
+
 1. A headless check script using `packages/core`: notes per type, unclassified notes, unresolved links (e.g. `placeholder.png`, `IMAGE HERE`), schema hints, unparseable dates.
 2. Open the vault in the app (**Open vault folder…**): Table per type, Timeline from 0 to 1378 APC, Graph, the calendar preview.
 3. Open it in Obsidian: properties panel, Dataview pages, Fantasy Calendar events, Templater.
 4. Commit on the Avasar branch; the user merges and pushes.
 
 ## 4. Possible app changes found along the way
+
+Found during the conversion:
+- **Done** (commit `63905a3`): comma-separated tag strings, secret callouts in CRLF notes, Obsidian's templates folder.
+- **Open:** the Table view shows only the link from a text value that contains one. For example, `"[[Gulstad, City of Gold]] is founded"` shows as "Gulstad, City of Gold".
+- **Open:** inline Dataview queries (`= this.description`) aren't rendered. They would let the description blocks show as plain text in both apps.
 
 - Folder- or tag-based default types (`type-rules` in `config.yaml`) would avoid writing `type:` into 400 notes. Worth deciding before step 4; the plan assumes explicit `type:` because Obsidian and Dataview then see it too.
 - Reading dates like `1167 APC` (year + era suffix) directly, instead of converting them.

@@ -11,6 +11,16 @@
       "port": 1421
     },
     {
+      "name": "worldbuilder-web-avasar",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "apps/desktop/dev-bridge/server.ts",
+        "worlds/AvasarVault",
+        "1423"
+      ],
+      "port": 1423
+    },
+    {
       "name": "worldbuilder-web-stress",
       "runtimeExecutable": "node",
       "runtimeArgs": [
