@@ -13,7 +13,7 @@
  * that name is set (`map-hidden`), or whose title, aliases, tags or text contain it.
  * With a time cursor, property comparisons use the value at the cursor (`ruler = [[Queen Isra]]`
  * matches Varn in 1040 but not in 1020), and `active` means "exists at the cursor".
- * `within` (geometry) arrives with shapes in Phase 4; using it gives a clear error.
+ * `within [[Aldor]]` is geometric: inside Aldor's border (its shape at the cursor).
  */
 import type { NoteRecord } from "./types.ts";
 
@@ -25,6 +25,14 @@ export interface QueryContext {
   isSecret(n: NoteRecord): boolean;
   /** Time: without it, time terms are errors and properties use their plain value. */
   time?: QueryTime;
+  /** Geometry: without it, `within` is an error. */
+  geo?: QueryGeo;
+}
+
+export interface QueryGeo {
+  /** Is the note inside the region's area (region = note path)? */
+  within(n: NoteRecord, region: string): boolean;
+  hasShape(region: string): boolean;
 }
 
 export interface QueryTime {
@@ -88,9 +96,7 @@ function lex(src: string): Tok[] {
 }
 
 const KEYWORDS = new Set(["and", "or", "not"]);
-const LATER: Record<string, string> = {
-  within: "Geometric filters (within) arrive with shapes in Phase 4; use region = [[…]] for now",
-};
+const LATER: Record<string, string> = {};
 const TIME_WORDS = new Set(["active", "between", "during", "before", "after"]);
 
 type Val = { k: "link" | "str" | "num" | "word"; v: string | number };
@@ -241,6 +247,14 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
       const tag = (lw.startsWith("tag:") ? w.slice(4) : w.slice(1)).replace(/^#/, "").toLowerCase();
       if (!tag) fail("tag: needs a tag name", t);
       return (n) => n.tags.some((x) => { const y = x.toLowerCase(); return y === tag || y.startsWith(tag + "/"); });
+    }
+    if (lw === "within" && peek()?.k !== "op") {
+      const v = linkArg("within");
+      if (!ctx.geo) return fail(`"within" needs shapes, which aren't available here`, t);
+      const path = ctx.resolve(v);
+      if (!path) return fail(`within: no note "${v}"`, t);
+      const geo = ctx.geo;
+      return (n) => geo.within(n, path);
     }
     if (lw === "linksto") { const v = linkArg("linksTo"); return (n) => linksTo(n, v); }
     if (lw === "part-of" && peek()?.k !== "op") { const v = linkArg("part-of"); return (n) => anyOf(n.data["part-of"], (x) => typeof x === "string" && sameTarget(linkName(x), v)); }

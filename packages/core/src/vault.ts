@@ -7,6 +7,8 @@ import { parseSchema, SchemaSet, TYPES_FOLDER, validateNote, type Hint } from ".
 import { CONFIG_PATH, isSecret, parseConfig, parseMapNote, projector, WB_FOLDER, type Box, type MapInfo, type SpaceDef, type WorldConfig } from "./world.ts";
 import { Calendar, CALENDARS_FOLDER, parseCalendarYaml, type CalendarDef } from "./calendar.ts";
 import { CalendarSet, TimeEngine, type Cursor } from "./time.ts";
+import { parseArt, type ArtDoc } from "./art.ts";
+import { inShape, labelPoint, parseShapeFile, shapeArea, type Pt, type Shape, type ShapeFile } from "./geometry.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import type { Place } from "./types.ts";
 
@@ -19,6 +21,26 @@ export interface Bookmark { name: string; day: number; kind: "present" | "sessio
 export const isNotePath = (p: VaultPath) => /\.md$/i.test(p) && !p.startsWith(WB_FOLDER + "/");
 /** Settings files the vault keeps as text: config, schemas, calendars... */
 export const isWorldFile = (p: VaultPath) => p.startsWith(WB_FOLDER + "/") && /\.(ya?ml|json)$/i.test(p) && !p.startsWith(WB_FOLDER + "/assets/");
+
+/** Shapes and map art: text files next to the notes that own them (`*.geojson`, `*.art.json`). */
+export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
+/** Files the vault keeps as text besides notes: world settings and sidecars. Edits to them are undoable. */
+export const isTextFile = (p: VaultPath) => isWorldFile(p) || isSidecarPath(p);
+
+/** A note's shape at a time: the file in force, parsed. */
+export interface NoteShape { path: VaultPath; key: string; shape: Shape; space: string; file: ShapeFile }
+
+/** A place whose `region` property and the region borders disagree. */
+export interface RegionIssue {
+  note: NoteRecord;
+  kind: "outside" | "missing";
+  /** The region the property names (outside), if any. */
+  named?: VaultPath;
+  /** The smallest region whose border contains the place. */
+  inside?: VaultPath;
+  /** Property key to fix (`region`, or the dated `region@…` in force). */
+  key: string;
+}
 
 /** Undo/redo refused because a file no longer matches the history. */
 export class StaleHistoryError extends MutationError {}
@@ -49,7 +71,7 @@ export class Vault {
   readonly assets = new Map<string, VaultPath>();
   /** Asset path -> modification time (used to bust image caches after an override is replaced). */
   readonly assetMtime = new Map<VaultPath, number>();
-  /** Text files under `_worldbuilder/` (config, schemas). */
+  /** Text files: under `_worldbuilder/` (config, schemas, calendars), and sidecars (shapes, map art). */
   readonly files = new Map<VaultPath, FileContent>();
   config: WorldConfig = parseConfig(null);
   schemas = new SchemaSet();
@@ -99,7 +121,7 @@ export class Vault {
     const all = await this.fs.list();
     for (const e of all) if (!isNotePath(e.path) && !isWorldFile(e.path)) this.addAsset(e.path, e.mtime);
     // settings first: the default space decides how notes are parsed
-    for (const e of all) if (isWorldFile(e.path)) { const c = await this.fs.read(e.path).catch(() => null); if (c) this.files.set(e.path, c); }
+    for (const e of all) if (isTextFile(e.path)) { const c = await this.fs.read(e.path).catch(() => null); if (c) this.files.set(e.path, c); }
     await this.readCalendarium();
     this.rebuildWorld(false);
     const paths = all.filter((e) => isNotePath(e.path)).map((e) => e.path);
@@ -134,7 +156,7 @@ export class Vault {
   watch() {
     this.stopWatching?.();
     this.stopWatching = this.fs.watch((paths) => {
-      const text = paths.filter((p) => isNotePath(p) || isWorldFile(p));
+      const text = paths.filter((p) => isNotePath(p) || isTextFile(p));
       if (text.length) this.enqueue(() => this.reloadPaths(text));
       // a changed folder name can mean anything inside it moved: refresh assets for any non-text path
       if (paths.some((p) => !isNotePath(p) && !isWorldFile(p))) this.scheduleAssetRefresh();
@@ -415,11 +437,178 @@ export class Vault {
     return this.aliasIndex.get(name.trim().toLowerCase());
   }
 
+  // ---------- shapes ----------
+
+  private shapeCache = new Map<VaultPath, { hash: string; file?: ShapeFile; error?: string }>();
+
+  /** A shape file, parsed (cached by content). */
+  shapeFile(path: VaultPath): { file?: ShapeFile; error?: string } {
+    const c = this.files.get(path);
+    if (!c) return { error: "doesn't exist" };
+    const hit = this.shapeCache.get(path);
+    if (hit && hit.hash === c.hash) return hit;
+    const r = parseShapeFile(c.text);
+    this.shapeCache.set(path, { hash: c.hash, ...r });
+    return r;
+  }
+
+  /** The `shape` key in force at `t` (timeless: the plain one, else the latest dated one). */
+  shapeKeyAt(n: NoteRecord, t: Cursor): string | undefined {
+    const k = this.time.effectiveKey(n, "shape", t);
+    if (k) return k;
+    if (t === null) { const dated = this.time.noteTime(n).changes.get("shape"); if (dated?.length) return dated.at(-1)!.key; }
+    return undefined;
+  }
+
+  /** A note's shape at a time, or undefined (no shape, or not one in force then). */
+  shapeAt(n: NoteRecord, t: Cursor): NoteShape | undefined {
+    const key = this.shapeKeyAt(n, t);
+    const v = key ? n.data[key] : undefined;
+    if (typeof v !== "string" || !v.trim()) return undefined;
+    const path = this.resolveAsset(v);
+    if (!path) return undefined;
+    const { file } = this.shapeFile(path);
+    if (!file) return undefined;
+    const space = file.space ?? n.place?.space ?? (typeof n.data.space === "string" ? n.data.space : this.defaultSpace);
+    return { path, key: key!, shape: file.shape, space, file };
+  }
+
+  /** Problems with a note's shape (missing file, bad GeoJSON), for hints. */
+  shapeProblems(n: NoteRecord): string[] {
+    const out: string[] = [];
+    for (const k of Object.keys(n.data)) {
+      if (k !== "shape" && !k.startsWith("shape@")) continue;
+      const v = n.data[k];
+      if (typeof v !== "string") { out.push(`${k} should be a link to a .geojson file`); continue; }
+      const path = this.resolveAsset(v);
+      if (!path) { out.push(`${k}: no file ${v}`); continue; }
+      const r = this.shapeFile(path);
+      if (r.error) out.push(`${k}: ${path} ${r.error}`);
+    }
+    return out;
+  }
+
+  /** Notes with a shape in a space at a time (existing then). */
+  shapesIn(space: string, t: Cursor, linger: (n: NoteRecord) => number = () => 0): { n: NoteRecord; s: NoteShape }[] {
+    const out: { n: NoteRecord; s: NoteShape }[] = [];
+    for (const n of this.notes.values()) {
+      if (!("shape" in n.data) && !Object.keys(n.data).some((k) => k.startsWith("shape@"))) continue;
+      if (n.data["map-hidden"] === true) continue;
+      if (t !== null && !this.time.exists(n, t, linger(n))) continue;
+      const s = this.shapeAt(n, t);
+      if (s && s.space === space) out.push({ n, s });
+    }
+    return out;
+  }
+
+  /** A point carried up the space chain into `space` (child maps sit inside their parent). */
+  pointIn(space: string, from: string, p: Pt): Pt | undefined {
+    let cur = from, pt: Pt = p;
+    for (let guard = 0; cur !== space && guard < 20; guard++) {
+      const parent = this.spaceDef(cur).parent;
+      const pr = parent ? this.projectorFor(cur) : undefined;
+      if (!parent || !pr) return undefined;
+      pt = pr.toParent(pt[0], pt[1]);
+      cur = parent;
+    }
+    return cur === space ? pt : undefined;
+  }
+
+  /** Where a note is for geometric tests: its place, else its own shape's label point. */
+  private probe(n: NoteRecord, t: Cursor): { space: string; p: Pt } | undefined {
+    const pl = this.time.placeAt(n, t);
+    if (pl) return { space: pl.space, p: [pl.x, pl.y] };
+    const s = this.shapeAt(n, t);
+    const lp = s ? labelPoint(s.shape) : null;
+    return s && lp ? { space: s.space, p: lp } : undefined;
+  }
+
+  /** Is the note inside the area of `region` (a note path) at time t? */
+  within(n: NoteRecord, region: VaultPath, t: Cursor): boolean {
+    if (n.path === region) return false;
+    const r = this.notes.get(region);
+    const rs = r ? this.shapeAt(r, t) : undefined;
+    if (!rs || rs.shape.kind !== "area") return false;
+    const pr = this.probe(n, t);
+    if (!pr) return false;
+    const p = this.pointIn(rs.space, pr.space, pr.p);
+    return !!p && inShape(p, rs.shape);
+  }
+
+  /** Regions (with an area shape) that contain the note at time t, smallest first. */
+  regionsContaining(n: NoteRecord, t: Cursor): NoteRecord[] {
+    const out: { r: NoteRecord; a: number }[] = [];
+    for (const r of this.notes.values()) {
+      if (r.path === n.path || !this.schemas.isA(r.type, "region")) continue;
+      if (t !== null && !this.time.exists(r, t)) continue;
+      if (!this.within(n, r.path, t)) continue;
+      const s = this.shapeAt(r, t)!;
+      out.push({ r, a: shapeArea(s.shape) });
+    }
+    return out.sort((a, b) => a.a - b.a).map((x) => x.r);
+  }
+
+  /**
+   * Places whose `region` property disagrees with the region borders at time t (§7.6): the named
+   * region's border doesn't contain them, or they have no region but lie inside one.
+   */
+  regionChecks(t: Cursor): RegionIssue[] {
+    const regions: { n: NoteRecord; s: NoteShape; area: number }[] = [];
+    for (const n of this.notes.values()) {
+      if (!this.schemas.isA(n.type, "region")) continue;
+      if (t !== null && !this.time.exists(n, t)) continue;
+      const s = this.shapeAt(n, t);
+      if (s?.shape.kind === "area") regions.push({ n, s, area: shapeArea(s.shape) });
+    }
+    if (!regions.length) return [];
+    regions.sort((a, b) => a.area - b.area);   // smallest (most specific) first
+    const out: RegionIssue[] = [];
+    for (const n of this.notes.values()) {
+      // places only: events placed `at` a place take their region from it
+      if (!this.schemas.isA(n.type, "place") || this.schemas.isA(n.type, "region") || n.data["map-hidden"] === true) continue;
+      if (t !== null && !this.time.exists(n, t)) continue;
+      const pl = this.time.placeAt(n, t);
+      // places inside a child map take their region from the map's anchor: only check the region's own space
+      if (!pl || !regions.some((r) => r.s.space === pl.space)) continue;
+      const containing = regions.filter((r) => r.s.space === pl.space && inShape([pl.x, pl.y], r.s.shape));
+      const v = this.time.valueAt(n, "region", t);
+      const named = typeof v === "string" ? this.resolve(v.replace(/^\s*\[\[|\]\]\s*$/g, "").split("|")[0]) : undefined;
+      const key = this.time.effectiveKey(n, "region", t) ?? "region";
+      const inside = containing[0]?.n.path;
+      if (named) {
+        const nr = regions.find((r) => r.n.path === named);
+        if (nr && !containing.includes(nr)) out.push({ note: n, kind: "outside", named, inside, key });
+      } else if (inside && v === undefined) out.push({ note: n, kind: "missing", inside, key });
+    }
+    return out.sort((a, b) => a.note.title.localeCompare(b.note.title));
+  }
+
+  // ---------- map art ----------
+
+  private artCache = new Map<VaultPath, { hash: string; doc?: ArtDoc; errors: string[] }>();
+
+  /** The art file of a map note at a time (`art`, or the dated `art@…` in force), parsed. */
+  artFor(mapPath: VaultPath, t: Cursor): { path?: VaultPath; key?: string; doc?: ArtDoc; errors: string[] } {
+    const n = this.notes.get(mapPath);
+    if (!n) return { errors: [] };
+    const key = this.time.effectiveKey(n, "art", t) ?? (t === null ? this.time.noteTime(n).changes.get("art")?.at(-1)?.key : undefined);
+    const v = key ? n.data[key] : undefined;
+    if (typeof v !== "string" || !v.trim()) return { errors: [] };
+    const path = this.resolveAsset(v);
+    if (!path) return { key, errors: [`${key}: no file ${v}`] };
+    const c = this.files.get(path);
+    if (!c) return { path, key, errors: [`${path} can't be read`] };
+    let hit = this.artCache.get(path);
+    if (!hit || hit.hash !== c.hash) { hit = { hash: c.hash, ...parseArt(c.text) }; this.artCache.set(path, hit); }
+    return { path, key, doc: hit.doc, errors: hit.errors.map((e) => `${path} ${e}`) };
+  }
+
   /** What the query language needs from the vault, at a time cursor (undefined/null: timeless). */
   queryContext(cursor: Cursor = null): QueryContext {
     const time = this.time;
     return {
       resolve: (t) => this.resolveLoose(t), isA: (a, b) => this.schemas.isA(a, b), isSecret: (n) => this.isSecret(n),
+      geo: { within: (n, region) => this.within(n, region, cursor), hasShape: (region) => { const r = this.notes.get(region); return !!r && !!this.shapeAt(r, cursor ?? null); } },
       time: {
         cursor,
         span: (n) => { const s = time.noteTime(n); return [s.from, s.to]; },
@@ -433,7 +622,9 @@ export class Vault {
   /** Type of the note a link points to (undefined: no such note). */
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
-  hints(n: NoteRecord): Hint[] { return validateNote(n, this.schemas, (t) => this.typeOf(t)); }
+  hints(n: NoteRecord): Hint[] {
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message }))];
+  }
 
   /** Text of a world file, or null. */
   fileText(path: VaultPath): string | null { return this.files.get(path)?.text ?? null; }
@@ -599,7 +790,10 @@ export class Vault {
 
   private setRecord(path: VaultPath, c: FileContent) {
     if (!isNotePath(path)) {
-      if (isWorldFile(path)) this.files.set(path, { text: c.text, hash: c.hash });
+      if (isTextFile(path)) {
+        this.files.set(path, { text: c.text, hash: c.hash });
+        if (isSidecarPath(path) && !this.assetMtime.has(path)) this.addAsset(path, Date.now());
+      }
       return;
     }
     const isNew = !this.notes.has(path);
@@ -610,7 +804,18 @@ export class Vault {
   }
 
   private removeRecord(path: VaultPath) {
-    if (this.files.delete(path)) return;
+    if (this.files.delete(path)) {
+      if (isSidecarPath(path)) {
+        this.assetMtime.delete(path);
+        this.assets.delete(path.toLowerCase());
+        const name = "name:" + path.split("/").pop()!.toLowerCase();
+        if (this.assets.get(name) === path) {
+          this.assets.delete(name);
+          for (const other of this.assetMtime.keys()) if ("name:" + other.split("/").pop()!.toLowerCase() === name) { this.assets.set(name, other); break; }
+        }
+      }
+      return;
+    }
     if (!this.notes.has(path)) return;
     this.notes.delete(path);
     this.resolver.remove(path);

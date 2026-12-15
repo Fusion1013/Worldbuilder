@@ -1,0 +1,4 @@
+name: River
+extends: place
+icon: wave
+color: "#4ea8de"

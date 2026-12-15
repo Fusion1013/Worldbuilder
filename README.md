@@ -2,7 +2,7 @@
 
 A desktop app for building fictional worlds on top of an Obsidian vault. Notes stay plain Markdown files that both apps can edit. Notes with coordinates show up on interactive maps, and moving a place on the map updates its note.
 
-Status: Phase 3 (time: calendars, history, timeline) built. See [docs/DESIGN.md](docs/DESIGN.md) for the design and roadmap, and [docs/PHASE3.md](docs/PHASE3.md) for what works now ([PHASE2.md](docs/PHASE2.md) covers maps).
+Status: Phase 4 (shapes, borders over time, map art) built. See [docs/DESIGN.md](docs/DESIGN.md) for the design and roadmap, and [docs/PHASE4.md](docs/PHASE4.md) for what works now ([PHASE3.md](docs/PHASE3.md) covers time, [PHASE2.md](docs/PHASE2.md) maps).
 
 ## Run it
 
@@ -41,6 +41,12 @@ image: "[[erathis.png]]"
 bounds: [[0, 0], [4000, 3000]]
 ---
 ```
+
+## Shapes and map art
+
+- Select a region, river or road and use **Draw area** / **Draw line** in its Shape section, then click on the map. **Edit shape** drags points; **New version from <date>** starts a new border from the time cursor's date, so earlier dates keep the old one.
+- `within [[Aldor]]` in the filter box shows what lies inside a region at the cursor's date. **Checks** on the map lists places whose `region` disagrees with the borders.
+- **Measure** (M) measures distances. **Map art** paints land, water, terrain, rivers, roads, symbols and labels, and places reference images you can calibrate and trace. Open the *Erathis - Atlas* map for an example.
 
 ## History and time
 

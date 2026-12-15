@@ -1,9 +1,11 @@
-import { splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { formatArea, formatLength, lineLength, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
 import { spanLabel } from "./timeui.ts";
 import { renderDataview } from "./DataviewView.ts";
+import type { Tool } from "./MapEditor.tsx";
+import { newVersionMutations } from "./shapeedit.ts";
 
 interface Props {
   vault: Vault;
@@ -20,6 +22,10 @@ interface Props {
   cursor: Cursor;
   onCursor: (t: Cursor) => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
+  /** The space the map shows (new shapes are drawn there). */
+  mapSpace: string;
+  tool: Tool;
+  onTool: (t: Tool) => void;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -58,6 +64,21 @@ export function NotePanel(p: Props) {
     .sort((a, b) => vault.time.noteTime(a.n).from - vault.time.noteTime(b.n).from);
   const placeNow = vault.time.placeAt(note, p.cursor);
   const jump = (t: number) => p.onCursor(t);
+  // shape: the one in force at the cursor, and the regions this place is in
+  const canShape = vault.schemas.isA(note.type, "place") || !!vault.schemas.field(note.type, "shape");
+  const shape = vault.shapeAt(note, p.cursor);
+  const shapeIssues = vault.shapeProblems(note);
+  const shapeKeys = Object.keys(note.data).filter((k) => k === "shape" || k.startsWith("shape@"));
+  const shapeDated = shapeKeys.some((k) => k.startsWith("shape@"));
+  const containing = canShape ? vault.regionsContaining(note, p.cursor) : [];
+  const tool = p.tool;
+  const editingThis = (tool.kind === "edit-shape" || tool.kind === "draw") && tool.path === note.path;
+  const newVersion = async () => {
+    if (p.cursor === null) return;
+    const ms = newVersionMutations(vault, note, p.cursor);
+    if (typeof ms === "string") { alert(ms); return; }
+    if (await p.run(`New border for ${note.title} from ${vault.calendars.format(Math.floor(p.cursor))}`, ms)) p.onTool({ kind: "edit-shape", path: note.path });
+  };
 
   return (
     <aside className="note-panel" data-testid="note-panel">
@@ -110,12 +131,42 @@ export function NotePanel(p: Props) {
           ))}
         </section>
       )}
+      {canShape && (
+        <section className="note-shape" data-testid="note-shape">
+          <h3>Shape</h3>
+          {shape ? (
+            <div className="time-row">
+              <span>{shape.shape.kind === "area" ? `Area ${formatArea(shapeArea(shape.shape), vault.spaceDef(shape.space).units ?? "")}` : `Length ${formatLength(lineLength(shape.shape.lines[0]), vault.spaceDef(shape.space).units ?? "")}`}</span>
+              <span className="muted"> · {shape.path}{shapeDated ? ` (${shape.key})` : ""}{shape.space !== p.mapSpace ? ` · on the ${shape.space} map` : ""}</span>
+            </div>
+          ) : shapeKeys.length > 0 ? <div className="muted">No shape at this date.</div> : <div className="muted">No shape. Draw its border or course on the map.</div>}
+          {shapeIssues.map((e) => <div key={e} className="hint">{e}</div>)}
+          <div className="shape-actions">
+            {editingThis
+              ? <button className="primary" onClick={() => p.onTool({ kind: "none" })}>Done</button>
+              : shape
+                ? <button disabled={shape.space !== p.mapSpace} onClick={() => p.onTool({ kind: "edit-shape", path: note.path })} title="Move, add and delete points on the map">Edit shape</button>
+                : <>
+                    <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: "area" })} title="Click its border on the map">Draw area</button>
+                    <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: "line" })} title="Click its course on the map (a river or road)">Draw line</button>
+                  </>}
+            {shape && p.cursor !== null && !editingThis && (
+              <button onClick={() => void newVersion()} title="The shape changes from the time cursor's date (a border change); earlier dates keep the old one">New version from {vault.calendars.format(Math.floor(p.cursor))}</button>
+            )}
+            {shapeKeys.length > 0 && !editingThis && (
+              <button className="danger subtle" title="Remove the shape properties (the files stay)" onClick={() => void p.run(`Remove the shape of ${note.title}`, shapeKeys.map((k) => ({ kind: "deleteProperty" as const, path: note.path, key: k })))}>Remove</button>
+            )}
+          </div>
+          {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
+        </section>
+      )}
       <section className="links">
         <h3>Links</h3>
         {outgoing.length === 0 && <div className="muted">None</div>}
         {outgoing.map(({ l, rel }) => {
           const t = vault.resolve(l.target);
           const label = <>{rel && <span className="rel">{rel}</span>}{l.target}</>;
+          if (!t && vault.resolveAsset(l.target)) return <span key={l.target + rel} className="link file" title={vault.resolveAsset(l.target)}>{label}</span>;
           return t
             ? <button key={l.target + rel} className="link" onClick={() => p.onOpen(t)}>{label}</button>
             : <span key={l.target + rel} className="link unresolved" title="No note with this name yet">{label}</span>;

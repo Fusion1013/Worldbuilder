@@ -270,7 +270,21 @@ export const STARTER_SCHEMAS: Record<string, string> = {
 icon: pin
 color: "#8d99ae"
 fields:
-  region: { type: link, target: [ region ], relation: "located in" }
+  region: { type: link, target: [ region ], relation: "located in", temporal: step }
+  shape: { type: shape, temporal: step }
+`,
+  river: `name: River
+extends: place
+icon: wave
+color: "#4ea8de"
+`,
+  route: `name: Route
+extends: place
+icon: boot
+color: "#c9a227"
+fields:
+  from: { type: link, target: [ place ], relation: "starts at" }
+  to: { type: link, target: [ place ], relation: "ends at" }
 `,
   region: `name: Region
 extends: place

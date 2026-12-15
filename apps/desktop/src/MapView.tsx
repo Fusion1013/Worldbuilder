@@ -4,6 +4,7 @@ import { journeyStops, routeProgress, type Cursor, type MapInfo, type NoteRecord
 import { roundCoord } from "./util.ts";
 import { IconImages, typeStyle, type TypeStyle } from "./mapstyle.ts";
 import { lingerOf, rendererOf, spanLabel } from "./timeui.ts";
+import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
 
 export interface MapTarget { space: string; info?: MapInfo }
 
@@ -45,11 +46,13 @@ interface Props {
   onDrill: (space: string) => void;
   /** A note dragged in from the explorer. */
   onPlace: (path: string, space: string, x: number, y: number) => void;
+  /** The Leaflet map, for tools attached from outside (shapes, art, measuring); null when it goes. */
+  onReady?: (h: MapHandle | null) => void;
+  /** A tool has the mouse: right-click doesn't create notes. */
+  toolActive?: boolean;
 }
 
 // Space coordinates: x right, y down (like images). Leaflet CRS.Simple: lng right, lat up.
-const toLL = (x: number, y: number) => L.latLng(-y, x);
-const fromLL = (ll: L.LatLng): [number, number] => [ll.lng, -ll.lat];
 const boxBounds = (b: [[number, number], [number, number]]) => L.latLngBounds(toLL(b[0][0], b[0][1]), toLL(b[1][0], b[1][1]));
 
 export const NOTE_DRAG_TYPE = "application/x-worldbuilder-note";
@@ -336,6 +339,7 @@ export function MapView(p: Props) {
     const docUp = () => endDrag();
     document.addEventListener("mouseup", docUp);
     map.on("contextmenu", (e: L.LeafletMouseEvent) => {
+      if (props.current.toolActive) return;
       const [x, y] = fromLL(e.latlng);
       const z = map.getZoom();
       props.current.onCreateAt(props.current.target.space, roundCoord(x, z), roundCoord(y, z));
@@ -362,7 +366,9 @@ export function MapView(p: Props) {
     c.addEventListener("drop", drop);
     const ro = new ResizeObserver(() => map.invalidateSize());
     ro.observe(c);
+    props.current.onReady?.({ map, renderer, container: c });
     return () => {
+      props.current.onReady?.(null);
       ro.disconnect();
       document.removeEventListener("mouseup", docUp);
       c.removeEventListener("dragover", over);

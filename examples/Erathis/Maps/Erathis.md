@@ -4,6 +4,7 @@ space: world
 image: "[[erathis.png]]"
 bounds: [[0, 0], [4000, 3000]]
 map-kind: world
+art: "[[erathis.art.json]]"
 ---
 # Erathis
 

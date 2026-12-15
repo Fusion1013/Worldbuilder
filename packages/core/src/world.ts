@@ -117,6 +117,8 @@ export interface MapInfo {
   /** Time cursor the map opens at: a date, "present" or "timeless". */
   date?: string;
   calendar?: string;
+  /** Map art sidecar (`[[erathis.art.json]]`); dated versions use `art@date`. */
+  art?: string;
 }
 
 const KINDS = new Set(["world", "region", "city", "building", "battle", "other"]);
@@ -139,6 +141,7 @@ export function parseMapNote(n: NoteRecord, defaultSpace: string): MapInfo {
     layers: Array.isArray(d.layers) ? d.layers.filter((x): x is string => typeof x === "string") : undefined,
     date: d.date !== undefined && d.date !== null && d.date !== "" ? String(d.date) : undefined,
     calendar: typeof d.calendar === "string" && d.calendar.trim() ? d.calendar.trim() : undefined,
+    art: typeof d.art === "string" && d.art.trim() ? d.art : undefined,
   };
 }
 

@@ -12,3 +12,5 @@ export * from "./search.ts";
 export * from "./calendar.ts";
 export * from "./time.ts";
 export * from "./dataview.ts";
+export * from "./geometry.ts";
+export * from "./art.ts";

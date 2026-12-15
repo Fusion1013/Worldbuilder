@@ -50,7 +50,7 @@ input:focus, select:focus { outline: 1px solid var(--accent); border-color: var(
 .map-pane { position: relative; min-width: 0; }
 .map { position: absolute; inset: 0; background: #0f1215; }
 .map.dragging, .map.dragging .leaflet-interactive { cursor: grabbing !important; }
-.map-hint { position: absolute; left: 10px; bottom: 8px; z-index: 500; background: #000a; padding: 2px 8px; border-radius: 6px; color: var(--muted); pointer-events: none; font-size: 12px; }
+.map-hint { position: absolute; left: 10px; bottom: 8px; max-width: calc(100% - 330px); z-index: 500; background: #000a; padding: 2px 8px; border-radius: 6px; color: var(--muted); pointer-events: none; font-size: 12px; }
 .wb-grid-tile { border-right: 1px solid #ffffff22; border-bottom: 1px solid #ffffff22; }
 .leaflet-container { font: inherit; }
 .wb-label { background: #000b; color: #f1f3f5; border: 0; box-shadow: none; padding: 0 5px; border-radius: 4px; font-size: 11.5px; }
@@ -318,3 +318,50 @@ input.wide { width: 100%; }
 .cal-month-name { font-weight: 600; margin-bottom: 4px; }
 .cal-days { display: grid; gap: 1px; font-size: 10px; text-align: center; color: var(--muted); }
 .cal-days .leap { color: var(--accent); font-weight: 700; }
+
+/* ---------- Phase 4: shapes, map art, measuring ---------- */
+.map-tools { position: absolute; top: 10px; right: 10px; z-index: 600; display: flex; gap: 6px; }
+.map-tools button { background: #1b1f24e6; }
+.map-tools button.on { border-color: var(--accent); color: #ffe2a8; }
+.map-tools button.warn { border-color: #c98a2b; color: #ffcf7a; }
+.map-readout { position: absolute; right: 10px; bottom: 8px; z-index: 500; display: flex; gap: 10px; align-items: flex-end; pointer-events: none; font-size: 12px; }
+.map-readout .coords { background: #000a; padding: 2px 8px; border-radius: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.scale-bar { display: flex; flex-direction: column; align-items: flex-start; background: #000a; padding: 3px 8px 2px; border-radius: 6px; color: #dfe3e8; }
+.scale-bar div { height: 5px; border: 1.5px solid #dfe3e8; border-top: 0; }
+.scale-bar span { font-size: 11px; }
+.tool-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; z-index: 600; background: #000c; padding: 4px 10px; border-radius: 6px; color: #dfe3e8; font-size: 12px; max-width: 70%; text-align: center; pointer-events: none; }
+.tool-hint b { color: #ffd166; }
+.wb-area-label { white-space: nowrap; transform: translate(-50%, -50%); font: italic 600 13px Georgia, serif; letter-spacing: 0.12em; text-transform: uppercase; color: #f4ecd8; text-shadow: 0 0 3px #000, 0 0 6px #000; width: auto !important; height: auto !important; }
+.wb-area-label.dim { opacity: 0.35; }
+.wb-art { position: absolute; left: 0; top: 0; }
+.leaflet-container.wb-pan { cursor: grab !important; }
+.brush-ring { position: absolute; left: 0; top: 0; z-index: 650; border: 1.5px solid #ffd166cc; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1px #0008; }
+.label-input { position: absolute; z-index: 700; transform: translate(-50%, -50%); width: 180px; }
+.art-panel { position: absolute; top: 48px; right: 10px; z-index: 600; width: 270px; max-height: calc(100% - 100px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.art-head { display: flex; gap: 6px; align-items: baseline; }
+.art-head .muted { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.art-tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.art-tools button { padding: 5px 0; font-size: 15px; }
+.art-tools button.on { border-color: var(--accent); background: #3a3220; }
+.art-opts { display: flex; flex-direction: column; gap: 5px; }
+.art-opts label, .art-row label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.art-opts input[type=range] { flex: 1; }
+.art-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.art-row input:not([type]) { flex: 1; min-width: 0; }
+.art-row input.num { width: 70px; flex: none; }
+.art-row button.on { border-color: var(--accent); }
+.art-sel { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
+.art-images { display: flex; flex-direction: column; gap: 5px; }
+.art-image { display: grid; grid-template-columns: 1fr auto 60px auto auto; gap: 4px; align-items: center; padding: 3px; border-radius: 4px; border: 1px solid transparent; }
+.art-image.on { border-color: var(--accent); }
+.art-image span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-layers summary { cursor: pointer; color: var(--muted); }
+.art-layer { display: grid; grid-template-columns: auto 1fr auto 60px auto auto; gap: 4px; align-items: center; margin: 3px 0; }
+.art-layer input[type=range] { width: 60px; }
+.note-shape .shape-actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+button.danger.subtle { background: transparent; }
+.link.file { opacity: 0.7; font-style: italic; }
+.checks .check-row { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.checks .spacer { flex: 1; }
+.checks footer { display: flex; justify-content: flex-end; }
+.modal.checks { width: min(680px, 94vw); max-height: 80vh; overflow: auto; }

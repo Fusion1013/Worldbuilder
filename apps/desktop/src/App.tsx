@@ -12,6 +12,9 @@ import { AssetManager } from "./AssetManager.tsx";
 import { TimeBar, type SyncGroup } from "./TimeBar.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { CalendarEditor } from "./CalendarEditor.tsx";
+import { MapEditor, type Tool } from "./MapEditor.tsx";
+import { RegionChecks } from "./RegionChecks.tsx";
+import type { MapHandle } from "./mapcoords.ts";
 import { mapStartCursor } from "./timeui.ts";
 import { isTauri, openVault, type VaultInfo } from "./platform.ts";
 import { useVaultVersion } from "./util.ts";
@@ -157,12 +160,21 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
   const [assets, setAssets] = useState(false);
   const [calendarEditor, setCalendarEditor] = useState(false);
   const [searchNonce, setSearchNonce] = useState(0);
+  const [mapHandle, setMapHandle] = useState<MapHandle | null>(null);
+  const [tool, setTool] = useState<Tool>({ kind: "none" });
+  const [checksOpen, setChecksOpen] = useState(false);
+  // a tool on a note that went away, or on another map, ends
+  useEffect(() => {
+    if ((tool.kind === "edit-shape" || tool.kind === "draw") && !vault.get(tool.path)) setTool({ kind: "none" });
+  }, [vault, version, tool]);
+  useEffect(() => { setTool({ kind: "none" }); }, [mapKey]);
 
   // the combined filter for this map
   const query = useMemo(() => buildQuery(filter, mapInfo?.defaultFilter), [filter, mapInfo?.defaultFilter]);
   // filters see properties at the cursor: recompile when it moves (cheap)
   const compiled = useMemo(() => compileQuery(query, vault.queryContext(mapCursor)), [query, vault, version, mapCursor]);
   const match = compiled.ok && !compiled.empty ? compiled.test : null;
+  const regionIssues = useMemo(() => vault.regionChecks(mapCursor), [vault, version, mapCursor]);
   const compiledTl = useMemo(() => (timelineCursor === mapCursor ? compiled : compileQuery(query, vault.queryContext(timelineCursor))), [compiled, query, vault, version, timelineCursor, mapCursor]);
   const matchTl = compiledTl.ok && !compiledTl.empty ? compiledTl.test : null;
   const queryError = compiled.ok ? null : `Filter not applied: ${compiled.error}`;
@@ -350,8 +362,12 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
               <div className="map-pane">
                 <MapView vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={links} focus={focus}
                   cursor={mapCursor} windowDays={windowDays}
-                  onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace} />
-                <div className="map-hint">Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
+                  onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace}
+                  onReady={setMapHandle} toolActive={tool.kind !== "none"} />
+                <MapEditor vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
+                  layers={layers} selected={selected} onSelect={openNote} run={run} tool={tool} setTool={setTool}
+                  onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length} />
+                <div className="map-hint" hidden={tool.kind !== "none"}>Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
               </div>
               <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
                 windowDays={windowDays} onWindow={setWindowDays} what="map" />
@@ -371,6 +387,7 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
         </div>
         {selected
           ? <NotePanel vault={vault} version={version} path={selected} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
+              mapSpace={space} tool={tool} onTool={setTool}
               onShowOnMap={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }}
               onOpenSpace={goSpace} onOpenMap={goMap}
               onSetProperty={(p, k, v) => void run(`Set ${k} of ${title(p)}`, [{ kind: "setProperty", path: p, key: k, value: v }])}
@@ -389,6 +406,7 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
         templateFor={(t) => vault.schemas.resolve(t)?.template} onCreate={create} onCancel={() => setNewNote(null)} />}
       {switcher && <QuickSwitcher vault={vault} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
       {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}
+      {checksOpen && <RegionChecks vault={vault} version={version} cursor={mapCursor} run={run} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setChecksOpen(false)} />}
       {calendarEditor && <CalendarEditor vault={vault} version={version} run={run} onClose={() => setCalendarEditor(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
       {assets && <AssetManager vault={vault} version={version} onClose={() => setAssets(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
     </div>

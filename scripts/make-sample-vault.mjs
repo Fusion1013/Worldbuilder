@@ -6,11 +6,12 @@
  * Add --force to replace a folder that already has files in it.
  * Deterministic: the same command always writes the same files.
  */
-import { mkdirSync, writeFileSync, rmSync, existsSync, readdirSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { STARTER_SCHEMAS } from "../packages/core/src/schema.ts";
+import { addItem, newArt, paintArea, polyArea, simplify, union, writeArt, writeShapeFile } from "../packages/core/src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const force = process.argv.includes("--force");
@@ -173,7 +174,7 @@ spaces:
   const history = {
     Varn: { "population@0562": 800, "population@0700": 12000, "population@0900": 46000, "population@1030": 84000, "ruler@0562": "[[Aldric the Founder]]", "ruler@0601": "[[House Aldor]]", "ruler@0790": "[[King Odran]]", "ruler@1012-01-20": "[[Queen Isra]]" },
     Greyford: { "population@0640": 300, "population@0800": 6000, "population@1036": 24000, "population@1039": 17000 },
-    "Port Salen": { "population@0681": 500, "population@0900": 9000, "population@1038-06": 26000, "population@1039-09": 18000, "ruler@0681": "[[House Aldor]]", "ruler@1039-08-20": "[[The Silver Concord]]" },
+    "Port Salen": { "region@0681": "[[Aldor]]", "region@1039-08-20": "[[The Marches]]", "population@0681": 500, "population@0900": 9000, "population@1038-06": 26000, "population@1039-09": 18000, "ruler@0681": "[[House Aldor]]", "ruler@1039-08-20": "[[The Silver Concord]]" },
     Thessa: { "population@0598": 2000, "population@0850": 30000, "population@1030": 52000, "ruler@0598": "[[The Silver Concord]]", "ruler@1021": "[[Doge Merrow]]" },
     Duskmere: { "population@0755": 200, "population@0950": 2500 },
     "Kestrel Hold": { "garrison@0702": 120, "garrison@1036": 1600, "garrison@1039": 400 },
@@ -235,7 +236,8 @@ spaces:
   write(root, "GM/Smuggling Ring.md", fm({ type: "faction", leader: "[[Old Hesk]]" }) +
     "# Smuggling Ring\n\nEverything in the GM folder is GM-only (see `secret-folders` in the config). Runs goods from [[Smugglers' Cove]] through [[Duskmere]] to [[Port Salen]], funded by [[Queen Isra]].\n");
   write(root, "Welcome.md", "# Welcome to Erathis\n\nA small sample world for Worldbuilder. Open this folder in Obsidian too: both apps edit the same files.\n\n- Start at [[Varn]] or the [[Erathis]] map. Double-click Varn to drill into [[Varn City]], then the Drowned Lantern.\n- Places have `type`, `space` and `coords` properties. Types are described in `_worldbuilder/types/`.\n- Try the filter box: `population >= 10000`, `tag:port`, `region = [[Aldor]]`.\n- Press play on the time bar under the map: 500 years of Erathis go by. Open the Timeline view to see it all at once.\n\n## Recent history\n\n```dataview\nTABLE fc-date AS \"When\", at AS \"Where\"\nFROM \"History\"\nWHERE fc-date >= \"1036\"\nSORT fc-date ASC\n```\n");
-  return 5 + places.length + varnPlaces.length + rooms.length + 8 + historyCount;
+  const geoCount = geography(root, where);
+  return 5 + places.length + varnPlaces.length + rooms.length + 8 + historyCount + geoCount;
 }
 
 // ---------- time ----------
@@ -348,6 +350,108 @@ function stress(root, n) {
   }
   write(root, "Maps/World.md", fm({ type: "map", space: "world" }) + "# World\n");
   return n + 1;
+}
+
+// ---------- geography: region borders, a river, a road, and an atlas drawn with map art ----------
+
+const isLand = (x, y) => height(x, y) > SEA;
+/** The cells (size c) where pred holds, merged into polygons and simplified. */
+/** Chaikin corner cutting on a closed ring: softens the cell steps. */
+function chaikin(r, n) {
+  for (let k = 0; k < n; k++) r = r.flatMap((p, i) => { const q = r[(i + 1) % r.length]; return [[p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]]; });
+  return r;
+}
+function areaOf(pred, c, tol, minArea = 0, smooth = 0) {
+  const rects = [];
+  for (let y = 0; y < H; y += c) {
+    let start = null;
+    for (let x = 0; x <= W; x += c) {
+      const on = x < W && pred(x + c / 2, y + c / 2);
+      if (on && start === null) start = x;
+      if (!on && start !== null) { rects.push([[[[start, y], [x, y], [x, y + c], [start, y + c]]]]); start = null; }
+    }
+  }
+  const merged = union(rects);
+  return merged
+    .map((poly) => poly.map((r) => simplify(r, tol)).filter((r) => r.length >= 3).map((r) => (smooth ? simplify(chaikin(r, smooth), tol / 4) : r)))
+    .filter((poly) => poly.length && polyArea(poly) >= minArea)
+    .map((poly) => poly.map((r) => r.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10])));
+}
+const shapeFile = (polys) => writeShapeFile({ shape: { kind: "area", polys }, space: "world", props: {} });
+
+function geography(root, where) {
+  const [psx, psy] = where["Port Salen"];
+  const west = (x, y) => x < 2600 && isLand(x, y);
+  const borderX = (y) => 900 + 60 * Math.sin(y / 260);
+  const pocket = (x, y) => Math.hypot(x - psx, y - psy) < 170;   // the Port Salen enclave, Aldor's until 1039
+  const C = 20, tol = 15, min = 4000;
+  const files = {
+    "aldor.0562": areaOf((x, y) => west(x, y) && (x >= borderX(y) || pocket(x, y)), C, tol, min),
+    "aldor": areaOf((x, y) => west(x, y) && x >= borderX(y) && !pocket(x, y), C, tol, min),
+    "the-marches.0562": areaOf((x, y) => west(x, y) && x < borderX(y) && !pocket(x, y), C, tol, min),
+    "the-marches": areaOf((x, y) => west(x, y) && x < borderX(y), C, tol, min),
+    "thessan-isles": areaOf((x, y) => x >= 2600 && isLand(x, y), C, tol, min),
+  };
+  for (const [name, polys] of Object.entries(files)) write(root, `Places/${name}.geojson`, shapeFile(polys));
+  // the region notes get their borders: Aldor and the Marches change when the Treaty of Thessa cedes Port Salen
+  const addProps = (path, props) => {
+    const p = join(root, path);
+    const text = readFileSync(p, "utf8");
+    const lines = Object.entries(props).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n");
+    writeFileSync(p, text.replace(/\n---\n/, `\n${lines}\n---\n`));
+  };
+  addProps("Places/Aldor.md", { shape: "[[aldor.geojson]]", "shape@0562": "[[aldor.0562.geojson]]", "shape@1039-08-20": "[[aldor.geojson]]" });
+  addProps("Places/The Marches.md", { shape: "[[the-marches.geojson]]", "shape@0562": "[[the-marches.0562.geojson]]", "shape@1039-08-20": "[[the-marches.geojson]]" });
+  addProps("Places/Thessan Isles.md", { shape: "[[thessan-isles.geojson]]" });
+
+  // a river from the eastern hills past Greyford to the sea at Varn, and the salt road
+  const [gx, gy] = where.Greyford, [vx, vy] = where.Varn, [bx, by] = where.Brannock;
+  let sea = [vx, vy];
+  for (let r = 5; r < 300 && isLand(...sea); r += 5) for (let a = 0; a < 360; a += 10) { const q = [vx + r * Math.cos(a * Math.PI / 180), vy + r * Math.sin(a * Math.PI / 180)]; if (!isLand(...q)) { sea = q; break; } }
+  const wiggle = (pts, amp, seed) => pts.flatMap((p, k) => {
+    if (k === 0) return [p];
+    const q = pts[k - 1], out = [];
+    for (let s = 1; s <= 4; s++) {
+      const t = s / 4, nx = q[0] + (p[0] - q[0]) * t, ny = q[1] + (p[1] - q[1]) * t;
+      const j = s === 4 ? 0 : (hash(k * 7 + s, seed) - 0.5) * amp;
+      out.push([Math.round((nx - (p[1] - q[1]) / 100 * j) * 10) / 10, Math.round((ny + (p[0] - q[0]) / 100 * j) * 10) / 10]);
+    }
+    return out;
+  });
+  const grey = wiggle([[1640, 930], [gx, gy], [1330, 1330], [vx, vy], sea.map((v) => Math.round(v))], 18, 3);
+  write(root, "Places/the-grey.geojson", writeShapeFile({ shape: { kind: "line", lines: [grey] }, space: "world", props: {} }));
+  write(root, "Places/The Grey.md", fm({ type: "river", space: "world", shape: "[[the-grey.geojson]]", region: "[[Aldor]]" }) +
+    "# The Grey\n\nRises in the hills east of [[Greyford]], fords there, and reaches the sea at [[Varn]]. Barges carry grain down it.\n");
+  const salt = wiggle([[bx, by], [gx, gy], [vx, vy]], 10, 5);
+  write(root, "Places/the-salt-road.geojson", writeShapeFile({ shape: { kind: "line", lines: [salt] }, space: "world", props: {} }));
+  write(root, "Places/The Salt Road.md", fm({ type: "route", space: "world", shape: "[[the-salt-road.geojson]]", from: "[[Brannock]]", to: "[[Varn]]" }) +
+    "# The Salt Road\n\nFrom the mines of [[Brannock]] by [[Greyford]] to [[Varn]]. Fought over in [[The Salt War]].\n");
+
+  // the atlas: the same world drawn with map art instead of an image
+  let art = newArt("world");
+  art = paintArea(art, "land", areaOf(isLand, 16, 12, 600, 2), "add");
+  const between = (lo, hi) => (x, y) => { const h = height(x, y); return h > lo && h <= hi; };
+  art = paintArea(art, "terrain", areaOf((x, y) => between(SEA + 0.04, 0.42)(x, y) && noise(x / 180 + 40, y / 180) > 0.56, 20, 15, 3000, 2), "add", "forest");
+  art = paintArea(art, "terrain", areaOf(between(0.47, 0.62), 20, 15, 3000, 2), "add", "hills");
+  art = paintArea(art, "terrain", areaOf((x, y) => between(SEA + 0.02, 0.33)(x, y) && x > 2600 && noise(x / 150, y / 150 + 9) > 0.6, 20, 15, 2000, 2), "add", "swamp");
+  for (let y = 30; y < H; y += 70) for (let x = 30; x < W; x += 70) {
+    const jx = x + (hash(x, y) - 0.5) * 40, jy = y + (hash(y, x) - 0.5) * 40, h = height(jx, jy);
+    if (h > 0.6) art = addItem(art, "stamps", { kind: "stamp", at: [Math.round(jx), Math.round(jy)], symbol: h > 0.7 ? "peak" : "mountain", size: 70 });
+    else if (h > 0.53 && hash(x + 1, y) > 0.7) art = addItem(art, "stamps", { kind: "stamp", at: [Math.round(jx), Math.round(jy)], symbol: "hill", size: 50 });
+  }
+  art = addItem(art, "rivers", { kind: "river", line: wiggle([[930, 860], where.Duskmere, [610, 760]], 14, 9), width: [1, 6] });
+  art = addItem(art, "roads", { kind: "road", line: wiggle([where.Duskmere, where["Port Salen"]], 12, 11), style: "trail" });
+  art = addItem(art, "roads", { kind: "road", line: [where["Port Salen"], [1500, 1900], [2600, 1700], where.Thessa], style: "sea-lane" });
+  for (const [text, at, size, angle] of [["The Western Ocean", [260, 1500], 70, -80], ["Sea of Thessa", [2500, 1450], 60, -70], ["The Narrows", [2700, 2400], 40, 0]])
+    art = addItem(art, "labels", { kind: "label", at, text, size, angle, color: "#1d3557" });
+  art = addItem(art, "stamps", { kind: "stamp", at: [Math.round(where.Duskmere[0] - 60), Math.round(where.Duskmere[1] + 50)], symbol: "ruin", size: 50 });
+  art = { ...art, style: { ...art.style } };
+  write(root, "Maps/erathis-atlas.art.json", writeArt(art));
+  const mapNote = (props, body) => fm(props).replace(/"(\[\[\d[^"]*\]\])"/g, "$1") + body;
+  const box = (b) => `[[${b[0][0]}, ${b[0][1]}], [${b[1][0]}, ${b[1][1]}]]`;
+  write(root, "Maps/Erathis - Atlas.md", mapNote({ type: "map", space: "world", bounds: box([[0, 0], [4000, 3000]]), art: "[[erathis-atlas.art.json]]", "map-kind": "world" },
+    "# Erathis - Atlas\n\nThe world drawn with map art (coast, terrain, mountains, labels) instead of an image. Open it, then Map art on the map to change it.\n"));
+  return 4;
 }
 
 if (args[0] === "--stress") {

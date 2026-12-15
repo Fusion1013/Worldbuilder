@@ -208,7 +208,7 @@ test("query language", async () => {
   assert.ok(empty.ok && empty.empty);
   for (const [src, re] of [
     ["type in (city", /closing \)/], ["population >=", /missing/], ["a and", /and/], ["[[Varn", /\]\]/],
-    ["within [[Aldor]]", /Phase 4/], ["between 1040", /"and"/], ["(a) )", /\) without/],
+    ["within [[Nowhere]]", /no note/], ["between 1040", /"and"/], ["(a) )", /\) without/],
   ] as const) {
     const c = compileQuery(src, ctxOf(v));
     assert.ok(!c.ok, src);

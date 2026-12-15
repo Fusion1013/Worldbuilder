@@ -1335,6 +1335,8 @@ Dates are placeholders for sequencing, not commitments.
 
 **Phase 4: Shapes and in-app map editing.** Shape drawing and editing, dated shape versions (border changes), `within` filters, region checks, measurement and scale bar, grids, labels; reference and background images with calibration; vector art tools (land/water, terrain, rivers, stamps, roads), art rasterization.
 
+- **Status: built** (2026-12-15). The done-when set for this phase (Aldor's border changes in 1039 when Port Salen is ceded; `within [[Aldor]]` is right at each date; a coastline traced over a calibrated reference image) passes in the web build. Covered by 55 core tests and 7 Rust tests. See [PHASE4.md](PHASE4.md); the native window was not run.
+
 **Phase 5: Scenarios and battles.** Scenario format and validation, playback engine, battle view (playback bar, phases, moments, narrative sync, statistics, trails, auto arrows), dope-sheet editor with record mode, path drawing and groups, summary and presentation modes, inline playback on the world map, unit symbol styles (fantasy, NATO, custom); then skirmish scale (tokens, grid, rounds and turns, initiative panel); then wars (armies, control areas, commit-to-borders), scenario-based journeys and spreads; history consistency checks.
 *Done when:* a user can build the Battle of Greyford from scratch, scrub it phase by phase with the narrative following along, and see it in context inside the Salt War on the world map; and can record a skirmish at the mill turn by turn and open it from inside the battle.
 

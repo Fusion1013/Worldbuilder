@@ -1,0 +1,7 @@
+name: Route
+extends: place
+icon: boot
+color: "#c9a227"
+fields:
+  from: { type: link, target: [ place ], relation: "starts at" }
+  to: { type: link, target: [ place ], relation: "ends at" }
