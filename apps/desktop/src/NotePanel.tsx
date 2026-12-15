@@ -26,6 +26,8 @@ interface Props {
   mapSpace: string;
   tool: Tool;
   onTool: (t: Tool) => void;
+  /** Open the battle view (or its setup) for a history note. */
+  onOpenBattle?: (path: string) => void;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -38,6 +40,7 @@ export function NotePanel(p: Props) {
     return <aside className="note-panel"><div className="empty">This note isn't in the vault any more. It was deleted, renamed or undone.</div></aside>;
   }
   const body = splitNote(note.text).body;
+  const scenario = vault.scenarioFor(note);
   const secret = vault.isSecret(note);
   const secretWhy = note.data.secret === true ? "secret: true" : `in a secret folder (${vault.config.secretFolders.find((f) => note.path.startsWith(f + "/"))}/)`;
   // outgoing links, with the relation their schema gives them
@@ -102,6 +105,16 @@ export function NotePanel(p: Props) {
           <button className="danger" onClick={() => p.onTrash(note.path)} title="Moves the file to the vault's .trash folder">Delete</button>
         </div>
       </header>
+      {p.onOpenBattle && (scenario || ["battle", "war", "journey", "spread"].some((t) => vault.schemas.isA(note.type, t))) && (
+        <section className="note-battle" data-testid="note-battle">
+          {scenario?.compiled
+            ? <><button className="primary" onClick={() => p.onOpenBattle!(note.path)}>⚔ Open {vault.schemas.isA(note.type, "war") ? "war" : vault.schemas.isA(note.type, "journey") ? "journey" : vault.schemas.isA(note.type, "spread") ? "spread" : "battle"} view</button>
+              <span className="muted"> {scenario.compiled.s.units.length} unit{scenario.compiled.s.units.length === 1 ? "" : "s"} · {scenario.compiled.phases.length} phase{scenario.compiled.phases.length === 1 ? "" : "s"}{scenario.warnings.length ? ` · ${scenario.warnings.length} warning${scenario.warnings.length === 1 ? "" : "s"}` : ""}</span></>
+            : scenario?.errors.length
+              ? <><div className="hint">{scenario.errors.join("; ")}</div><button onClick={() => p.onOpenBattle!(note.path)}>Details</button></>
+              : <button onClick={() => p.onOpenBattle!(note.path)} title="Units, keyframes and phases you can play like a video">⚔ Create scenario…</button>}
+        </section>
+      )}
       <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run}
         onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />
       <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}

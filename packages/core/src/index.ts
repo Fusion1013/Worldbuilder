@@ -14,3 +14,4 @@ export * from "./time.ts";
 export * from "./dataview.ts";
 export * from "./geometry.ts";
 export * from "./art.ts";
+export * from "./scenario.ts";

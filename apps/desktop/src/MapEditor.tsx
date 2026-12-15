@@ -36,6 +36,8 @@ interface Props {
   setTool: (t: Tool) => void;
   onStatus: (text: string, kind?: "error") => void;
   onChecks: () => void;
+  /** Draw art and shapes only: no tools (the battle view). */
+  viewOnly?: boolean;
   checks: number;
 }
 
@@ -96,7 +98,7 @@ export function MapEditor(p: Props) {
   // ---- Leaflet layers owned by the editor
   const layersRef = useRef<{ art: any; features: L.LayerGroup; temp: L.LayerGroup; labels: L.LayerGroup } | null>(null);
   useEffect(() => {
-    if (!handle) return;
+    if (!handle || !(handle.map as any)._mapPane) return;   // not a map being replaced
     const { map } = handle;
     const lp = map.getPane("wbAreaLabels") ?? map.createPane("wbAreaLabels");
     lp.style.zIndex = "440"; lp.style.pointerEvents = "none";
@@ -208,7 +210,7 @@ export function MapEditor(p: Props) {
 
   // ---- scale bar and pointer readout
   useEffect(() => {
-    if (!handle) return;
+    if (!handle || !(handle.map as any)._mapPane) return;   // not a map being replaced
     const { map } = handle;
     const upd = () => {
       const scale = 2 ** map.getZoom();
@@ -234,7 +236,7 @@ export function MapEditor(p: Props) {
   const drag = useRef<null | { kind: "item" | "image" | "image-scale" | "vertex"; start: Pt; orig: any; ring?: number; index?: number; moved: boolean }>(null);
   const spaceDown = useRef(false);
   useEffect(() => {
-    if (!handle) return;
+    if (!handle || !(handle.map as any)._mapPane) return;   // not a map being replaced
     const { map, container } = handle;
     const at = (e: MouseEvent): { pt: Pt; px: L.Point } => {
       const r = container.getBoundingClientRect();
@@ -546,7 +548,7 @@ export function MapEditor(p: Props) {
   // ---- images
   const imageAssets = useMemo(() => [...new Set(vault.assets.values())].filter((a) => IMAGE_EXT.test(a) && !a.startsWith("_worldbuilder/assets/icons/")).sort(), [vault, p.version]);
   const addImage = (path: string) => {
-    if (!handle) return;
+    if (!handle || !(handle.map as any)._mapPane) return;   // not a map being replaced
     const url = vault.assetUrl(path);
     const img = new Image();
     img.onload = () => {
@@ -599,6 +601,8 @@ export function MapEditor(p: Props) {
     return `${formatLength(total, units)}${pts.length > 2 ? ` · last leg ${formatLength(last, units)}` : ""}`;
   })();
 
+  // the battle view shows the map's art and shapes, without the tools
+  if (p.viewOnly) return null;
   return (
     <>
       <div className="map-editor-ui map-tools" role="toolbar" aria-label="Map tools">
@@ -606,7 +610,7 @@ export function MapEditor(p: Props) {
           onClick={() => { setMeasure({ pts: [], done: false }); p.setTool(tool.kind === "measure" ? { kind: "none" } : { kind: "measure" }); }}>📏 Measure</button>
         <button className={artOn ? "on" : ""} aria-pressed={artOn} title={mapPath ? "Draw coastlines, terrain, rivers, roads, symbols and labels; place and calibrate images" : "Map art needs a map note"}
           disabled={!mapPath} onClick={() => p.setTool(artOn ? { kind: "none" } : { kind: "art", tool: "land" })}>✎ Map art</button>
-        <button onClick={p.onChecks} title="Places whose region property and the region borders disagree" className={p.checks ? "warn" : ""}>Checks{p.checks ? ` (${p.checks})` : ""}</button>
+        <button onClick={p.onChecks} title="Region borders and history contradictions" className={p.checks ? "warn" : ""}>Checks{p.checks ? ` (${p.checks})` : ""}</button>
       </div>
 
       {artOn && tool.kind === "art" && (

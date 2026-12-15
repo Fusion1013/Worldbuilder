@@ -4,7 +4,7 @@ space: world
 coords: [1460, 1180]
 fc-date: "0640"
 region: "[[Aldor]]"
-population: 21000
+population: 17000
 size: city
 allies:
   - "[[Varn]]"

@@ -8,6 +8,7 @@ import { CONFIG_PATH, isSecret, parseConfig, parseMapNote, projector, WB_FOLDER,
 import { Calendar, CALENDARS_FOLDER, parseCalendarYaml, type CalendarDef } from "./calendar.ts";
 import { CalendarSet, TimeEngine, type Cursor } from "./time.ts";
 import { parseArt, type ArtDoc } from "./art.ts";
+import { compileScenario, parseScenario, scenarioLinks, unitAt, type Compiled, type Scenario } from "./scenario.ts";
 import { inShape, labelPoint, parseShapeFile, shapeArea, type Pt, type Shape, type ShapeFile } from "./geometry.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import type { Place } from "./types.ts";
@@ -23,13 +24,32 @@ export const isNotePath = (p: VaultPath) => /\.md$/i.test(p) && !p.startsWith(WB
 export const isWorldFile = (p: VaultPath) => p.startsWith(WB_FOLDER + "/") && /\.(ya?ml|json)$/i.test(p) && !p.startsWith(WB_FOLDER + "/assets/");
 
 /** Shapes and map art: text files next to the notes that own them (`*.geojson`, `*.art.json`). */
-export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
+export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
 /** Files the vault keeps as text besides notes: world settings and sidecars. Edits to them are undoable. */
 export const isTextFile = (p: VaultPath) => isWorldFile(p) || isSidecarPath(p);
 
 /** A note's shape at a time: the file in force, parsed. */
 export interface NoteShape { path: VaultPath; key: string; shape: Shape; space: string; file: ShapeFile }
 
+/** A note's scenario: parsed, compiled, and the space it plays in. */
+export interface ScenarioInfo {
+  note: NoteRecord;
+  path?: VaultPath;
+  scenario?: Scenario;
+  compiled?: Compiled;
+  /** The space it plays in. */
+  space?: string;
+  errors: string[];
+  warnings: string[];
+}
+export interface HistoryIssue {
+  note: NoteRecord;
+  kind: "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session";
+  text: string;
+  related?: VaultPath;
+  /** A one-click fix: set this key to this value. */
+  fix?: { key: string; value: unknown };
+}
 /** A place whose `region` property and the region borders disagree. */
 export interface RegionIssue {
   note: NoteRecord;
@@ -601,6 +621,136 @@ export class Vault {
     let hit = this.artCache.get(path);
     if (!hit || hit.hash !== c.hash) { hit = { hash: c.hash, ...parseArt(c.text) }; this.artCache.set(path, hit); }
     return { path, key, doc: hit.doc, errors: hit.errors.map((e) => `${path} ${e}`) };
+  }
+
+  // ---------- scenarios (§9.6, §9.7) ----------
+
+  private scenarioCache = new Map<VaultPath, { hash: string; cals: CalendarSet; r: ScenarioInfo }>();
+
+  /** A note's scenario, parsed and compiled (cached by content). */
+  scenarioFor(n: NoteRecord): ScenarioInfo | undefined {
+    const v = n.data.scenario;
+    if (typeof v !== "string" || !v.trim()) return undefined;
+    const path = this.resolveAsset(v);
+    if (!path) return { note: n, errors: [`scenario: no file ${v}`], warnings: [] };
+    const c = this.files.get(path);
+    if (!c) return { note: n, path, errors: [`${path} can't be read`], warnings: [] };
+    const hit = this.scenarioCache.get(path);
+    if (hit && hit.hash === c.hash && hit.cals === this.calendars && hit.r.note === n) return hit.r;
+    const parsed = parseScenario(c.text);
+    let r: ScenarioInfo = { note: n, path, errors: parsed.errors, warnings: parsed.warnings, scenario: parsed.scenario };
+    if (parsed.scenario) {
+      const comp = compileScenario(parsed.scenario, this.scenarioDayOf(n, parsed.scenario));
+      if (typeof comp === "string") r = { ...r, errors: [...r.errors, comp] };
+      else r = { ...r, compiled: comp, warnings: [...r.warnings, ...comp.warnings], space: parsed.scenario.space ?? n.place?.space ?? (typeof n.data.space === "string" ? n.data.space : this.defaultSpace) };
+    }
+    this.scenarioCache.set(path, { hash: c.hash, cals: this.calendars, r });
+    return r;
+  }
+
+  /** How a scenario's dates become world days: its own calendar, else its note's. */
+  scenarioDayOf(n: NoteRecord, s: Pick<Scenario, "calendar">): (d: string) => number | undefined {
+    const cal = this.calendars.get(s.calendar) ?? this.time.noteTime(n).calendar;
+    return (d: string) => { const x = this.calendars.parse(d, cal); return "error" in x ? undefined : x.from; };
+  }
+
+  /** Notes with a scenario that compiles, optionally only those in one space. */
+  scenarios(space?: string): (ScenarioInfo & { compiled: Compiled; space: string })[] {
+    const out: (ScenarioInfo & { compiled: Compiled; space: string })[] = [];
+    for (const n of this.notes.values()) {
+      if (!("scenario" in n.data)) continue;
+      const r = this.scenarioFor(n);
+      if (r?.compiled && r.space && (space === undefined || r.space === space)) out.push(r as ScenarioInfo & { compiled: Compiled; space: string });
+    }
+    return out.sort((a, b) => a.compiled.clock.origin - b.compiled.clock.origin);
+  }
+
+  /** History checks (§9.10): warnings the user can look at and dismiss. */
+  historyChecks(): HistoryIssue[] {
+    const out: HistoryIssue[] = [];
+    const time = this.time, fmt = (d: number) => this.calendars.format(Math.floor(d));
+    const targets = (v: unknown): VaultPath[] => (Array.isArray(v) ? v : [v]).flatMap((x) => {
+      if (typeof x !== "string") return [];
+      const m = /\[\[([^\]|#]+)/.exec(x);
+      const p = m ? this.resolve(m[1].trim()) : undefined;
+      return p ? [p] : [];
+    });
+    const sessions: NoteRecord[] = [];
+    const journeys: { n: NoteRecord; who: VaultPath[]; from: number; to: number }[] = [];
+    for (const n of this.notes.values()) {
+      const nt = time.noteTime(n);
+      if (n.type === "session") sessions.push(n);
+      // a temporal property whose plain value disagrees with the dated value in force at the present
+      const present = this.present();
+      if (present !== null) for (const [key, list] of nt.changes) {
+        if (!(key in n.data) || !list.length || key === "shape" || key === "art") continue;
+        const now = time.valueAt(n, key, present);
+        if (now !== undefined && JSON.stringify(now) !== JSON.stringify(n.data[key]))
+          out.push({ note: n, kind: "present", text: `${key} is ${JSON.stringify(n.data[key])} but its dated value at the present is ${JSON.stringify(now)}`, fix: { key, value: now } });
+      }
+      if (!nt.history || !nt.dated) continue;
+      const at = nt.from;
+      for (const p of targets(n.data.participants)) {
+        const pn = this.notes.get(p);
+        if (!pn) continue;
+        const pt = time.noteTime(pn);
+        if (!pt.dated) continue;
+        if (at > pt.to) out.push({ note: n, kind: "participant", related: p, text: `${pn.title} takes part on ${fmt(at)}, after ${pt.end ? "their end" : "it ended"} (${fmt(pt.to - 1e-9)})` });
+        else if (at < pt.from) out.push({ note: n, kind: "participant", related: p, text: `${pn.title} takes part on ${fmt(at)}, before they existed (${fmt(pt.from)})` });
+      }
+      for (const p of targets(n.data["part-of"])) {
+        const pn = this.notes.get(p);
+        if (!pn) continue;
+        const pt = time.noteTime(pn);
+        // a history note dated to the day covers that day
+        const end = Math.max(pt.to, Math.floor(pt.from) + 1);
+        if (pt.dated && (at < pt.from || at >= end)) out.push({ note: n, kind: "part-of", related: p, text: `${fmt(at)} is outside ${pn.title} (${fmt(pt.from)} – ${fmt(end - 1e-9)})` });
+      }
+      for (const p of targets(n.data.at)) {
+        const pn = this.notes.get(p);
+        if (pn && time.noteTime(pn).dated && !time.exists(pn, at)) out.push({ note: n, kind: "place", related: p, text: `takes place at ${pn.title}, which doesn't exist on ${fmt(at)}` });
+      }
+      const who = targets(n.data.travelers);
+      if (who.length && Number.isFinite(nt.to)) journeys.push({ n, who, from: nt.from, to: nt.to });
+    }
+    // scenarios: broken links, warnings, travelers in scenarios, armies late for their battles
+    for (const r of this.scenarios()) {
+      for (const w of r.warnings) out.push({ note: r.note, kind: "scenario", text: `${r.path}: ${w}` });
+      for (const l of scenarioLinks(r.compiled.s)) if (!this.resolve(l.link)) out.push({ note: r.note, kind: "link", text: `${r.path}: ${l.where} links to [[${l.link}]], which doesn't exist` });
+      const c = r.compiled;
+      for (const cu of c.units) {
+        const p = cu.u.note ? targets(cu.u.note)[0] : undefined;
+        if (p && cu.keys.length) journeys.push({ n: r.note, who: [p], from: c.clock.world(cu.keys[0].T), to: c.clock.world(cu.keys[cu.keys.length - 1].T) });
+      }
+      if (c.clock.scale !== "world") continue;
+      for (const b of this.backlinks(r.note.path)) {
+        if (!this.schemas.isA(b.type, "battle") || !targets(b.data["part-of"]).includes(r.note.path) || !b.place || b.place.space !== r.space) continue;
+        const bt = time.noteTime(b).from;
+        const parts = targets(b.data.participants);
+        for (const cu of c.units) {
+          const p = cu.u.note ? targets(cu.u.note)[0] : undefined;
+          if (!p || !parts.includes(p)) continue;
+          const T = c.clock.fromWorld(bt);
+          const st = unitAt(cu, T);
+          const near = Math.max(5, (this.spaceBounds(r.space)?.[1][0] ?? 1000) / 200);
+          if (st && Math.hypot(st.pos[0] - b.place.x, st.pos[1] - b.place.y) > near)
+            out.push({ note: r.note, kind: "army", related: b.path, text: `${cu.u.name} isn't at ${b.title} when it begins (${fmt(bt)})` });
+        }
+      }
+    }
+    // the same traveler in two journeys or scenarios at once
+    for (let i = 0; i < journeys.length; i++) for (let k = i + 1; k < journeys.length; k++) {
+      const a = journeys[i], b = journeys[k];
+      if (a.n === b.n || a.from >= b.to || b.from >= a.to) continue;
+      // a scenario nested in another (a skirmish inside its battle) isn't a contradiction
+      if (targets(a.n.data["part-of"]).includes(b.n.path) || targets(b.n.data["part-of"]).includes(a.n.path)) continue;
+      for (const w of a.who) if (b.who.includes(w)) out.push({ note: a.n, kind: "two-places", related: b.n.path, text: `${this.notes.get(w)?.title ?? w} is also in ${b.n.title} at the same time` });
+    }
+    // sessions covering the same in-world dates, unless one is a flashback
+    const ss = sessions.map((n) => ({ n, t: time.noteTime(n) })).filter((x) => x.t.dated && x.n.data.flashback !== true).sort((a, b) => a.t.from - b.t.from);
+    for (let i = 1; i < ss.length; i++) if (ss[i].t.from < ss[i - 1].t.to - 1e-9 && ss[i].t.from > ss[i - 1].t.from)
+      out.push({ note: ss[i].n, kind: "session", related: ss[i - 1].n.path, text: `starts on ${fmt(ss[i].t.from)}, inside ${ss[i - 1].n.title}; mark one flashback: true if that's intended` });
+    return out;
   }
 
   /** What the query language needs from the vault, at a time cursor (undefined/null: timeless). */

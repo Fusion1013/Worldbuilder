@@ -13,7 +13,9 @@ import { TimeBar, type SyncGroup } from "./TimeBar.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { CalendarEditor } from "./CalendarEditor.tsx";
 import { MapEditor, type Tool } from "./MapEditor.tsx";
-import { RegionChecks } from "./RegionChecks.tsx";
+import { issueId, loadDismissed, RegionChecks } from "./RegionChecks.tsx";
+import { BattleView } from "./battle/BattleView.tsx";
+import { InlinePlayback } from "./battle/InlinePlayback.tsx";
 import type { MapHandle } from "./mapcoords.ts";
 import { mapStartCursor } from "./timeui.ts";
 import { isTauri, openVault, type VaultInfo } from "./platform.ts";
@@ -106,7 +108,6 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
   const space = mapInfo?.space ?? where.space;
   const target = useMemo<MapTarget>(() => ({ space, info: mapInfo }), [space, mapInfo]);
   const mapKey = mapInfo?.path ?? "space:" + space;
-  useEffect(() => store.set(`wb.map:${info.root}`, where), [where, info.root]);
   const goSpace = useCallback((s: string) => setWhere({ space: s, mapPath: firstMapOf(s) }), [firstMapOf]);
   const goMap = useCallback((path: string) => { const m = vault.maps().find((x) => x.path === path); if (m) setWhere({ space: m.space, mapPath: m.path }); }, [vault]);
 
@@ -163,6 +164,25 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
   const [mapHandle, setMapHandle] = useState<MapHandle | null>(null);
   const [tool, setTool] = useState<Tool>({ kind: "none" });
   const [checksOpen, setChecksOpen] = useState(false);
+  // the battle view: a history note's scenario on its map; where to go back to afterwards
+  const [battle, setBattle] = useState<{ path: string; atWorld?: number; ret: { space: string; mapPath?: string }; nonce: number } | null>(null);
+  const openBattle = useCallback((path: string, atWorld?: number) => {
+    const n = vault.get(path);
+    if (!n) return;
+    const sp = vault.scenarioFor(n)?.space;
+    setBattle((b) => ({ path, atWorld, ret: b?.ret ?? where, nonce: Date.now() }));
+    if (sp && vault.spaceDef(sp)) setWhere({ space: sp, mapPath: firstMapOf(sp) });
+    setSelected(path);
+  }, [vault, where, firstMapOf]);
+  const closeBattle = useCallback((worldEnd?: number) => {
+    if (!battle) return;
+    setWhere(battle.ret);
+    if (worldEnd !== undefined) setMapCursor(Math.floor(worldEnd));
+    setBattle(null);
+  }, [battle, setMapCursor]);
+  useEffect(() => { if (battle && !vault.get(battle.path)) setBattle(null); }, [vault, version, battle]);
+  // the map to reopen at: not a battle's map while the battle view has it
+  useEffect(() => { if (!battle) store.set(`wb.map:${info.root}`, where); }, [where, info.root, battle]);
   // a tool on a note that went away, or on another map, ends
   useEffect(() => {
     if ((tool.kind === "edit-shape" || tool.kind === "draw") && !vault.get(tool.path)) setTool({ kind: "none" });
@@ -175,6 +195,8 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
   const compiled = useMemo(() => compileQuery(query, vault.queryContext(mapCursor)), [query, vault, version, mapCursor]);
   const match = compiled.ok && !compiled.empty ? compiled.test : null;
   const regionIssues = useMemo(() => vault.regionChecks(mapCursor), [vault, version, mapCursor]);
+  const [dismissTick, setDismissTick] = useState(0);
+  const historyCount = useMemo(() => { const d = loadDismissed(info.root); return vault.historyChecks().filter((i) => !d.has(issueId(i))).length; }, [vault, version, info.root, dismissTick]);
   const compiledTl = useMemo(() => (timelineCursor === mapCursor ? compiled : compileQuery(query, vault.queryContext(timelineCursor))), [compiled, query, vault, version, timelineCursor, mapCursor]);
   const matchTl = compiledTl.ok && !compiledTl.empty ? compiledTl.test : null;
   const queryError = compiled.ok ? null : `Filter not applied: ${compiled.error}`;
@@ -356,6 +378,18 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
       <main className="panes">
         <Explorer vault={vault} version={version} selected={selected} onOpen={openNote} onNewNote={() => setNewNote({})}
           match={match} onFilterMap={(q) => setFilter({ ...filter, advanced: q })} searchNonce={searchNonce} />
+        {battle ? (
+          <BattleView key={battle.path + battle.nonce} vault={vault} version={version} path={battle.path} handle={mapHandle} run={run} atWorld={battle.atWorld}
+            map={<MapView vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={links} focus={focus}
+              cursor={mapCursor} windowDays={windowDays} onSelect={setSelected} onMove={onMove} onCreateAt={() => {}} onDrill={goSpace} onPlace={onPlace}
+              onReady={setMapHandle} toolActive />}
+            overlay={<MapEditor vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
+              layers={layers} selected={selected} onSelect={setSelected} run={run} tool={{ kind: "none" }} setTool={() => {}} viewOnly
+              onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={0} />}
+            onClose={closeBattle} onOpen={(p) => { closeBattle(); openNote(p); }} onOpenBattle={openBattle}
+            onWorldTime={setMapCursor} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })}
+            onSpace={(sp) => setWhere({ space: sp, mapPath: firstMapOf(sp) })} />
+        ) : <>
         <div className={"center-pane view-" + viewMode}>
           {viewMode !== "timeline" && (
             <div className="map-col">
@@ -366,7 +400,8 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
                   onReady={setMapHandle} toolActive={tool.kind !== "none"} />
                 <MapEditor vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
                   layers={layers} selected={selected} onSelect={openNote} run={run} tool={tool} setTool={setTool}
-                  onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length} />
+                  onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount} />
+                <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} onOpenBattle={openBattle} />
                 <div className="map-hint" hidden={tool.kind !== "none"}>Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
               </div>
               <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
@@ -392,8 +427,9 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
               onOpenSpace={goSpace} onOpenMap={goMap}
               onSetProperty={(p, k, v) => void run(`Set ${k} of ${title(p)}`, [{ kind: "setProperty", path: p, key: k, value: v }])}
               onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
-              onSaveBody={onSaveBody} onTrash={trash} />
+              onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle} />
           : <aside className="note-panel"><div className="empty">Pick a note in the list or on the map.</div></aside>}
+        </>}
       </main>
       <footer className="status-bar">
         <span data-testid="shown-count">{vault.notes.size} notes · {shownCount} of {placedHere.length} places shown</span>
@@ -406,7 +442,8 @@ function Workspace({ vault, info, version, loadInfo, status, setStatus, onOpenVa
         templateFor={(t) => vault.schemas.resolve(t)?.template} onCreate={create} onCancel={() => setNewNote(null)} />}
       {switcher && <QuickSwitcher vault={vault} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
       {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}
-      {checksOpen && <RegionChecks vault={vault} version={version} cursor={mapCursor} run={run} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setChecksOpen(false)} />}
+      {checksOpen && <RegionChecks vault={vault} version={version} cursor={mapCursor} run={run} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setChecksOpen(false)}
+        root={info.root} onDismissed={() => setDismissTick((k) => k + 1)} />}
       {calendarEditor && <CalendarEditor vault={vault} version={version} run={run} onClose={() => setCalendarEditor(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
       {assets && <AssetManager vault={vault} version={version} onClose={() => setAssets(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
     </div>

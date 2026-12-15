@@ -64,16 +64,30 @@ ruler@1012-01-20: "[[Queen Isra]]"
 
 Events, wars, reigns, treaties, journeys and sessions are notes too. The time bar under each map scrubs or plays through history, and **Timeline** shows it all in lanes you can drag to edit.
 
+## Battles and scenarios
+
+A battle, skirmish, war, journey or spread note can have a scenario: units, keyframes and phases you play like a video, saved as a `.scenario.json` file next to the note.
+
+- **Create scenario…** on the note picks the scale (field battle, skirmish, or world) and the map. A new battlefield is anchored where the note sits on the world map.
+- **⚔ Open battle view** plays it. The note's level-2 headings are the phases, and the text follows the playhead. **Edit** shows the tools and the dope sheet: turn on **Rec** (R) and drag units to record them at the playhead, draw routes with **Path**, and drag diamonds to retime.
+- **Summary** exports a phase diagram as SVG or PNG. **Present** plays it full window with captions. **Player view** hides secret units.
+- Skirmishes use rounds and turns: the **Turns** tab has the initiative and **Next turn**. A skirmish that is part of a battle shows inside it.
+- On the world map, battles and wars active at the time cursor play in place: use **▶ Play here**.
+- **Checks → History** lists contradictions such as people taking part after they died, events outside their war, or armies late for their battles.
+
+Open *Battle of Greyford* in the sample world for an example.
+
 ## World settings
 
 Everything Worldbuilder adds lives in `_worldbuilder/` inside the vault:
 
 | Path | What it holds |
 |---|---|
-| `config.yaml` | Spaces (units, parent, anchor note, extent), saved filters, secret folders, default calendar, the present date, bookmarks |
+| `config.yaml` | Spaces (units, parent, anchor note, extent), saved filters, secret folders, default calendar, the present date, bookmarks, unit symbols (`unit-symbols: fantasy`, `nato` or `custom`) |
 | `calendars/*.yaml` | Calendars: months, weeks, leap days, eras, moons (edit them in **Calendars**, or import from Calendarium) |
 | `types/*.yaml` | Type schemas: fields, relations, templates, map styles (edit them in **Types**) |
 | `assets/icons/` | Icons that replace or add to the built-in ones (manage them in **Icons**) |
+| `assets/units/custom/` | Unit images by kind (`cavalry.png`, `infantry.svg`, …) for `unit-symbols: custom` |
 
 Shortcuts: **Ctrl+O** quick switcher, **Ctrl+Shift+F** search, **L** links, **Ctrl+Z / Ctrl+Shift+Z** undo and redo. Double-click a ringed place to open its map.
 

@@ -1,0 +1,115 @@
+{
+  "format": "worldbuilder-scenario/1",
+  "note": "[[Battle of Greyford]]",
+  "space": "greyford-field",
+  "scale": "field",
+  "start": "1037-09-14T05:30",
+  "end": "1037-09-14T14:00",
+  "sides": {
+    "aldor": {"faction":"[[House Aldor]]","color":"#2e6fd1"},
+    "concord": {"faction":"[[The Silver Concord]]","color":"#c0392b"}
+  },
+  "phases": [
+    {"id":"p1","name":"Crossing at dawn","start":"05:30","end":"08:10","narrative":"[[Battle of Greyford#Crossing at dawn]]"},
+    {"id":"p2","name":"The flank charge","start":"08:10","end":"10:45","narrative":"[[Battle of Greyford#The flank charge]]"},
+    {"id":"p3","name":"Rout","start":"10:45","end":"14:00","narrative":"[[Battle of Greyford#Rout]]"}
+  ],
+  "pois": [
+    {"id":"ford","name":"The ford","pos":[1400,1000]},
+    {"id":"weir","name":"Mill weir","pos":[2335,995]}
+  ],
+  "units": [
+    {"id":"u1","name":"Varn Pikes","note":"[[Varn Pikes]]","side":"aldor","kind":"infantry","strength":1200,"formation":{"width":200,"depth":30,"shape":"line"}, "track": [
+        {"t":"05:30","pos":[1300,1500],"facing":0,"status":"marching"},
+        {"t":"06:30","pos":[1400,1080],"facing":0,"status":"holding","path":[[1360,1260]]},
+        {"t":"07:00","pos":[1400,1060],"status":"engaged"},
+        {"t":"09:30","pos":[1400,1060],"strength":1050},
+        {"t":"11:00","pos":[1410,1010],"strength":1000},
+        {"t":"12:00","pos":[1420,900],"strength":980,"status":"charging"},
+        {"t":"13:00","pos":[1440,760],"status":"holding"}
+      ]},
+    {"id":"u2","name":"Greyford Militia","side":"aldor","kind":"infantry","strength":800,"formation":{"width":180,"depth":25,"shape":"line"}, "track": [
+        {"t":"05:30","pos":[1000,1300],"facing":20,"status":"marching"},
+        {"t":"07:00","pos":[1150,1090],"status":"holding"},
+        {"t":"10:00","pos":[1150,1090],"strength":700}
+      ]},
+    {"id":"u3","name":"Aldor Archers","side":"aldor","kind":"archers","strength":600, "track": [
+        {"t":"05:30","pos":[1450,1420],"facing":350,"status":"marching"},
+        {"t":"06:40","pos":[1560,1180],"status":"holding"},
+        {"t":"08:30","pos":[1560,1180],"facing":350},
+        {"t":"09:00","pos":[1700,1250],"facing":70,"status":"engaged"},
+        {"t":"11:30","pos":[1700,1250],"strength":540,"status":"holding"}
+      ]},
+    {"id":"u4","name":"Royal Horse","side":"aldor","kind":"cavalry","group":"Reserve","strength":400, "track": [
+        {"t":"05:30","pos":[900,1750],"facing":30,"status":"holding"},
+        {"t":"09:30","pos":[1450,1620],"status":"marching"},
+        {"t":"10:20","pos":[2000,1200],"facing":60,"status":"charging","path":[[1800,1480]]},
+        {"t":"10:50","pos":[2100,1120],"strength":340,"status":"engaged"},
+        {"t":"12:30","pos":[1900,640],"facing":340,"strength":330,"status":"charging"},
+        {"t":"13:30","pos":[1850,520],"status":"holding"}
+      ]},
+    {"id":"u5","name":"Mill Guard","side":"aldor","kind":"infantry","group":"Reserve","strength":40,"formation":{"width":30,"depth":15,"shape":"square"}, "track": [
+        {"t":"05:30","pos":[2285,1060],"facing":20,"status":"holding"},
+        {"t":"09:40","status":"engaged"},
+        {"t":"10:00","strength":28,"status":"holding"}
+      ]},
+    {"id":"c1","name":"Thessan Marines","side":"concord","kind":"infantry","strength":1400,"formation":{"width":220,"depth":30,"shape":"line"}, "track": [
+        {"t":"05:30","pos":[1350,450],"facing":180,"status":"marching"},
+        {"t":"06:30","pos":[1390,900],"status":"marching"},
+        {"t":"07:00","pos":[1400,970],"status":"engaged"},
+        {"t":"09:30","pos":[1400,965],"strength":1150},
+        {"t":"11:00","pos":[1400,930],"strength":900,"status":"routed"},
+        {"t":"12:30","pos":[1300,300],"facing":0,"strength":800}
+      ]},
+    {"id":"c2","name":"Concord Crossbows","side":"concord","kind":"archers","strength":700, "track": [
+        {"t":"05:30","pos":[1100,560],"facing":170,"status":"marching"},
+        {"t":"06:45","pos":[1200,880],"status":"holding"},
+        {"t":"07:00","pos":[1200,880],"status":"engaged"},
+        {"t":"11:10","pos":[1200,880],"strength":620,"status":"routed"},
+        {"t":"12:40","pos":[1000,280],"facing":0,"strength":600}
+      ]},
+    {"id":"c3","name":"Coral Reach Lancers","side":"concord","kind":"cavalry","secret-until":"08:10","strength":600, "track": [
+        {"t":"05:30","pos":[2000,350],"facing":90,"status":"hidden"},
+        {"t":"07:30","pos":[2520,720],"status":"hidden","path":[[2300,420],[2560,540]]},
+        {"t":"08:10","pos":[2340,990],"facing":225,"status":"charging"},
+        {"t":"09:00","pos":[1780,1180],"facing":260,"strength":410,"status":"engaged","path":[[2150,1140]]},
+        {"t":"10:50","pos":[1880,1170],"strength":260},
+        {"t":"11:20","pos":[2600,320],"facing":30,"strength":190,"status":"routed","path":[[2150,900],[2380,600]]}
+      ]},
+    {"id":"c4","name":"Cerrin's Guard","note":"[[Lord Cerrin]]","side":"concord","kind":"cavalry","strength":150,"formation":{"width":60,"depth":20,"shape":"line"}, "track": [
+        {"t":"05:30","pos":[1500,420],"facing":180,"status":"holding"},
+        {"t":"09:30","pos":[1460,860],"status":"holding"},
+        {"t":"10:30","pos":[1430,950],"status":"engaged"},
+        {"t":"10:45","strength":60},
+        {"t":"10:50","strength":20,"status":"destroyed"}
+      ]}
+  ],
+  "areas": [
+    {"id":"fog","kind":"weather","label":"River fog", "keys": [
+        {"t":"05:30","shape":"fog-dawn"},
+        {"t":"07:30","shape":"fog-thin","opacity":0.5},
+        {"t":"08:30","opacity":0}
+      ]}
+  ],
+  "annotations": [
+    {"id":"n1","kind":"arrow","side":"concord","from":"08:10","to":"09:10","label":"Flank charge","path":[[2340,990],[2150,1140],[1780,1180]]},
+    {"id":"n2","kind":"arrow","side":"aldor","from":"10:15","to":"11:00","label":"Counter-charge","path":[[1800,1480],[2000,1200],[2100,1120]]}
+  ],
+  "moments": [
+    {"id":"m1","t":"06:30","text":"The pikes reach the ford","pos":[1400,1060]},
+    {"id":"m2","t":"08:10","text":"Lancers cross at the mill weir","pos":[2340,990]},
+    {"id":"m3","t":"09:40","text":"Fight at the Mill","note":"[[Fight at the Mill]]","icon":"⚔","pos":[2292,1040]},
+    {"id":"m4","t":"10:45","text":"Lord Cerrin falls","note":"[[Lord Cerrin]]","icon":"✝","pos":[1430,950]},
+    {"id":"m5","t":"11:00","text":"The Concord centre breaks","pos":[1400,900]}
+  ],
+  "camera": [
+    {"t":"05:30","center":[1450,1000],"zoom":-1},
+    {"t":"08:00","center":[1900,950],"zoom":-1},
+    {"t":"10:45","center":[1500,1000],"zoom":0},
+    {"t":"12:30","center":[1500,700],"zoom":-1}
+  ],
+  "shapes": {
+    "fog-dawn": [[[[300,900],[900,880],[1500,890],[2100,900],[2500,860],[2500,1130],[1900,1140],[1300,1130],[700,1150],[300,1170]]]],
+    "fog-thin": [[[[700,950],[1500,940],[2000,950],[2000,1060],[1400,1070],[700,1090]]]]
+  }
+}

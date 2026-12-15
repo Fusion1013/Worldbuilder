@@ -6,6 +6,7 @@ fields:
   at: { type: link, target: [ place ], relation: "at" }
   participants: { type: links, relation: "involved" }
   part-of: { type: link, target: [ event ], relation: "part of" }
+  scenario: { type: text }
 map:
   renderer: pin
   linger: 1y

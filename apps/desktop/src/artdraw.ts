@@ -307,7 +307,7 @@ export const ArtLayer = L.Layer.extend({
   },
   _redraw(this: any) {
     const map = this._map as L.Map | undefined;
-    if (!map || !this._canvas) return;
+    if (!map || !this._canvas || !(map as any)._mapPane) return;   // the map was removed
     const { v, w, h, tl } = this._view();
     const c = this._canvas as HTMLCanvasElement;
     const dpr = window.devicePixelRatio || 1;

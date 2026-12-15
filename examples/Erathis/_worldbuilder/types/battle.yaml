@@ -5,3 +5,7 @@ color: "#e63946"
 fields:
   part-of: { type: link, target: [ war ], relation: "part of" }
   outcome: { type: text }
+  battle-map: { type: link, target: [ map ], relation: "battlefield" }
+  sides: { type: links, target: [ faction, army ], relation: "fought" }
+  victor: { type: link, target: [ faction, army ], relation: "won" }
+  casualties: { type: number }

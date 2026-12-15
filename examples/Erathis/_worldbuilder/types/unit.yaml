@@ -1,0 +1,9 @@
+name: Unit
+icon: shield
+color: "#6c757d"
+fields:
+  faction: { type: link, target: [ faction ], relation: "fights for" }
+  army: { type: link, target: [ army ], relation: "part of" }
+  commander: { type: link, target: [ character ], relation: "led by" }
+  kind: { type: enum, values: [ infantry, cavalry, archers, artillery, siege, ships, hero, monster, supply ] }
+  strength: { type: number }

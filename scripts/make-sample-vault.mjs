@@ -11,7 +11,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { STARTER_SCHEMAS } from "../packages/core/src/schema.ts";
-import { addItem, newArt, paintArea, polyArea, simplify, union, writeArt, writeShapeFile } from "../packages/core/src/index.ts";
+import { addItem, newArt, paintArea, parseScenario, polyArea, simplify, union, writeArt, writeScenario, writeShapeFile } from "../packages/core/src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const force = process.argv.includes("--force");
@@ -112,6 +112,8 @@ secret-folders: [GM]
 # time: dates are in this calendar (_worldbuilder/calendars/imperial.yaml)
 default-calendar: imperial
 present: "1040-04-15"
+# unit symbols in battle views: fantasy, nato or custom (images in assets/units/custom/)
+unit-symbols: fantasy
 bookmarks:
   The Founding: "0562-01-01"
   Isra's exile: "1009-02"
@@ -176,12 +178,12 @@ spaces:
     Greyford: { "population@0640": 300, "population@0800": 6000, "population@1036": 24000, "population@1039": 17000 },
     "Port Salen": { "region@0681": "[[Aldor]]", "region@1039-08-20": "[[The Marches]]", "population@0681": 500, "population@0900": 9000, "population@1038-06": 26000, "population@1039-09": 18000, "ruler@0681": "[[House Aldor]]", "ruler@1039-08-20": "[[The Silver Concord]]" },
     Thessa: { "population@0598": 2000, "population@0850": 30000, "population@1030": 52000, "ruler@0598": "[[The Silver Concord]]", "ruler@1021": "[[Doge Merrow]]" },
-    Duskmere: { "population@0755": 200, "population@0950": 2500 },
+    Duskmere: { "population@0755": 200, "population@0950": 2500, "population@1030": 4200 },
     "Kestrel Hold": { "garrison@0702": 120, "garrison@1036": 1600, "garrison@1039": 400 },
   };
   const places = [
     ["Varn", "capital", vx, vy, { region: "[[Aldor]]", population: 84000, ruler: "[[Queen Isra]]", size: "metropolis", tags: ["major", "port"] }, "Capital of [[Aldor]] and seat of [[Queen Isra]]. River trade comes down from [[Greyford]] and [[Kestrel Hold]]."],
-    ["Greyford", "city", 1460, 1180, { region: "[[Aldor]]", population: 21000, size: "city", allies: ["[[Varn]]"] }, "Ford town on the Grey. Grain for [[Varn]]."],
+    ["Greyford", "city", 1460, 1180, { region: "[[Aldor]]", population: 17000, size: "city", allies: ["[[Varn]]"] }, "Ford town on the Grey. Grain for [[Varn]]."],
     ["Kestrel Hold", "fortress", 1020, 900, { region: "[[Aldor]]", garrison: 400 }, "Mountain fortress guarding the northern pass toward [[Duskmere]]."],
     ["Duskmere", "town", 760, 700, { region: "[[The Marches]]", population: 4200 }, "Fen town. Smugglers trade with [[Port Salen]]."],
     ["Port Salen", "city", 640, 1560, { region: "[[The Marches]]", population: 18000, tags: ["port"] }, "Western harbour. Ships sail to [[Thessa]] and back."],
@@ -237,7 +239,8 @@ spaces:
     "# Smuggling Ring\n\nEverything in the GM folder is GM-only (see `secret-folders` in the config). Runs goods from [[Smugglers' Cove]] through [[Duskmere]] to [[Port Salen]], funded by [[Queen Isra]].\n");
   write(root, "Welcome.md", "# Welcome to Erathis\n\nA small sample world for Worldbuilder. Open this folder in Obsidian too: both apps edit the same files.\n\n- Start at [[Varn]] or the [[Erathis]] map. Double-click Varn to drill into [[Varn City]], then the Drowned Lantern.\n- Places have `type`, `space` and `coords` properties. Types are described in `_worldbuilder/types/`.\n- Try the filter box: `population >= 10000`, `tag:port`, `region = [[Aldor]]`.\n- Press play on the time bar under the map: 500 years of Erathis go by. Open the Timeline view to see it all at once.\n\n## Recent history\n\n```dataview\nTABLE fc-date AS \"When\", at AS \"Where\"\nFROM \"History\"\nWHERE fc-date >= \"1036\"\nSORT fc-date ASC\n```\n");
   const geoCount = geography(root, where);
-  return 5 + places.length + varnPlaces.length + rooms.length + 8 + historyCount + geoCount;
+  const battleCount = battles(root, where);
+  return 5 + places.length + varnPlaces.length + rooms.length + 8 + historyCount + geoCount + battleCount;
 }
 
 // ---------- time ----------
@@ -452,6 +455,272 @@ function geography(root, where) {
   write(root, "Maps/Erathis - Atlas.md", mapNote({ type: "map", space: "world", bounds: box([[0, 0], [4000, 3000]]), art: "[[erathis-atlas.art.json]]", "map-kind": "world" },
     "# Erathis - Atlas\n\nThe world drawn with map art (coast, terrain, mountains, labels) instead of an image. Open it, then Map art on the map to change it.\n"));
   return 4;
+}
+
+// ---------- battles (Phase 5) ----------
+
+const scenario = (o) => {
+  const r = parseScenario(JSON.stringify({ format: "worldbuilder-scenario/1", ...o }));
+  if (r.errors.length) throw new Error(r.errors.join("; "));
+  return writeScenario(r.scenario);
+};
+
+/**
+ * The Battle of Greyford on its own battlefield map, the fight at the mill inside it as a skirmish,
+ * and the Salt War as a campaign scenario on the world map.
+ */
+function battles(root, where) {
+  let count = 0;
+  const note = (path, props, body) => { write(root, path, fm(props).replace(/"(\[\[\d[^"]*\]\])"/g, "$1") + body); count++; };
+  const [gx, gy] = where.Greyford;
+  const B = [Math.round((gx + 4) * 10) / 10, Math.round((gy - 3) * 10) / 10];   // the battlefield, just upstream of the town
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  // the battlefield (metres) inside the world map, and the mill (feet) inside the battlefield
+  const mill = [2310, 1040];
+  const cfg = join(root, "_worldbuilder/config.yaml");
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `  greyford-field:
+    units: m
+    parent: world
+    anchor: "[[Battle of Greyford]]"
+    # 3 km x 2 km around the battle site on the world map
+    extent: [[${r3(B[0] - 1.5)}, ${r3(B[1] - 1)}], [${r3(B[0] + 1.5)}, ${r3(B[1] + 1)}]]
+    bounds: [[0, 0], [3000, 2000]]
+  mill-map:
+    units: ft
+    parent: greyford-field
+    anchor: "[[Fight at the Mill]]"
+    # 120 ft x 80 ft around the mill on the battlefield (metres)
+    extent: [[${r3(mill[0] - 18.288)}, ${r3(mill[1] - 12.192)}], [${r3(mill[0] + 18.288)}, ${r3(mill[1] + 12.192)}]]
+    bounds: [[0, 0], [120, 80]]
+`);
+
+  // people, units and armies
+  note("People/Lord Cerrin.md", { type: "character", "fc-date": "0998", "fc-end": "1037-09-14", faction: "[[The Silver Concord]]" }, "# Lord Cerrin\n\nCommander of the Concord at [[Battle of Greyford]], where he fell.\n");
+  note("People/Marshal Vey.md", { type: "character", "fc-date": "1001", faction: "[[House Aldor]]" }, "# Marshal Vey\n\nTamsin Vey, [[Queen Isra]]'s marshal. Held the ford at [[Battle of Greyford]].\n");
+  note("People/Sergeant Brask.md", { type: "character", "fc-date": "1010", faction: "[[House Aldor]]" }, "# Sergeant Brask\n\nHeld the mill at Greyford with a dozen men. See [[Fight at the Mill]].\n");
+  note("Units/Army of Aldor.md", { type: "army", faction: "[[House Aldor]]", strength: 9000 }, "# Army of Aldor\n\nThe royal army in [[The Salt War]], under [[Marshal Vey]].\n");
+  note("Units/Concord Host.md", { type: "army", faction: "[[The Silver Concord]]", strength: 11000 }, "# Concord Host\n\nThe Concord's field army in [[The Salt War]].\n");
+  note("Units/Varn Pikes.md", { type: "unit", faction: "[[House Aldor]]", army: "[[Army of Aldor]]", commander: "[[Marshal Vey]]", kind: "infantry", strength: 1200 }, "# Varn Pikes\n\nThe pike regiment of [[Varn]]. Held the ford at [[Battle of Greyford]].\n");
+
+  // the battle note: its headings are the narrative the phases follow
+  note("History/Battle of Greyford.md", {
+    type: "battle", "fc-date": "1037-09-14", "part-of": "[[The Salt War]]", space: "world", coords: B, "battle-map": "[[Greyford Field]]",
+    scenario: "[[battle-of-greyford.scenario.json]]", participants: ["[[House Aldor]]", "[[The Silver Concord]]", "[[Lord Cerrin]]", "[[Marshal Vey]]", "[[Army of Aldor]]"],
+    sides: ["[[House Aldor]]", "[[The Silver Concord]]"], victor: "[[House Aldor]]", casualties: 2350, outcome: "Aldor holds the ford",
+  }, `# Battle of Greyford
+
+The decisive battle of [[The Salt War]]'s second year, fought at the ford of [[The Grey]] above [[Greyford]]. Open the battle view to play it.
+
+## Crossing at dawn
+Under cover of river fog, the Concord's marines tried to force the ford. [[Marshal Vey]] had marched the [[Varn Pikes]] up in the night; they met the marines in the shallows and held.
+
+## The flank charge
+At ten past eight the Coral Reach Lancers, hidden all morning behind the Hollow Ridge, crossed at the mill weir and fell on Aldor's left. The mill garrison bought time (see [[Fight at the Mill]]) while the archers wheeled to face them.
+
+## Rout
+The Royal Horse came up from the reserve and broke the lancers. When [[Lord Cerrin]] fell at the ford, the Concord's centre gave way, and by noon they were streaming north.
+`);
+  note("History/Fight at the Mill.md", {
+    type: "skirmish", "fc-date": "1037-09-14", "part-of": "[[Battle of Greyford]]", space: "greyford-field", coords: mill.map((v) => v + 0),
+    scenario: "[[fight-at-the-mill.scenario.json]]", "battle-map": "[[Fight at the Mill - Map]]", participants: ["[[Sergeant Brask]]"],
+  }, `# Fight at the Mill
+
+While the lancers crossed the weir, [[Sergeant Brask]] and a handful of the mill guard held the mill door. Played turn by turn in the battle view.
+
+## Lancers at the door
+The lancer captain dismounted his men and went for the door.
+
+## The sluice
+Wenna the miller opened the sluice and the millrace flooded the yard.
+`);
+  // landmarks on the battlefield
+  note("Places/Greyford Field/Greyford Mill.md", { type: "landmark", space: "greyford-field", coords: [2292, 1012] }, "# Greyford Mill\n\nWater mill at the weir above [[Greyford]]. See [[Fight at the Mill]].\n");
+  note("Places/Greyford Field/Hollow Ridge.md", { type: "landmark", space: "greyford-field", coords: [2350, 470] }, "# Hollow Ridge\n\nLow wooded ridge north of the river. The Concord lancers hid behind it.\n");
+
+  // the battlefield map, drawn with map art
+  let art = newArt("greyford-field");
+  art = { ...art, style: { ...art.style, land: "#b9b48a", water: "#4f7ea8" } };
+  art = paintArea(art, "land", [[[[0, 0], [3000, 0], [3000, 2000], [0, 2000]]]], "add");
+  art = paintArea(art, "terrain", [[[[2050, 300], [2450, 260], [2700, 420], [2600, 640], [2200, 640], [2020, 480]]]], "add", "hills");
+  art = paintArea(art, "terrain", [[[[2500, 120], [2950, 80], [2980, 520], [2700, 560]]]], "add", "forest");
+  art = paintArea(art, "terrain", [[[[200, 1300], [1100, 1250], [1150, 1900], [250, 1950]]], [[[1600, 1350], [2600, 1300], [2700, 1900], [1650, 1950]]]], "add", "farmland");
+  const river = [[0, 1080], [500, 1040], [900, 1015], [1400, 1000], [1900, 1012], [2300, 1000], [2700, 960], [3000, 940]];
+  art = addItem(art, "rivers", { kind: "river", line: river, width: [26, 40] });
+  art = addItem(art, "roads", { kind: "road", line: [[1150, 2000], [1300, 1500], [1400, 1000], [1450, 600], [1550, 0]], style: "road" });
+  art = addItem(art, "roads", { kind: "road", line: [[1300, 1500], [2000, 1200], [2292, 1040]], style: "trail" });
+  art = addItem(art, "stamps", { kind: "stamp", at: [2292, 1040], symbol: "tower", size: 60 });
+  for (const [x, y] of [[2600, 200], [2750, 300], [2850, 180], [2700, 450]]) art = addItem(art, "stamps", { kind: "stamp", at: [x, y], symbol: "tree", size: 50 });
+  for (const [text, at, size, angle] of [["The Grey", [700, 1000], 44, -4], ["Hollow Ridge", [2330, 420], 40, 0], ["to Greyford", [1180, 1940], 30, 0]])
+    art = addItem(art, "labels", { kind: "label", at, text, size, angle, color: "#2b2418" });
+  write(root, "Maps/greyford-field.art.json", writeArt(art));
+  note("Maps/Greyford Field.md", { type: "map", space: "greyford-field", "map-kind": "battle", bounds: "[[0, 0], [3000, 2000]]", art: "[[greyford-field.art.json]]", date: "1037-09-14" },
+    "# Greyford Field\n\nThe battlefield of [[Battle of Greyford]]: 3 km of the Grey above [[Greyford]].\n");
+  let mart = newArt("mill-map");
+  mart = { ...mart, style: { ...mart.style, land: "#a99f78", water: "#4f7ea8" } };
+  mart = paintArea(mart, "land", [[[[0, 14], [120, 14], [120, 80], [0, 80]]]], "add");
+  mart = paintArea(mart, "terrain", [[[[0, 60], [40, 60], [40, 80], [0, 80]]]], "add", "farmland");
+  mart = addItem(mart, "stamps", { kind: "stamp", at: [30, 30], symbol: "village", size: 26 });
+  mart = addItem(mart, "labels", { kind: "label", at: [30, 46], text: "Mill house", size: 4, color: "#2b2418" });
+  mart = addItem(mart, "labels", { kind: "label", at: [80, 7], text: "The millrace", size: 4, color: "#e9ecef" });
+  write(root, "Maps/mill-map.art.json", writeArt(mart));
+  note("Maps/Fight at the Mill - Map.md", { type: "map", space: "mill-map", "map-kind": "battle", bounds: "[[0, 0], [120, 80]]", grid: "square", "grid-size": 5, art: "[[mill-map.art.json]]", date: "1037-09-14" },
+    "# Fight at the Mill - Map\n\nThe mill yard at Greyford, in 5 ft squares.\n");
+
+  // the battle's choreography
+  write(root, "History/battle-of-greyford.scenario.json", scenario({
+    note: "[[Battle of Greyford]]", space: "greyford-field", scale: "field", start: "1037-09-14T05:30", end: "1037-09-14T14:00",
+    sides: { aldor: { faction: "[[House Aldor]]", color: "#2e6fd1" }, concord: { faction: "[[The Silver Concord]]", color: "#c0392b" } },
+    phases: [
+      { id: "p1", name: "Crossing at dawn", start: "05:30", end: "08:10", narrative: "[[Battle of Greyford#Crossing at dawn]]" },
+      { id: "p2", name: "The flank charge", start: "08:10", end: "10:45", narrative: "[[Battle of Greyford#The flank charge]]" },
+      { id: "p3", name: "Rout", start: "10:45", end: "14:00", narrative: "[[Battle of Greyford#Rout]]" },
+    ],
+    pois: [{ id: "ford", name: "The ford", pos: [1400, 1000] }, { id: "weir", name: "Mill weir", pos: [2335, 995] }],
+    units: [
+      { id: "u1", name: "Varn Pikes", note: "[[Varn Pikes]]", side: "aldor", kind: "infantry", strength: 1200, formation: { width: 200, depth: 30, shape: "line" }, track: [
+        { t: "05:30", pos: [1300, 1500], facing: 0, status: "marching" }, { t: "06:30", pos: [1400, 1080], facing: 0, path: [[1360, 1260]], status: "holding" },
+        { t: "07:00", pos: [1400, 1060], status: "engaged" }, { t: "09:30", pos: [1400, 1060], strength: 1050 }, { t: "11:00", pos: [1410, 1010], strength: 1000 },
+        { t: "12:00", pos: [1420, 900], strength: 980, status: "charging" }, { t: "13:00", pos: [1440, 760], status: "holding" }] },
+      { id: "u2", name: "Greyford Militia", side: "aldor", kind: "infantry", strength: 800, formation: { width: 180, depth: 25, shape: "line" }, track: [
+        { t: "05:30", pos: [1000, 1300], facing: 20, status: "marching" }, { t: "07:00", pos: [1150, 1090], status: "holding" }, { t: "10:00", pos: [1150, 1090], strength: 700 }] },
+      { id: "u3", name: "Aldor Archers", side: "aldor", kind: "archers", strength: 600, track: [
+        { t: "05:30", pos: [1450, 1420], facing: 350, status: "marching" }, { t: "06:40", pos: [1560, 1180], status: "holding" },
+        { t: "08:30", pos: [1560, 1180], facing: 350 }, { t: "09:00", pos: [1700, 1250], facing: 70, status: "engaged" }, { t: "11:30", pos: [1700, 1250], strength: 540, status: "holding" }] },
+      { id: "u4", name: "Royal Horse", side: "aldor", kind: "cavalry", group: "Reserve", strength: 400, track: [
+        { t: "05:30", pos: [900, 1750], facing: 30, status: "holding" }, { t: "09:30", pos: [1450, 1620], status: "marching" },
+        { t: "10:20", pos: [2000, 1200], facing: 60, status: "charging", path: [[1800, 1480]] }, { t: "10:50", pos: [2100, 1120], strength: 340, status: "engaged" },
+        { t: "12:30", pos: [1900, 640], facing: 340, strength: 330, status: "charging" }, { t: "13:30", pos: [1850, 520], status: "holding" }] },
+      { id: "u5", name: "Mill Guard", side: "aldor", kind: "infantry", group: "Reserve", strength: 40, formation: { width: 30, depth: 15, shape: "square" }, track: [
+        { t: "05:30", pos: [2285, 1060], facing: 20, status: "holding" }, { t: "09:40", status: "engaged" }, { t: "10:00", strength: 28, status: "holding" }] },
+      { id: "c1", name: "Thessan Marines", side: "concord", kind: "infantry", strength: 1400, formation: { width: 220, depth: 30, shape: "line" }, track: [
+        { t: "05:30", pos: [1350, 450], facing: 180, status: "marching" }, { t: "06:30", pos: [1390, 900], status: "marching" },
+        { t: "07:00", pos: [1400, 970], status: "engaged" }, { t: "09:30", pos: [1400, 965], strength: 1150 },
+        { t: "11:00", pos: [1400, 930], strength: 900, status: "routed" }, { t: "12:30", pos: [1300, 300], facing: 0, strength: 800 }] },
+      { id: "c2", name: "Concord Crossbows", side: "concord", kind: "archers", strength: 700, track: [
+        { t: "05:30", pos: [1100, 560], facing: 170, status: "marching" }, { t: "06:45", pos: [1200, 880], status: "holding" },
+        { t: "07:00", pos: [1200, 880], status: "engaged" }, { t: "11:10", pos: [1200, 880], strength: 620, status: "routed" }, { t: "12:40", pos: [1000, 280], facing: 0, strength: 600 }] },
+      { id: "c3", name: "Coral Reach Lancers", side: "concord", kind: "cavalry", strength: 600, "secret-until": "08:10", track: [
+        { t: "05:30", pos: [2000, 350], facing: 90, status: "hidden" }, { t: "07:30", pos: [2520, 720], status: "hidden", path: [[2300, 420], [2560, 540]] },
+        { t: "08:10", pos: [2340, 990], facing: 225, status: "charging" }, { t: "09:00", pos: [1780, 1180], facing: 260, strength: 410, status: "engaged", path: [[2150, 1140]] },
+        { t: "10:50", pos: [1880, 1170], strength: 260 }, { t: "11:20", pos: [2600, 320], facing: 30, strength: 190, status: "routed", path: [[2150, 900], [2380, 600]] }] },
+      { id: "c4", name: "Cerrin's Guard", note: "[[Lord Cerrin]]", side: "concord", kind: "cavalry", strength: 150, formation: { width: 60, depth: 20, shape: "line" }, track: [
+        { t: "05:30", pos: [1500, 420], facing: 180, status: "holding" }, { t: "09:30", pos: [1460, 860], status: "holding" },
+        { t: "10:30", pos: [1430, 950], status: "engaged" }, { t: "10:45", strength: 60 }, { t: "10:50", status: "destroyed", strength: 20 }] },
+    ],
+    areas: [{ id: "fog", kind: "weather", label: "River fog", keys: [{ t: "05:30", shape: "fog-dawn" }, { t: "07:30", shape: "fog-thin", opacity: 0.5 }, { t: "08:30", opacity: 0 }] }],
+    annotations: [
+      { kind: "arrow", side: "concord", from: "08:10", to: "09:10", path: [[2340, 990], [2150, 1140], [1780, 1180]], label: "Flank charge" },
+      { kind: "arrow", side: "aldor", from: "10:15", to: "11:00", path: [[1800, 1480], [2000, 1200], [2100, 1120]], label: "Counter-charge" },
+    ],
+    moments: [
+      { t: "06:30", text: "The pikes reach the ford", pos: [1400, 1060] },
+      { t: "08:10", text: "Lancers cross at the mill weir", pos: [2340, 990] },
+      { t: "09:40", text: "Fight at the Mill", note: "[[Fight at the Mill]]", pos: [2292, 1040], icon: "⚔" },
+      { t: "10:45", text: "Lord Cerrin falls", note: "[[Lord Cerrin]]", pos: [1430, 950], icon: "✝" },
+      { t: "11:00", text: "The Concord centre breaks", pos: [1400, 900] },
+    ],
+    camera: [{ t: "05:30", center: [1450, 1000], zoom: -1 }, { t: "08:00", center: [1900, 950], zoom: -1 }, { t: "10:45", center: [1500, 1000], zoom: 0 }, { t: "12:30", center: [1500, 700], zoom: -1 }],
+    shapes: {
+      "fog-dawn": [[[300, 900], [900, 880], [1500, 890], [2100, 900], [2500, 860], [2500, 1130], [1900, 1140], [1300, 1130], [700, 1150], [300, 1170]]],
+      "fog-thin": [[[700, 950], [1500, 940], [2000, 950], [2000, 1060], [1400, 1070], [700, 1090]]],
+    },
+  }));
+
+  // the fight at the mill: turn by turn on a 5 ft grid
+  write(root, "History/fight-at-the-mill.scenario.json", scenario({
+    note: "[[Fight at the Mill]]", space: "mill-map", scale: "skirmish", start: "1037-09-14T09:40", end: "R5", "round-length": 6,
+    initiative: ["e1", "t1", "e2", "t3", "e3", "t2"],
+    sides: { aldor: { name: "Mill guard", color: "#2e6fd1" }, concord: { name: "Coral Reach Lancers", color: "#c0392b" } },
+    phases: [
+      { id: "p1", name: "Lancers at the door", start: "R1", end: "R3", narrative: "[[Fight at the Mill#Lancers at the door]]" },
+      { id: "p2", name: "The sluice", start: "R3", end: "R5", narrative: "[[Fight at the Mill#The sluice]]" },
+    ],
+    pois: [{ id: "wheel", name: "Waterwheel", pos: [12.5, 17] }, { id: "sluice", name: "Sluice gate", pos: [22.5, 12] }, { id: "store", name: "Grain store", pos: [65, 70] }],
+    units: [
+      { id: "t1", name: "Sergeant Brask", note: "[[Sergeant Brask]]", side: "aldor", kind: "hero", token: true, hp: 22, "max-hp": 22, track: [
+        { t: "R1", pos: [32.5, 42.5], facing: 90 }, { t: "R1:2", pos: [42.5, 42.5] }, { t: "R2:1", hp: 14 }, { t: "R3:1", hp: 6 }, { t: "R4:2", pos: [47.5, 42.5] }] },
+      { id: "t2", name: "Wenna the Miller", side: "aldor", kind: "hero", token: true, hp: 9, "max-hp": 9, track: [
+        { t: "R1", pos: [22.5, 32.5] }, { t: "R1:6", pos: [17.5, 22.5], conditions: ["hidden"] }, { t: "R2:6", pos: [22.5, 17.5], conditions: [] }] },
+      { id: "t3", name: "Mill Guard Archer", side: "aldor", kind: "archers", token: true, hp: 11, "max-hp": 11, track: [
+        { t: "R1", pos: [47.5, 27.5], facing: 120 }, { t: "R2:3", hp: 4 }, { t: "R3:5", hp: 0, conditions: ["unconscious"] }] },
+      { id: "e1", name: "Captain Orrin", side: "concord", kind: "hero", token: true, hp: 30, "max-hp": 30, track: [
+        { t: "R1", pos: [92.5, 47.5], facing: 270 }, { t: "R1:1", pos: [72.5, 47.5] }, { t: "R2:1", pos: [47.5, 47.5] }, { t: "R2:2", hp: 21 },
+        { t: "R3:2", hp: 10, conditions: ["prone"] }, { t: "R4:1", pos: [87.5, 47.5], conditions: [], status: "routed" }] },
+      { id: "e2", name: "Lancer Hobb", side: "concord", kind: "monster", token: true, hp: 15, "max-hp": 15, track: [
+        { t: "R1", pos: [102.5, 37.5] }, { t: "R1:3", pos: [77.5, 37.5] }, { t: "R1:4", hp: 9 }, { t: "R2:3", pos: [52.5, 32.5] }, { t: "R2:4", hp: 2 },
+        { t: "R3:3", pos: [107.5, 22.5], status: "routed" }] },
+      { id: "e3", name: "Lancer Dace", side: "concord", kind: "monster", token: true, hp: 15, "max-hp": 15, track: [
+        { t: "R1", pos: [102.5, 57.5] }, { t: "R1:5", pos: [82.5, 57.5] }, { t: "R2:5", pos: [62.5, 62.5] }, { t: "R3:4", hp: 8 }, { t: "R3:5", pos: [52.5, 32.5] },
+        { t: "R4:5", pos: [112.5, 62.5], status: "routed" }] },
+    ],
+    areas: [{ id: "fire", kind: "fire", label: "Burning grain store", keys: [{ t: "R2:5", polys: [[[[57, 62], [75, 62], [75, 78], [57, 78]]]] }, { t: "R4", opacity: 0.6 }] },
+      { id: "flood", kind: "water", label: "Flooded yard", keys: [{ t: "R2:6", polys: [[[[5, 14], [30, 14], [32, 24], [8, 26]]]], opacity: 0.2 }, { t: "R3:6", polys: [[[[0, 14], [60, 14], [62, 40], [0, 44]]]], opacity: 0.9 }] }],
+    moments: [
+      { t: "R2:5", text: "The grain store is set alight", pos: [66, 70] },
+      { t: "R2:6", text: "Wenna opens the sluice", pos: [22.5, 12] },
+      { t: "R4:1", text: "Captain Orrin yields the yard", pos: [87.5, 47.5] },
+    ],
+  }));
+
+  // the Salt War as a campaign on the world map: the armies, the land the Concord holds, the battles
+  const P = (name, dx = 0, dy = 0) => [Math.round((where[name][0] + dx) * 10) / 10, Math.round((where[name][1] + dy) * 10) / 10];
+  const marches0 = JSON.parse(readFileSync(join(root, "Places/the-marches.0562.geojson"), "utf8"));
+  const marches1 = JSON.parse(readFileSync(join(root, "Places/the-marches.geojson"), "utf8"));
+  const polysOf = (gj) => { const g = gj.geometry ?? gj.features?.[0]?.geometry; const cs = g.type === "Polygon" ? [g.coordinates] : g.coordinates; return cs.map((poly) => poly.map((ring) => ring.slice(0, -1))); };
+  write(root, "History/salt-war.scenario.json", scenario({
+    note: "[[The Salt War]]", space: "world", scale: "world", start: "1036-05-01", end: "1039-08-20",
+    sides: { aldor: { faction: "[[House Aldor]]", color: "#2e6fd1" }, concord: { faction: "[[The Silver Concord]]", color: "#c0392b" } },
+    phases: [
+      { id: "p1", name: "Opening moves", start: "1036-05-01", end: "1037-03-01", narrative: "[[The Salt War#Opening moves]]" },
+      { id: "p2", name: "Kestrel Pass and Greyford", start: "1037-03-01", end: "1037-10-01", narrative: "[[The Salt War#Kestrel Pass and Greyford]]" },
+      { id: "p3", name: "The siege of Port Salen", start: "1037-10-01", end: "1038-09-14", narrative: "[[The Salt War#The siege of Port Salen]]" },
+      { id: "p4", name: "Fire and treaty", start: "1038-09-14", end: "1039-08-20", narrative: "[[The Salt War#Fire and treaty]]" },
+    ],
+    units: [
+      { id: "aldor", name: "Army of Aldor", note: "[[Army of Aldor]]", side: "aldor", kind: "army", strength: 9000, track: [
+        { t: "1036-05-01", pos: P("Varn"), status: "holding" }, { t: "1037-02-20", pos: P("Varn"), status: "marching" }, { t: "1037-03-10", pos: P("Kestrel Hold"), status: "holding" },
+        { t: "1037-03-12", status: "engaged" }, { t: "1037-03-14", strength: 8400, status: "holding" }, { t: "1037-08-25", pos: P("Kestrel Hold"), status: "marching" },
+        { t: "1037-09-13", pos: B, status: "holding" }, { t: "1037-09-14", status: "engaged" }, { t: "1037-09-15", strength: 7300, status: "holding" },
+        { t: "1038-06-10", pos: B, status: "marching" }, { t: "1038-08-01", pos: P("Port Salen", 40, 10), strength: 7000, status: "engaged" },
+        { t: "1038-09-20", pos: P("Port Salen", 40, 10), strength: 6200, status: "routed" }, { t: "1038-11-25", pos: P("Greyford", -15, 10), strength: 6000, status: "holding" },
+        { t: "1039-08-20", pos: P("Varn"), status: "marching" }] },
+      { id: "concord", name: "Concord Host", note: "[[Concord Host]]", side: "concord", kind: "army", strength: 11000, track: [
+        { t: "1036-05-01", pos: P("Duskmere"), status: "holding" }, { t: "1037-07-01", pos: P("Duskmere"), status: "marching" },
+        { t: "1037-09-13", pos: [B[0], B[1] - 1.2], status: "holding" }, { t: "1037-09-14", status: "engaged" }, { t: "1037-09-15", strength: 8700, status: "routed" },
+        { t: "1037-10-30", pos: P("Duskmere"), status: "holding" }, { t: "1038-05-01", pos: P("Duskmere"), status: "marching" },
+        { t: "1038-06-02", pos: P("Port Salen", -15, -10), status: "engaged" }, { t: "1038-09-14", strength: 9500, status: "holding" },
+        { t: "1038-11-01", pos: P("Port Salen", -15, -10), status: "marching" }, { t: "1038-11-20", pos: P("Greyford", 10, -10), status: "engaged" },
+        { t: "1038-12-10", pos: P("Greyford", 10, -10), status: "marching" }, { t: "1039-08-20", pos: P("Port Salen"), status: "holding" }] },
+    ],
+    areas: [{ id: "held", kind: "control", side: "concord", label: "Concord-held Marches", region: "[[The Marches]]", keys: [
+      { t: "1036-05-01", polys: polysOf(marches0), opacity: 0.6 }, { t: "1038-06-02", polys: polysOf(marches0), opacity: 1 }, { t: "1038-09-14", polys: polysOf(marches1), opacity: 1 }] }],
+    moments: [
+      { t: "1037-03-12", text: "Battle of Kestrel Pass", note: "[[Battle of Kestrel Pass]]", pos: P("Kestrel Hold"), icon: "⚔" },
+      { t: "1037-09-14", text: "Battle of Greyford", note: "[[Battle of Greyford]]", pos: B, icon: "⚔" },
+      { t: "1038-06-02", text: "The siege of Port Salen begins", note: "[[Siege of Port Salen]]", pos: P("Port Salen") },
+      { t: "1038-09-14", text: "Port Salen falls", pos: P("Port Salen") },
+      { t: "1038-11-20", text: "Greyford burns", note: "[[Burning of Greyford]]", pos: P("Greyford"), icon: "🔥" },
+      { t: "1039-08-20", text: "Treaty of Thessa", note: "[[Treaty of Thessa]]", pos: P("Thessa") },
+    ],
+  }));
+  write(root, "History/The Salt War.md", fm({ type: "war", "fc-date": "1036-05", "fc-end": "1039-08-20", participants: ["[[House Aldor]]", "[[The Silver Concord]]"], scenario: "[[salt-war.scenario.json]]" }) +
+    `# The Salt War
+
+[[Aldor]] against [[The Silver Concord]] over the salt roads. Open the war view to watch the armies march; on the world map, the time bar plays it.
+
+## Opening moves
+The Concord gathered its host at [[Duskmere]] while [[Queen Isra]] held the royal army at [[Varn]].
+
+## Kestrel Pass and Greyford
+Aldor held the northern pass at [[Battle of Kestrel Pass]], then met the Concord's host at the ford above [[Greyford]] ([[Battle of Greyford]]).
+
+## The siege of Port Salen
+The Concord turned west and besieged [[Port Salen]]. The relief failed, and the harbour fell in Harvest 1038.
+
+## Fire and treaty
+The Concord burned [[Greyford]] in revenge for the ford, and the [[Treaty of Thessa]] ended the war with Port Salen in Concord hands.
+`);
+  return count;
 }
 
 if (args[0] === "--stress") {

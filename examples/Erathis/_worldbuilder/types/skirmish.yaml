@@ -1,0 +1,6 @@
+name: Skirmish
+extends: battle
+icon: swords
+color: "#ef476f"
+fields:
+  part-of: { type: link, target: [ battle, war ], relation: "part of" }

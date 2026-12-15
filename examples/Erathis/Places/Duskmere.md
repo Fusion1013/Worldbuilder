@@ -7,6 +7,7 @@ region: "[[The Marches]]"
 population: 4200
 population@0755: 200
 population@0950: 2500
+population@1030: 4200
 ---
 # Duskmere
 

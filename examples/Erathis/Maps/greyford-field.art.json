@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "space": "greyford-field",
+  "style": {"water":"#4f7ea8","land":"#b9b48a","coast":"#3d3526","shoreline":true},
+  "images": [],
+  "layers": [
+    {"id":"land","name":"Land","kind":"land","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"area","polys":[[[[0,0],[3000,0],[3000,2000],[0,2000]]]]}
+      ]},
+    {"id":"terrain","name":"Terrain","kind":"terrain","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"area","terrain":"hills","polys":[[[[2020,480],[2050,300],[2450,260],[2610.26,362.56],[2668.18,490],[2600,640],[2200,640]]]]},
+        {"kind":"area","terrain":"forest","polys":[[[[2500,120],[2950,80],[2980,520],[2700,560]]]]},
+        {"kind":"area","terrain":"farmland","polys":[[[[200,1300],[1100,1250],[1150,1900],[250,1950]]],[[[1600,1350],[2600,1300],[2700,1900],[1650,1950]]]]}
+      ]},
+    {"id":"rivers","name":"Rivers","kind":"rivers","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"river","line":[[0,1080],[500,1040],[900,1015],[1400,1000],[1900,1012],[2300,1000],[2700,960],[3000,940]],"width":[26,40]}
+      ]},
+    {"id":"roads","name":"Roads","kind":"roads","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"road","line":[[1150,2000],[1300,1500],[1400,1000],[1450,600],[1550,0]],"style":"road"},
+        {"kind":"road","line":[[1300,1500],[2000,1200],[2292,1040]],"style":"trail"}
+      ]},
+    {"id":"stamps","name":"Symbols","kind":"stamps","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"stamp","at":[2292,1040],"symbol":"tower","size":60},
+        {"kind":"stamp","at":[2600,200],"symbol":"tree","size":50},
+        {"kind":"stamp","at":[2750,300],"symbol":"tree","size":50},
+        {"kind":"stamp","at":[2850,180],"symbol":"tree","size":50},
+        {"kind":"stamp","at":[2700,450],"symbol":"tree","size":50}
+      ]},
+    {"id":"labels","name":"Labels","kind":"labels","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"label","at":[700,1000],"text":"The Grey","size":44,"angle":-4,"color":"#2b2418"},
+        {"kind":"label","at":[2330,420],"text":"Hollow Ridge","size":40,"angle":0,"color":"#2b2418"},
+        {"kind":"label","at":[1180,1940],"text":"to Greyford","size":30,"angle":0,"color":"#2b2418"}
+      ]}
+  ]
+}

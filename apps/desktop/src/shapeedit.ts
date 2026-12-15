@@ -37,22 +37,22 @@ export function shapeMutations(vault: Vault, n: NoteRecord, cursor: Cursor, shap
  * If this is the first dated version, the old shape gets a dated key from the note's start (or the
  * start of history), so it still applies before the change.
  */
-export function newVersionMutations(vault: Vault, n: NoteRecord, cursor: number): Mutation[] | string {
+export function newVersionMutations(vault: Vault, n: NoteRecord, cursor: number, replace?: { shape: Shape; space: string }): Mutation[] | string {
   const cur = vault.shapeAt(n, cursor);
-  if (!cur) return "There's no shape in force at this date to start from.";
+  if (!cur && !replace) return "There's no shape in force at this date to start from.";
   const cal = vault.time.noteTime(n).calendar;
   const date = vault.calendars.fc(Math.floor(cursor), "day", cal);
   const key = `shape@${date}`;
   if (key in n.data) return `${n.title} already has a version on ${date}.`;
-  const folder = folderOf(cur.path);
+  const folder = folderOf(cur?.path ?? n.path);
   const name = freeName(vault, folder, `${slug(n.title)}.${date}`, ".geojson");
   const ms: Mutation[] = [
-    { kind: "create", path: join(folder, name), text: writeShapeFile(cur.file) },
+    { kind: "create", path: join(folder, name), text: writeShapeFile(replace ? { props: {}, ...cur?.file, shape: replace.shape, space: replace.space } : cur!.file) },
     { kind: "setProperty", path: n.path, key, value: `[[${name}]]` },
   ];
   const dated = vault.time.noteTime(n).changes.get("shape") ?? [];
   if (!dated.some((d) => d.day > cursor)) ms.push({ kind: "setProperty", path: n.path, key: "shape", value: `[[${name}]]` });
-  if (!dated.length) {
+  if (cur && !dated.length) {
     const start = vault.time.noteTime(n).from;
     const from = Number.isFinite(start) ? vault.calendars.fc(start, "day", cal) : vault.calendars.fc(worldRange(vault)[0], "year", cal);
     if (from !== date) ms.push({ kind: "setProperty", path: n.path, key: `shape@${from}`, value: n.data[cur.key] });

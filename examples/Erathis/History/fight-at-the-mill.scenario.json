@@ -1,0 +1,84 @@
+{
+  "format": "worldbuilder-scenario/1",
+  "note": "[[Fight at the Mill]]",
+  "space": "mill-map",
+  "scale": "skirmish",
+  "start": "1037-09-14T09:40",
+  "end": "R5",
+  "round-length": 6,
+  "initiative": ["e1","t1","e2","t3","e3","t2"],
+  "sides": {
+    "aldor": {"name":"Mill guard","color":"#2e6fd1"},
+    "concord": {"name":"Coral Reach Lancers","color":"#c0392b"}
+  },
+  "phases": [
+    {"id":"p1","name":"Lancers at the door","start":"R1","end":"R3","narrative":"[[Fight at the Mill#Lancers at the door]]"},
+    {"id":"p2","name":"The sluice","start":"R3","end":"R5","narrative":"[[Fight at the Mill#The sluice]]"}
+  ],
+  "pois": [
+    {"id":"wheel","name":"Waterwheel","pos":[12.5,17]},
+    {"id":"sluice","name":"Sluice gate","pos":[22.5,12]},
+    {"id":"store","name":"Grain store","pos":[65,70]}
+  ],
+  "units": [
+    {"id":"t1","name":"Sergeant Brask","note":"[[Sergeant Brask]]","side":"aldor","kind":"hero","hp":22,"max-hp":22,"token":true, "track": [
+        {"t":"R1","pos":[32.5,42.5],"facing":90},
+        {"t":"R1:2","pos":[42.5,42.5]},
+        {"t":"R2:1","hp":14},
+        {"t":"R3:1","hp":6},
+        {"t":"R4:2","pos":[47.5,42.5]}
+      ]},
+    {"id":"t2","name":"Wenna the Miller","side":"aldor","kind":"hero","hp":9,"max-hp":9,"token":true, "track": [
+        {"t":"R1","pos":[22.5,32.5]},
+        {"t":"R1:6","pos":[17.5,22.5],"conditions":["hidden"]},
+        {"t":"R2:6","pos":[22.5,17.5],"conditions":[]}
+      ]},
+    {"id":"t3","name":"Mill Guard Archer","side":"aldor","kind":"archers","hp":11,"max-hp":11,"token":true, "track": [
+        {"t":"R1","pos":[47.5,27.5],"facing":120},
+        {"t":"R2:3","hp":4},
+        {"t":"R3:5","hp":0,"conditions":["unconscious"]}
+      ]},
+    {"id":"e1","name":"Captain Orrin","side":"concord","kind":"hero","hp":30,"max-hp":30,"token":true, "track": [
+        {"t":"R1","pos":[92.5,47.5],"facing":270},
+        {"t":"R1:1","pos":[72.5,47.5]},
+        {"t":"R2:1","pos":[47.5,47.5]},
+        {"t":"R2:2","hp":21},
+        {"t":"R3:2","hp":10,"conditions":["prone"]},
+        {"t":"R4:1","pos":[87.5,47.5],"status":"routed","conditions":[]}
+      ]},
+    {"id":"e2","name":"Lancer Hobb","side":"concord","kind":"monster","hp":15,"max-hp":15,"token":true, "track": [
+        {"t":"R1","pos":[102.5,37.5]},
+        {"t":"R1:3","pos":[77.5,37.5]},
+        {"t":"R1:4","hp":9},
+        {"t":"R2:3","pos":[52.5,32.5]},
+        {"t":"R2:4","hp":2},
+        {"t":"R3:3","pos":[107.5,22.5],"status":"routed"}
+      ]},
+    {"id":"e3","name":"Lancer Dace","side":"concord","kind":"monster","hp":15,"max-hp":15,"token":true, "track": [
+        {"t":"R1","pos":[102.5,57.5]},
+        {"t":"R1:5","pos":[82.5,57.5]},
+        {"t":"R2:5","pos":[62.5,62.5]},
+        {"t":"R3:4","hp":8},
+        {"t":"R3:5","pos":[52.5,32.5]},
+        {"t":"R4:5","pos":[112.5,62.5],"status":"routed"}
+      ]}
+  ],
+  "areas": [
+    {"id":"fire","kind":"fire","label":"Burning grain store", "keys": [
+        {"t":"R2:5","polys":[[[[57,62],[75,62],[75,78],[57,78]]]]},
+        {"t":"R4","opacity":0.6}
+      ]},
+    {"id":"flood","kind":"water","label":"Flooded yard", "keys": [
+        {"t":"R2:6","polys":[[[[5,14],[30,14],[32,24],[8,26]]]],"opacity":0.2},
+        {"t":"R3:6","polys":[[[[0,14],[60,14],[62,40],[0,44]]]],"opacity":0.9}
+      ]}
+  ],
+  "annotations": [],
+  "moments": [
+    {"id":"m1","t":"R2:5","text":"The grain store is set alight","pos":[66,70]},
+    {"id":"m2","t":"R2:6","text":"Wenna opens the sluice","pos":[22.5,12]},
+    {"id":"m3","t":"R4:1","text":"Captain Orrin yields the yard","pos":[87.5,47.5]}
+  ],
+  "camera": [],
+  "shapes": {}
+}

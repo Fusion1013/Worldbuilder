@@ -4,6 +4,8 @@ secret-folders: [GM]
 # time: dates are in this calendar (_worldbuilder/calendars/imperial.yaml)
 default-calendar: imperial
 present: "1040-04-15"
+# unit symbols in battle views: fantasy, nato or custom (images in assets/units/custom/)
+unit-symbols: fantasy
 bookmarks:
   The Founding: "0562-01-01"
   Isra's exile: "1009-02"
@@ -26,3 +28,17 @@ spaces:
     units: ft
     parent: varn
     anchor: "[[The Drowned Lantern]]"
+  greyford-field:
+    units: m
+    parent: world
+    anchor: "[[Battle of Greyford]]"
+    # 3 km x 2 km around the battle site on the world map
+    extent: [[1462.5, 1176], [1465.5, 1178]]
+    bounds: [[0, 0], [3000, 2000]]
+  mill-map:
+    units: ft
+    parent: greyford-field
+    anchor: "[[Fight at the Mill]]"
+    # 120 ft x 80 ft around the mill on the battlefield (metres)
+    extent: [[2291.712, 1027.808], [2328.288, 1052.192]]
+    bounds: [[0, 0], [120, 80]]

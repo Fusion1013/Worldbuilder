@@ -338,6 +338,16 @@ fields:
   faction: { type: link, target: [ faction ], relation: "fights for" }
   strength: { type: number }
 `,
+  unit: `name: Unit
+icon: shield
+color: "#6c757d"
+fields:
+  faction: { type: link, target: [ faction ], relation: "fights for" }
+  army: { type: link, target: [ army ], relation: "part of" }
+  commander: { type: link, target: [ character ], relation: "led by" }
+  kind: { type: enum, values: [ infantry, cavalry, archers, artillery, siege, ships, hero, monster, supply ] }
+  strength: { type: number }
+`,
   item: `name: Item
 icon: gem
 color: "#c77dff"
@@ -383,6 +393,7 @@ fields:
   at: { type: link, target: [ place ], relation: "at" }
   participants: { type: links, relation: "involved" }
   part-of: { type: link, target: [ event ], relation: "part of" }
+  scenario: { type: text }
 map:
   renderer: pin
   linger: 1y
@@ -394,6 +405,17 @@ color: "#e63946"
 fields:
   part-of: { type: link, target: [ war ], relation: "part of" }
   outcome: { type: text }
+  battle-map: { type: link, target: [ map ], relation: "battlefield" }
+  sides: { type: links, target: [ faction, army ], relation: "fought" }
+  victor: { type: link, target: [ faction, army ], relation: "won" }
+  casualties: { type: number }
+`,
+  skirmish: `name: Skirmish
+extends: battle
+icon: swords
+color: "#ef476f"
+fields:
+  part-of: { type: link, target: [ battle, war ], relation: "part of" }
 `,
   war: `name: War
 extends: event

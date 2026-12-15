@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "space": "mill-map",
+  "style": {"water":"#4f7ea8","land":"#a99f78","coast":"#3d3526","shoreline":true},
+  "images": [],
+  "layers": [
+    {"id":"land","name":"Land","kind":"land","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"area","polys":[[[[0,14],[120,14],[120,80],[0,80]]]]}
+      ]},
+    {"id":"terrain","name":"Terrain","kind":"terrain","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"area","terrain":"farmland","polys":[[[[0,60],[40,60],[40,80],[0,80]]]]}
+      ]},
+    {"id":"rivers","name":"Rivers","kind":"rivers","visible":true,"locked":false,"opacity":1, "items": []},
+    {"id":"roads","name":"Roads","kind":"roads","visible":true,"locked":false,"opacity":1, "items": []},
+    {"id":"stamps","name":"Symbols","kind":"stamps","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"stamp","at":[30,30],"symbol":"village","size":26}
+      ]},
+    {"id":"labels","name":"Labels","kind":"labels","visible":true,"locked":false,"opacity":1, "items": [
+        {"kind":"label","at":[30,46],"text":"Mill house","size":4,"color":"#2b2418"},
+        {"kind":"label","at":[80,7],"text":"The millrace","size":4,"color":"#e9ecef"}
+      ]}
+  ]
+}
