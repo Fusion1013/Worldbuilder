@@ -23,7 +23,13 @@ interface Props {
 /** Keys the table never shows as columns: placement, time and Obsidian's own. */
 const TECHNICAL = new Set(["type", "space", "coords", "shape", "path", "fc-date", "fc-start", "fc-end", "fc-calendar", "fc-display-name", "aliases", "tags", "cssclasses", "image", "icon", "map"]);
 const isDatedKey = (k: string) => k.includes("@");
-const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? null : null);
+/** The target of a value that is one link and nothing else (`"[[Varn]]"`, `"[[Varn|the city]]"`). */
+const linkName = (v: unknown) => (typeof v === "string" ? /^\s*!?\[\[([^\]|#^]+)[^\]]*\]\]\s*$/.exec(v)?.[1].trim() ?? null : null);
+const INLINE_LINK = /!?\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g;
+/** Text with its links written as their display text: `"[[Gulstad, City of Gold|Gulstad]] is founded"` → "Gulstad is founded". */
+const plainText = (s: string) => s.replace(INLINE_LINK, (_m, t: string, a?: string) => (a ?? t.split(/[#^]/)[0]).trim());
+/** How a value reads in a cell, for sorting and CSV. */
+const cellText = (v: unknown) => linkName(v) ?? plainText(valueToText(v));
 
 type Col = { key: string; field?: FieldDef };
 
@@ -80,8 +86,7 @@ export function TableView(p: Props) {
       if (!k) return n.title.toLowerCase();
       const v = cell(n, k);
       if (typeof v === "number") return v;
-      const l = linkName(v);
-      return (l ?? valueToText(v)).toLowerCase();
+      return cellText(v).toLowerCase();
     };
     return [...rows].sort((a, b) => {
       const x = val(a), y = val(b);
@@ -92,6 +97,20 @@ export function TableView(p: Props) {
   }, [rows, sort, cursor]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const readOnly = vault.player;
+  /** Text with links in it: the text as written, each link as its display text (a button when the note exists). */
+  const richText = (s: string) => {
+    if (!s.includes("[[")) return s;
+    const out: (string | React.ReactElement)[] = [];
+    let at = 0, k = 0;
+    for (const m of s.matchAll(INLINE_LINK)) {
+      if (m.index! > at) out.push(s.slice(at, m.index));
+      const target = m[1].split(/[#^]/)[0].trim(), shown = (m[2] ?? target).trim(), path = vault.resolve(target);
+      out.push(path ? <button key={k++} className="linkish" onClick={() => p.onSelect(path)}>{shown}</button> : shown);
+      at = m.index! + m[0].length;
+    }
+    if (at < s.length) out.push(s.slice(at));
+    return out;
+  };
   const commit = async () => {
     if (!editing) return;
     const n = vault.get(editing.path);
@@ -111,7 +130,7 @@ export function TableView(p: Props) {
     const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
     const head = ["title", ...cols.map((c) => c.key)];
     const lines = [head.map(q).join(",")];
-    for (const n of sorted) lines.push([n.title, ...cols.map((c) => { const v = cell(n, c.key); return linkName(v) ?? valueToText(v); })].map(q).join(","));
+    for (const n of sorted) lines.push([n.title, ...cols.map((c) => { return cellText(cell(n, c.key)); })].map(q).join(","));
     const url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `${type || "notes"}.csv` });
     a.click();
@@ -175,10 +194,10 @@ export function TableView(p: Props) {
                         title={dated ? `${eff}: a dated value. Edit its dates in the note panel.` : editable ? "Double-click to edit" : undefined}
                         onDoubleClick={() => editable && setEditing({ path: n.path, key: c.key, text: l && c.field?.type === "link" ? l : valueToText(n.data[c.key]) })}>
                         {lp ? <button className="linkish" onClick={() => p.onSelect(lp)}>{vault.get(lp)!.title}</button>
-                          : Array.isArray(v) ? v.map((x, i) => { const xl = linkName(x), xp = xl ? vault.resolve(xl) : undefined; return <span key={i} className="cell-item">{xp ? <button className="linkish" onClick={() => p.onSelect(xp)}>{vault.get(xp)!.title}</button> : xl ?? valueToText(x)}</span>; })
+                          : Array.isArray(v) ? v.map((x, i) => { const xl = linkName(x), xp = xl ? vault.resolve(xl) : undefined; return <span key={i} className="cell-item">{xp ? <button className="linkish" onClick={() => p.onSelect(xp)}>{vault.get(xp)!.title}</button> : xl ?? richText(valueToText(x))}</span>; })
                           : typeof v === "boolean" ? (v ? "✓" : "–")
                           : typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 })
-                          : l ?? valueToText(v)}
+                          : l ?? richText(valueToText(v))}
                         {dated && <span className="dated-mark" aria-hidden>◷</span>}
                       </td>
                     );

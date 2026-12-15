@@ -177,7 +177,7 @@ Scale and map sizes: see [section 6](#6-world-scale). `AvasarWorldmapOld.jpg` is
 
 Found during the conversion:
 - **Done** (commit `63905a3`): comma-separated tag strings, secret callouts in CRLF notes, Obsidian's templates folder.
-- **Open:** the Table view shows only the link from a text value that contains one. For example, `"[[Gulstad, City of Gold]] is founded"` shows as "Gulstad, City of Gold".
+- **Done:** the Table view showed only the link from a text value that contains one (`"[[Gulstad, City of Gold]] is founded"` showed as "Gulstad, City of Gold"). It now shows the whole text, with each link clickable under its display name; sorting and CSV export use the same text.
 - **Open:** inline Dataview queries (`= this.description`) aren't rendered. They would let the description blocks show as plain text in both apps.
 
 - Folder- or tag-based default types (`type-rules` in `config.yaml`) would avoid writing `type:` into 400 notes. Worth deciding before step 4; the plan assumes explicit `type:` because Obsidian and Dataview then see it too.
