@@ -190,6 +190,8 @@ test("map art: paint and erase land, terrains don't overlap, items, stable files
   assert.deepEqual(hitItem(d, [20.5, 20], 2), { layerId: "stamps", index: 0 });
   assert.deepEqual(hitItem(d, [50, 92.5], 1), { layerId: "rivers", index: 0 });
   assert.equal(hitItem(d, [140, 10], 1), null, "land areas aren't picked");
+  assert.ok(hitItem(d, [140, 10], 1, true), "...unless areas are asked for (the Select tool's fallback)");
+  assert.deepEqual(hitItem(d, [20.5, 20], 2, true), { layerId: "stamps", index: 0 }, "symbols still win over areas");
   // write, read back, write again: identical
   const text = writeArt(d);
   const back = parseArt(text);

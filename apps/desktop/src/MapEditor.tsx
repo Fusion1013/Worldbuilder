@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import {
-  addItem, calibrate, calibrateDistance, cellLabel, dist, eraseAt, fitImage, formatArea, formatLength, gridCell, hitItem, labelPoint, lineLength,
+  addItem, calibrate, calibrateDistance, cellLabel, dist, eraseAt, fitImage, formatArea, formatLength, gridCell, hitItem, inPoly, labelPoint, lineLength,
   newArt, niceLength, paintArea, removeItem, replaceItem, roughen, scatter, shapeArea, simplify, strokeArea, STAMPS, TERRAINS, updateLayer, moveLayer,
   type ArtDoc, type ArtImage, type Cursor, type MapInfo, type Mutation, type NoteRecord, type Pt, type RoadStyle, type Shape, type Vault,
 } from "@worldbuilder/core";
@@ -9,12 +9,13 @@ import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
 import { ArtLayer, type View } from "./artdraw.ts";
 import { typeStyle } from "./mapstyle.ts";
 import type { LayerState } from "./MapView.tsx";
-import { artMutations, promoteMutations, shapeMutations } from "./shapeedit.ts";
+import { artMutations, promoteMutations, shapeMutations, zoneFromArtMutations } from "./shapeedit.ts";
 
 export type ArtTool = "select" | "land" | "water" | "terrain" | "erase" | "river" | "road" | "stamp" | "label" | "image";
 export type Tool =
   | { kind: "none" }
   | { kind: "measure" }
+  | { kind: "inspect" }
   | { kind: "draw"; path: string; shape: "area" | "line" }
   | { kind: "edit-shape"; path: string }
   | { kind: "art"; tool: ArtTool };
@@ -38,12 +39,20 @@ interface Props {
   onChecks: () => void;
   /** Draw art and shapes only: no tools (the battle view). */
   viewOnly?: boolean;
+  /** Only the Inspect tool (previewing as players: nothing can be edited). */
+  inspectOnly?: boolean;
   checks: number;
+  /** The inspector's pin, drawn when it is on this space. */
+  pin?: { space: string; at: Pt } | null;
+  /** Inspect a point (the note, if a marker was clicked); null clears the pin. */
+  onInspect?: (x: { at: Pt; note?: string } | null) => void;
+  /** A note whose shape is outlined (the zone behind a locality value). */
+  highlight?: string | null;
 }
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif)$/i;
 const TOOLS: [ArtTool, string, string][] = [
-  ["select", "↖", "Select, move and delete symbols, labels, rivers and roads"],
+  ["select", "↖", "Select, move and delete symbols, labels, rivers and roads; click inside an area to select it (and make a zone from it)"],
   ["land", "▲", "Paint land"], ["water", "≈", "Paint water (cuts land)"], ["terrain", "♣", "Paint terrain"],
   ["erase", "⌫", "Erase terrain, rivers, roads, symbols and labels"], ["river", "~", "Draw a river (drag)"], ["road", "═", "Draw a road (drag)"],
   ["stamp", "⛰", "Place a symbol (click), or scatter them (drag)"], ["label", "T", "Add a decorative label"], ["image", "🖼", "Place, move and calibrate images"],
@@ -74,6 +83,8 @@ export function MapEditor(p: Props) {
   const [calib, setCalib] = useState<null | { mode: "distance" | "match"; pts: Pt[] }>(null);
   const [calibDist, setCalibDist] = useState("");
   const [promoteName, setPromoteName] = useState("");
+  const [selPt, setSelPt] = useState<Pt | null>(null);
+  const [zoneType, setZoneType] = useState("island");
   const [labelInput, setLabelInput] = useState<null | { at: Pt; x: number; y: number; text: string }>(null);
   const [readout, setReadout] = useState<string>("");
   const [scaleBar, setScaleBar] = useState<{ px: number; text: string } | null>(null);
@@ -145,11 +156,15 @@ export function MapEditor(p: Props) {
       if (!ok && p.filterMode === "hide" && n.path !== p.selected) continue;
       const st = typeStyle(vault, n.type);
       const sel = n.path === p.selected;
+      // landmasses and seas are data, not decoration: drawn only when selected (schema `map.area`)
+      const areaOpt = vault.schemas.resolve(n.type)?.area;
+      if (areaOpt?.hidden && !sel && s.shape.kind === "area") continue;
+      const fill = areaOpt?.opacity ?? 0.1;
       const op = (ok ? 1 : 0.3) * (p.layers.opacity[n.type] ?? 1);
       let layer: L.Path;
       if (s.shape.kind === "area") {
         layer = L.polygon(s.shape.polys.map((poly) => poly.map((r) => r.map((q) => toLL(q[0], q[1])))), {
-          renderer: handle.renderer, color: st.color, weight: sel ? 3 : 1.5, opacity: 0.9 * op, fillColor: st.color, fillOpacity: (sel ? 0.22 : 0.1) * op,
+          renderer: handle.renderer, color: st.color, weight: sel ? 3 : 1.5, opacity: 0.9 * op, fillColor: st.color, fillOpacity: (sel ? Math.max(0.22, fill) : fill) * op,
           dashArray: vault.schemas.isA(n.type, "region") ? undefined : "6 4", interactive, bubblingMouseEvents: false,
         });
       } else {
@@ -188,6 +203,18 @@ export function MapEditor(p: Props) {
       poly(pts, { color: "#fff", weight: 2.5, dashArray: "8 6" });
       for (const q of measure.pts) L.circleMarker(toLL(q[0], q[1]), { renderer: R, radius: 4, color: "#fff", fillColor: "#111", fillOpacity: 1, weight: 2, interactive: false }).addTo(ls.temp);
     }
+    const hl = p.highlight ? vault.get(p.highlight) : undefined;
+    const hs = hl ? vault.shapeAt(hl, cursor) : undefined;
+    if (hs && hs.space === space) {
+      if (hs.shape.kind === "area") L.polygon(hs.shape.polys.map((pp) => pp.map((r) => r.map((q) => toLL(q[0], q[1])))), { renderer: R, interactive: false, color: "#ffd166", weight: 2.5, fillColor: "#ffd166", fillOpacity: 0.12 }).addTo(ls.temp);
+      else for (const l of hs.shape.lines) poly(l, { color: "#ffd166", weight: 4 });
+    }
+    if (p.pin && p.pin.space === space) {
+      const ll = toLL(p.pin.at[0], p.pin.at[1]);
+      L.circleMarker(ll, { renderer: R, radius: 9, color: "#111", weight: 4, opacity: 0.5, fill: false, interactive: false }).addTo(ls.temp);
+      L.circleMarker(ll, { renderer: R, radius: 9, color: "#ffd166", weight: 2, fillColor: "#ffd166", fillOpacity: 0.25, interactive: false }).addTo(ls.temp);
+      L.circleMarker(ll, { renderer: R, radius: 2.5, color: "#ffd166", fillColor: "#111", fillOpacity: 1, weight: 1.5, interactive: false }).addTo(ls.temp);
+    }
     if (tool.kind === "draw" && draft.length) {
       const pts = hover ? [...draft, hover] : draft;
       if (tool.shape === "area" && pts.length >= 3) L.polygon(pts.map((q) => toLL(q[0], q[1])), { renderer: R, interactive: false, color: "#ffd166", weight: 2, fillOpacity: 0.12 }).addTo(ls.temp);
@@ -206,7 +233,7 @@ export function MapEditor(p: Props) {
         });
       }
     }
-  }, [tool, measure, draft, hover, editShape, handle]);
+  }, [tool, measure, draft, hover, editShape, handle, p.pin, p.highlight, space, cursor, vault, p.version]);
 
   // ---- scale bar and pointer readout
   useEffect(() => {
@@ -252,6 +279,7 @@ export function MapEditor(p: Props) {
       const t = props.current.tool;
       if (!active() || e.button !== 0 || (e.target as HTMLElement).closest(".map-editor-ui, .leaflet-control")) return;
       const { pt, px } = at(e);
+      if (t.kind === "inspect") { inspectDown.current = px; return; }   // a click inspects; a drag still pans
       if (t.kind === "measure") {
         take(e);
         setMeasure((m) => (m.done ? { pts: [pt], done: false } : { ...m, pts: [...m.pts, pt] }));
@@ -279,8 +307,9 @@ export function MapEditor(p: Props) {
       if (t.kind !== "art") return;
       const d = docRef.current;
       if (t.tool === "select") {
-        const hit = hitItem(d, pt, 6 / scale());
+        const hit = hitItem(d, pt, 6 / scale(), true);
         setSelItem(hit);
+        setSelPt(pt);
         if (!hit) return;
         take(e);
         const it = d.layers.find((l) => l.id === hit.layerId)!.items[hit.index];
@@ -429,7 +458,24 @@ export function MapEditor(p: Props) {
       else if (t.kind === "draw") { take(e); void finishDraw(); }
       else if (t.kind !== "none") take(e);
     };
-    const click = (e: MouseEvent) => { if (active() && props.current.tool.kind !== "edit-shape" && !(e.target as HTMLElement).closest(".map-editor-ui, .leaflet-control")) take(e); };
+    const click = (e: MouseEvent) => {
+      if (!active() || props.current.tool.kind === "edit-shape" || (e.target as HTMLElement).closest(".map-editor-ui, .leaflet-control")) return;
+      take(e);
+      if (props.current.tool.kind !== "inspect") return;
+      const { pt, px } = at(e);
+      const d0 = inspectDown.current;
+      inspectDown.current = null;
+      if (d0 && d0.distanceTo(px) > 5) return;   // that was a pan
+      // a marker under the pointer: inspect its place, and say which note it is
+      const q = props.current;
+      let best: { path: string; at: Pt; d: number } | null = null;
+      for (const { n, place } of q.vault.placedAt(q.space, q.cursor)) {
+        if (q.layers.hidden.has(n.type)) continue;
+        const d = pxOf([place.x, place.y]).distanceTo(px);
+        if (d <= 9 && (!best || d < best.d)) best = { path: n.path, at: [place.x, place.y], d };
+      }
+      q.onInspect?.(best ? { at: best.at, note: best.path } : { at: pt });
+    };
     const md = (e: MouseEvent) => { if (active() && e.button === 0 && (stroke.current || drag.current || ["measure", "draw"].includes(props.current.tool.kind) || (props.current.tool.kind === "art" && BRUSH_TOOLS.has((props.current.tool as any).tool)))) take(e); };
     const ctx = (e: MouseEvent) => { if (props.current.tool.kind !== "none") e.preventDefault(); };
     const key = (e: KeyboardEvent) => {
@@ -438,8 +484,10 @@ export function MapEditor(p: Props) {
       if (e.code === "Space") { spaceDown.current = e.type === "keydown"; container.classList.toggle("wb-pan", spaceDown.current); if (e.type === "keydown") e.preventDefault(); return; }
       if (e.type !== "keydown") return;
       const t = props.current.tool;
-      if (e.key === "m" || e.key === "M") { if (!e.ctrlKey && !e.metaKey) { props.current.setTool(t.kind === "measure" ? { kind: "none" } : { kind: "measure" }); setMeasure({ pts: [], done: false }); } return; }
+      if ((e.key === "m" || e.key === "M") && !props.current.inspectOnly) { if (!e.ctrlKey && !e.metaKey) { props.current.setTool(t.kind === "measure" ? { kind: "none" } : { kind: "measure" }); setMeasure({ pts: [], done: false }); } return; }
+      if ((e.key === "i" || e.key === "I") && !e.ctrlKey && !e.metaKey && !e.altKey && props.current.onInspect) { props.current.setTool(t.kind === "inspect" ? { kind: "none" } : { kind: "inspect" }); return; }
       if (e.key === "Escape") {
+        if (t.kind === "inspect" && props.current.pin) { props.current.onInspect?.(null); return; }
         if (t.kind === "measure" && measureRef.current.pts.length) { setMeasure({ pts: [], done: false }); return; }
         if (t.kind === "draw" && draftRef.current.length) { setDraft([]); return; }
         if (calibRef.current) { setCalib(null); return; }
@@ -488,6 +536,7 @@ export function MapEditor(p: Props) {
   const calibRef = useRef(calib); calibRef.current = calib;
   const measureRef = useRef(measure); measureRef.current = measure;
   const draftRef = useRef(draft); draftRef.current = draft;
+  const inspectDown = useRef<L.Point | null>(null);
 
   // brush ring that follows the pointer
   const ring = useRef<HTMLDivElement>(null);
@@ -587,6 +636,7 @@ export function MapEditor(p: Props) {
   const setArtTool = (t: ArtTool) => { setCalib(null); props.current.setTool({ kind: "art", tool: t }); };
   const toolHint =
     tool.kind === "measure" ? "Click to measure · double-click or Enter to finish · Esc clears · M to stop"
+    : tool.kind === "inspect" ? "Click a point to see what is there · drag to pan · Esc clears the pin · I to stop"
     : tool.kind === "draw" ? `Click to add points · double-click or Enter to finish the ${tool.shape} · Backspace removes the last · Esc cancels`
     : tool.kind === "edit-shape" ? "Drag a point to move it · drag a small dot to add one · Alt+click deletes a point · Esc when done"
     : tool.kind === "art" ? (calib ? (calib.mode === "match" ? ["Click a point on the image", "…now click where it really is", "Click a second point on the image", "…and where it really is"][calib.pts.length] : calib.pts.length < 2 ? `Click ${calib.pts.length ? "the second" : "the first"} of two points on the image` : "Enter the distance between them")
@@ -601,11 +651,33 @@ export function MapEditor(p: Props) {
     return `${formatLength(total, units)}${pts.length > 2 ? ` · last leg ${formatLength(last, units)}` : ""}`;
   })();
 
+  const inspectButton = p.onInspect && (
+    <button className={tool.kind === "inspect" ? "on" : ""} title="Inspect: what is at a point (terrain, biome, who rules it, what happened there) (I)" aria-pressed={tool.kind === "inspect"}
+      data-testid="tool-inspect" onClick={() => p.setTool(tool.kind === "inspect" ? { kind: "none" } : { kind: "inspect" })}>🔍 Inspect</button>
+  );
   // the battle view shows the map's art and shapes, without the tools
-  if (p.viewOnly) return null;
+  if (p.viewOnly && !p.inspectOnly) return null;
+  if (p.inspectOnly) return (
+    <>
+      <div className="map-editor-ui map-tools" role="toolbar" aria-label="Map tools">{inspectButton}</div>
+      {toolHint && <div className="map-editor-ui tool-hint">{toolHint}</div>}
+      <div className="map-editor-ui map-readout">
+        {scaleBar && <div className="scale-bar" title="Scale"><div style={{ width: scaleBar.px }} /><span>{scaleBar.text}</span></div>}
+        {readout && <span className="coords" data-testid="map-coords">{readout}</span>}
+      </div>
+    </>
+  );
+  const selPoly = selected?.kind === "area" ? (selPt ? selected.polys.filter((pp) => inPoly(selPt, pp)) : []) : [];
+  const makeZone = async () => {
+    if (!selPoly.length || !promoteName.trim()) return;
+    const ms = zoneFromArtMutations(vault, promoteName, zoneType, selPoly, space);
+    if (typeof ms === "string") { p.onStatus(ms, "error"); return; }
+    if (await p.run(`Make ${promoteName.trim()} ${/^[aeiou]/i.test(zoneType) ? "an" : "a"} ${zoneType} from the art`, ms)) { p.onStatus(`Created Places/${promoteName.trim()}.md with a copy of the outline. The art is unchanged.`); setPromoteName(""); }
+  };
   return (
     <>
       <div className="map-editor-ui map-tools" role="toolbar" aria-label="Map tools">
+        {inspectButton}
         <button className={tool.kind === "measure" ? "on" : ""} title="Measure distances (M)" aria-pressed={tool.kind === "measure"}
           onClick={() => { setMeasure({ pts: [], done: false }); p.setTool(tool.kind === "measure" ? { kind: "none" } : { kind: "measure" }); }}>📏 Measure</button>
         <button className={artOn ? "on" : ""} aria-pressed={artOn} title={mapPath ? "Draw coastlines, terrain, rivers, roads, symbols and labels; place and calibrate images" : "Map art needs a map note"}
@@ -641,6 +713,18 @@ export function MapEditor(p: Props) {
             <div className="art-sel">
               <div><b>{selected.kind === "stamp" ? `Symbol: ${selected.symbol}` : selected.kind === "label" ? `Label: ${selected.text}` : selected.kind === "river" ? "River" : selected.kind === "road" ? `Road (${selected.style})` : "Area"}</b></div>
               <button className="danger" onClick={() => { const h = selItem!; setSelItem(null); void saveArt(removeItem(doc, h.layerId, h.index), "Delete art"); }}>Delete</button>
+              {selected.kind === "area" && selPoly.length > 0 && (
+                <div className="art-zone" data-testid="zone-from-art">
+                  <div className="muted">Make a zone note with a copy of this outline (the inspector never reads art):</div>
+                  <div className="art-row">
+                    <select value={zoneType} aria-label="Zone type" onChange={(e) => setZoneType(e.target.value)}>
+                      {["island", "landmass", "biome", "water-body", "geology", "climate-zone", "zone"].filter((t) => vault.schemas.has(t) || t === "zone").map((t) => <option key={t} value={t}>{vault.schemas.resolve(t)?.name ?? t}</option>)}
+                    </select>
+                    <input value={promoteName} placeholder="Name" aria-label="Name for the new zone" onChange={(e) => setPromoteName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void makeZone()} />
+                    <button onClick={() => void makeZone()} disabled={!promoteName.trim()}>Make zone</button>
+                  </div>
+                </div>
+              )}
               {(selected.kind === "river" || selected.kind === "road") && (
                 <div className="art-row"><input value={promoteName} placeholder={selected.kind === "river" ? "River name" : "Route name"} aria-label="Name for the new note" onChange={(e) => setPromoteName(e.target.value)} />
                   <button onClick={() => void promote()} disabled={!promoteName.trim()} title="Make it a note with its own shape, so it can have lore and links">Make note</button></div>
@@ -685,6 +769,8 @@ export function MapEditor(p: Props) {
                 <input type="checkbox" checked={l.visible} title="Visible" onChange={(e) => void saveArt(updateLayer(doc, l.id, { visible: e.target.checked }), `${e.target.checked ? "Show" : "Hide"} ${l.name}`)} />
                 <span>{l.name} <span className="muted">{l.items.length}</span></span>
                 <button className="icon" title={l.locked ? "Unlock" : "Lock"} onClick={() => void saveArt(updateLayer(doc, l.id, { locked: !l.locked }), `${l.locked ? "Unlock" : "Lock"} ${l.name}`)}>{l.locked ? "🔒" : "🔓"}</button>
+                <button className={"icon gm-toggle" + (l.gm ? " on" : "")} title={l.gm ? "GM-only: players never see this layer. Click to show it to players" : "Shown to players. Click to make it GM-only"}
+                  aria-pressed={!!l.gm} onClick={() => void saveArt(updateLayer(doc, l.id, { gm: !l.gm }), `${l.gm ? "Show" : "Hide"} ${l.name} ${l.gm ? "to" : "from"} players`)}>GM</button>
                 <input type="range" min={0.1} max={1} step={0.05} value={l.opacity} title="Opacity" onChange={(e) => void saveArt(updateLayer(doc, l.id, { opacity: Number(e.target.value) }), `${l.name} opacity`)} />
                 <button className="icon" disabled={k === 0} title="Lower" onClick={() => void saveArt(moveLayer(doc, l.id, -1), `Move ${l.name} down`)}>↓</button>
                 <button className="icon" disabled={k === doc.layers.length - 1} title="Raise" onClick={() => void saveArt(moveLayer(doc, l.id, 1), `Move ${l.name} up`)}>↑</button>

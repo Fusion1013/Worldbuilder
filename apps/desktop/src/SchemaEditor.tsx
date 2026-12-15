@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FIELD_TYPES, STARTER_SCHEMAS, TYPES_FOLDER, writeSchemaText, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
+import { FIELD_TYPES, OBSIDIAN_TYPES_PATH, planObsidianTypes, STARTER_SCHEMAS, syncObsidianTypes, type TypesPlan, TYPES_FOLDER, writeSchemaText, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
 import { iconEntries, colorOf } from "./mapstyle.ts";
 import { typeColor, useEscape } from "./util.ts";
 
@@ -94,6 +94,7 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
           <h3>Types</h3>
           <div className="spacer" />
           {missingStarters.length > 0 && <button onClick={addStarters} title={missingStarters.join(", ")}>Add starter types ({missingStarters.length})</button>}
+          <ObsidianSync vault={vault} version={version} />
           <button onClick={onClose}>Close</button>
         </div>
         <div className="schema-body">
@@ -186,6 +187,50 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
           ) : <div className="muted pad">Pick a type.</div>}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Give Obsidian the property types of these schemas (§4.6): adds keys it doesn't type yet. */
+function ObsidianSync({ vault, version }: { vault: Vault; version: number }) {
+  const [plan, setPlan] = useState<TypesPlan | null>(null);
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let dead = false;
+    void vault.fs.read(OBSIDIAN_TYPES_PATH).then((c) => { if (!dead) setPlan(planObsidianTypes(vault, c?.text ?? null)); });
+    return () => { dead = true; };
+  }, [open, vault, version]);
+  if (vault.player) return null;
+  const apply = async () => {
+    const r = await syncObsidianTypes(vault);
+    setDone(r.error ?? (r.written ? `Added ${r.add.length} propert${r.add.length === 1 ? "y" : "ies"} to ${OBSIDIAN_TYPES_PATH}.` : "Nothing to add."));
+    setPlan(null); setOpen(false);
+  };
+  return (
+    <div className="popover-host">
+      <button onClick={() => { setOpen(!open); setDone(null); }} title={`Write property types to ${OBSIDIAN_TYPES_PATH}, so Obsidian shows number fields as numbers`} data-testid="obsidian-sync">
+        Obsidian property types{done ? " ✓" : ""}
+      </button>
+      {done && !open && <div className="popover wide"><div>{done}</div><button onClick={() => setDone(null)}>OK</button></div>}
+      {open && (
+        <div className="popover wide obsidian-sync" role="dialog" aria-label="Obsidian property types">
+          {!vault.config.obsidianTypes && <div className="hint">Turned off in the config (<code>obsidian-types: false</code>).</div>}
+          {!plan ? <div className="muted">Reading {OBSIDIAN_TYPES_PATH}…</div>
+            : plan.error ? <div className="hint">{plan.error}</div>
+            : <>
+                <div>{plan.add.length ? <>Adds {plan.add.length} propert{plan.add.length === 1 ? "y" : "ies"} to <code>{OBSIDIAN_TYPES_PATH}</code>. Keys Obsidian already types are left alone.</> : "Obsidian already has a type for every field."}</div>
+                {plan.add.length > 0 && <div className="types-list">{plan.add.slice(0, 60).map(([k, t]) => <div key={k}><code>{k}</code> <span className="muted">{t}</span></div>)}{plan.add.length > 60 && <div className="muted">and {plan.add.length - 60} more</div>}</div>}
+                {plan.differ.length > 0 && <div className="muted small">Obsidian types these differently and keeps its choice: {plan.differ.map((d) => `${d.key} (${d.obsidian}, the schema says ${d.schema})`).join("; ")}.</div>}
+                {plan.conflicts.length > 0 && <div className="muted small">Typed differently by two schemas (the first wins): {plan.conflicts.map((c) => `${c.key}: ${c.types.join(" / ")}`).join("; ")}.</div>}
+                <div className="modal-buttons">
+                  <button onClick={() => setOpen(false)}>Cancel</button>
+                  <button className="primary" disabled={!plan.add.length || !vault.config.obsidianTypes} onClick={() => void apply()} data-testid="obsidian-sync-apply">Add them</button>
+                </div>
+              </>}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,8 @@
+name: Climate zone
+extends: zone
+icon: star
+color: "#5fa8d3"
+fields:
+  climate: { type: enum, attribute: climate, provides: true }
+map:
+  area: { hidden: true }

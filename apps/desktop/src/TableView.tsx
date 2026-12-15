@@ -1,0 +1,195 @@
+/**
+ * The table view (design §10.4): the notes of one type as rows, their properties as columns,
+ * as they stand at the time cursor. Cells edit the note's frontmatter in place.
+ */
+import { useEffect, useMemo, useState } from "react";
+import type { Cursor, FieldDef, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
+import { colorOf } from "./mapstyle.ts";
+import { textToValue, valueToText } from "./PropertiesForm.tsx";
+
+interface Props {
+  vault: Vault;
+  version: number;
+  cursor: Cursor;
+  match: ((n: NoteRecord) => boolean) | null;
+  selected: string | null;
+  onSelect: (path: string) => void;
+  run: (label: string, ms: Mutation[]) => Promise<boolean>;
+  /** Remembered per vault. */
+  initial?: { type?: string; hidden?: string[] };
+  onPrefs?: (p: { type: string; hidden: string[] }) => void;
+}
+
+/** Keys the table never shows as columns: placement, time and Obsidian's own. */
+const TECHNICAL = new Set(["type", "space", "coords", "shape", "path", "fc-date", "fc-start", "fc-end", "fc-calendar", "fc-display-name", "aliases", "tags", "cssclasses", "image", "icon", "map"]);
+const isDatedKey = (k: string) => k.includes("@");
+const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? null : null);
+
+type Col = { key: string; field?: FieldDef };
+
+export function TableView(p: Props) {
+  const { vault, cursor } = p;
+  // types in use, most notes first
+  const types = useMemo(() => {
+    // a type counts its subtypes' notes too (a battle is an event)
+    const own = new Map<string, number>();
+    for (const n of vault.notes.values()) if (n.type) own.set(n.type, (own.get(n.type) ?? 0) + 1);
+    const all = new Set([...own.keys(), ...vault.schemas.types()]);
+    const c = new Map<string, number>();
+    for (const t of all) for (const [u, k] of own) if (vault.schemas.isA(u, t)) c.set(t, (c.get(t) ?? 0) + k);
+    return [...c].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [vault, p.version]);
+  const [type, setType] = useState(() => p.initial?.type && types.some(([t]) => t === p.initial!.type) ? p.initial.type : types[0]?.[0] ?? "");
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set(p.initial?.hidden ?? []));
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "", dir: 1 });
+  const [editing, setEditing] = useState<{ path: string; key: string; text: string } | null>(null);
+  const [onlyNow, setOnlyNow] = useState(false);
+  useEffect(() => { p.onPrefs?.({ type, hidden: [...hidden] }); }, [type, hidden]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (type && !types.some(([t]) => t === type) && types[0]) setType(types[0][0]); }, [types, type]);
+
+  const rows = useMemo(() => {
+    const out: NoteRecord[] = [];
+    for (const n of vault.notes.values()) {
+      if (n.type !== type && !vault.schemas.isA(n.type, type)) continue;
+      if (p.match && !p.match(n)) continue;
+      if (onlyNow && cursor !== null && !vault.time.exists(n, cursor)) continue;
+      out.push(n);
+    }
+    return out;
+  }, [vault, p.version, type, p.match, onlyNow, cursor]);
+
+  // schema fields first, then any other property these notes use
+  const allCols = useMemo<Col[]>(() => {
+    const fields = vault.schemas.resolve(type)?.fields ?? [];
+    const cols: Col[] = fields.filter((f) => !TECHNICAL.has(f.name)).map((f) => ({ key: f.name, field: f }));
+    const seen = new Set(cols.map((c) => c.key));
+    const extra = new Map<string, number>();
+    for (const n of rows) for (const k of Object.keys(n.data)) {
+      const base = k.split("@")[0];
+      if (!seen.has(base) && !TECHNICAL.has(base)) extra.set(base, (extra.get(base) ?? 0) + 1);
+    }
+    for (const [k] of [...extra].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) cols.push({ key: k, field: vault.schemas.field(type, k) });
+    return cols;
+  }, [vault, p.version, type, rows]);
+  const cols = allCols.filter((c) => !hidden.has(c.key));
+
+  const cell = (n: NoteRecord, key: string) => vault.time.valueAt(n, key, cursor);
+  const sorted = useMemo(() => {
+    const k = sort.key;
+    const val = (n: NoteRecord): string | number => {
+      if (!k) return n.title.toLowerCase();
+      const v = cell(n, k);
+      if (typeof v === "number") return v;
+      const l = linkName(v);
+      return (l ?? valueToText(v)).toLowerCase();
+    };
+    return [...rows].sort((a, b) => {
+      const x = val(a), y = val(b);
+      if (x === "" && y !== "") return 1;
+      if (y === "" && x !== "") return -1;
+      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sort.dir;
+    });
+  }, [rows, sort, cursor]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const readOnly = vault.player;
+  const commit = async () => {
+    if (!editing) return;
+    const n = vault.get(editing.path);
+    setEditing(null);
+    if (!n) return;
+    const prev = n.data[editing.key];
+    const field = vault.schemas.field(n.type, editing.key);
+    let value: unknown = textToValue(editing.text, prev);
+    if (field?.type === "number" && editing.text.trim() !== "") { const x = Number(editing.text.replace(/[,_ ]/g, "")); if (Number.isFinite(x)) value = x; }
+    if (field?.type === "link" && editing.text.trim() && !/^\[\[/.test(editing.text.trim())) value = `[[${editing.text.trim()}]]`;
+    if (valueToText(value) === valueToText(prev)) return;
+    if (value === null) await p.run(`Remove ${editing.key} from ${n.title}`, [{ kind: "deleteProperty", path: n.path, key: editing.key }]);
+    else await p.run(`Set ${editing.key} of ${n.title}`, [{ kind: "setProperty", path: n.path, key: editing.key, value }]);
+  };
+
+  const exportCsv = () => {
+    const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+    const head = ["title", ...cols.map((c) => c.key)];
+    const lines = [head.map(q).join(",")];
+    for (const n of sorted) lines.push([n.title, ...cols.map((c) => { const v = cell(n, c.key); return linkName(v) ?? valueToText(v); })].map(q).join(","));
+    const url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `${type || "notes"}.csv` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const head = (key: string, label: string, f?: FieldDef) => (
+    <th key={key || "_title"} onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : 1 }))} title={f ? `${f.type}${f.relation ? ` (${f.relation})` : ""}${f.temporal ? ", changes over time" : ""}` : "not in the schema"}
+      aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"} className={f ? "" : "extra"}>
+      {label}{f?.secret && <span className="gm">GM</span>}{sort.key === key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
+    </th>
+  );
+
+  return (
+    <div className="table-view" data-testid="table-view">
+      <div className="table-bar">
+        <label>Type <select value={type} onChange={(e) => { setType(e.target.value); setSort({ key: "", dir: 1 }); }} aria-label="Type" data-testid="table-type">
+          {types.map(([t, c]) => <option key={t} value={t}>{t} ({c})</option>)}
+        </select></label>
+        <span className="dot" style={{ background: colorOf(vault, type) }} />
+        <span className="muted">{rows.length} note{rows.length === 1 ? "" : "s"}{p.match ? " matching the filters" : ""}{cursor !== null ? `, values at ${vault.calendars.format(Math.floor(cursor))}` : ""}</span>
+        {cursor !== null && <label className="chk"><input type="checkbox" checked={onlyNow} onChange={(e) => setOnlyNow(e.target.checked)} /> Only what exists then</label>}
+        <div className="spacer" />
+        <details className="cols-pick">
+          <summary>Columns ({cols.length}/{allCols.length})</summary>
+          <div className="popover">
+            {allCols.map((c) => (
+              <label key={c.key} className="chk"><input type="checkbox" checked={!hidden.has(c.key)} onChange={() => setHidden((h) => { const x = new Set(h); if (x.has(c.key)) x.delete(c.key); else x.add(c.key); return x; })} /> {c.key}{!c.field && <span className="muted"> (not in schema)</span>}</label>
+            ))}
+          </div>
+        </details>
+        <button onClick={exportCsv} title="Save these rows and columns as a CSV file">Export CSV</button>
+      </div>
+      <div className="table-scroll">
+        <table className="notes-table">
+          <thead><tr>{head("", "Name")}{cols.map((c) => head(c.key, c.key, c.field))}</tr></thead>
+          <tbody>
+            {sorted.map((n) => {
+              const absent = cursor !== null && !vault.time.exists(n, cursor);
+              return (
+                <tr key={n.path} className={(n.path === p.selected ? "sel " : "") + (absent ? "absent" : "")} title={absent ? "Doesn't exist at the time cursor" : undefined}>
+                  <td className="name"><button className="linkish" onClick={() => p.onSelect(n.path)}>{n.title}</button></td>
+                  {cols.map((c) => {
+                    const v = cell(n, c.key);
+                    const eff = vault.time.effectiveKey(n, c.key, cursor);
+                    const dated = !!eff && isDatedKey(eff);
+                    const isEd = editing?.path === n.path && editing.key === c.key;
+                    if (isEd) return (
+                      <td key={c.key} className="editing">
+                        <input autoFocus value={editing.text} aria-label={`${c.key} of ${n.title}`} list={c.field?.type === "enum" ? `enum-${c.key}` : undefined}
+                          onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+                          onKeyDown={(e) => { if (e.key === "Enter") void commit(); else if (e.key === "Escape") setEditing(null); }} onBlur={() => void commit()} />
+                        {c.field?.type === "enum" && <datalist id={`enum-${c.key}`}>{c.field.values?.map((x) => <option key={x} value={x} />)}</datalist>}
+                      </td>
+                    );
+                    const l = linkName(v);
+                    const lp = l ? vault.resolve(l) : undefined;
+                    const editable = !readOnly && !dated && !Array.isArray(v) && (v === undefined || v === null || typeof v !== "object");
+                    return (
+                      <td key={c.key} className={(dated ? "dated " : "") + (typeof v === "number" ? "num" : "")}
+                        title={dated ? `${eff}: a dated value. Edit its dates in the note panel.` : editable ? "Double-click to edit" : undefined}
+                        onDoubleClick={() => editable && setEditing({ path: n.path, key: c.key, text: l && c.field?.type === "link" ? l : valueToText(n.data[c.key]) })}>
+                        {lp ? <button className="linkish" onClick={() => p.onSelect(lp)}>{vault.get(lp)!.title}</button>
+                          : Array.isArray(v) ? v.map((x, i) => { const xl = linkName(x), xp = xl ? vault.resolve(xl) : undefined; return <span key={i} className="cell-item">{xp ? <button className="linkish" onClick={() => p.onSelect(xp)}>{vault.get(xp)!.title}</button> : xl ?? valueToText(x)}</span>; })
+                          : typeof v === "boolean" ? (v ? "✓" : "–")
+                          : typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 })
+                          : l ?? valueToText(v)}
+                        {dated && <span className="dated-mark" aria-hidden>◷</span>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {sorted.length === 0 && <div className="center muted pad">No {type} notes{p.match ? " match the filters" : ""}.</div>}
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { andQueries, compileQuery, queryValue, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 
@@ -52,10 +52,20 @@ export function useOutsideClose(open: boolean, close: () => void) {
 export function Popover({ label, active, children, title, wide }: { label: React.ReactNode; active?: boolean; children: React.ReactNode; title?: string; wide?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useOutsideClose(open, () => setOpen(false));
+  // keep it on screen: a wrapped toolbar can put the button near either edge
+  const pop = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = pop.current;
+    if (!open || !el) return;
+    el.style.transform = "";
+    const r = el.getBoundingClientRect();
+    const dx = r.left < 6 ? 6 - r.left : r.right > window.innerWidth - 6 ? window.innerWidth - 6 - r.right : 0;
+    if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`;
+  }, [open]);
   return (
     <div className="popover-host" ref={ref}>
       <button className={"chip" + (active ? " active" : "")} aria-expanded={open} title={title} onClick={() => setOpen(!open)}>{label} ▾</button>
-      {open && <div className={"popover" + (wide ? " wide" : "")} role="dialog">{children}</div>}
+      {open && <div ref={pop} className={"popover" + (wide ? " wide" : "")} role="dialog">{children}</div>}
     </div>
   );
 }

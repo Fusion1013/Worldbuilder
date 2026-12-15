@@ -77,13 +77,29 @@ A battle, skirmish, war, journey or spread note can have a scenario: units, keyf
 
 Open *Battle of Greyford* in the sample world for an example.
 
+## Players and secrets
+
+Players see only what you've revealed. Secret notes are notes with `secret: true`, notes in a secret folder (`secret-folders` in the config), `> [!secret]` callouts, `%% comments %%`, schema fields marked GM, and keys in `secret-properties`.
+
+- On a secret note, **Players → Reveal in…** picks the session it becomes known in (`revealed-in: "[[Session 3]]"`). A callout titled `> [!secret] Revealed in [[Session 5]]` shows from that session on.
+- **Players ▾ → Preview as player** shows the whole app as players know it, as of any session, optionally without anything that happens later. It is read-only.
+- **Open player window** opens a second window for the players' screen. It only ever gets a copy with the secrets removed, and it follows your map, time and battle; turn **follows my view** off and use **Send this view** to choose what they see.
+- Map art layers have a **GM** switch for layers players never see.
+
+## Table, graph and exports
+
+- **Table** lists the notes of one type with their properties at the time cursor. Click a column to sort, double-click a cell to edit, and **Export CSV**.
+- **Graph** shows how notes link at the time cursor, with the schema's relation names on the links. Drag a note to pin it.
+- **Export map** saves the map as SVG or PNG, for players (no secrets) or for yourself.
+- **Types → Obsidian property types** adds the schemas' property types to `.obsidian/types.json`, so Obsidian shows numbers as numbers. Keys Obsidian already types are left alone; `obsidian-types: false` in the config turns this off.
+
 ## World settings
 
 Everything Worldbuilder adds lives in `_worldbuilder/` inside the vault:
 
 | Path | What it holds |
 |---|---|
-| `config.yaml` | Spaces (units, parent, anchor note, extent), saved filters, secret folders, default calendar, the present date, bookmarks, unit symbols (`unit-symbols: fantasy`, `nato` or `custom`) |
+| `config.yaml` | Spaces (units, parent, anchor note, extent), saved filters, secret folders and `secret-properties`, default calendar, the present date, bookmarks, unit symbols (`unit-symbols: fantasy`, `nato` or `custom`) |
 | `calendars/*.yaml` | Calendars: months, weeks, leap days, eras, moons (edit them in **Calendars**, or import from Calendarium) |
 | `types/*.yaml` | Type schemas: fields, relations, templates, map styles (edit them in **Types**) |
 | `assets/icons/` | Icons that replace or add to the built-in ones (manage them in **Icons**) |

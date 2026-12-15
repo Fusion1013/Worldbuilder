@@ -1,0 +1,9 @@
+name: Zone
+extends: place
+icon: tree
+color: "#7a9e7e"
+fields:
+  zone-priority: { type: number }
+  buffer: { type: number }
+map:
+  area: { opacity: 0.12 }

@@ -1,0 +1,374 @@
+/**
+ * Secrets and the player view (design §10).
+ *
+ * Players never get a filtered *view* of the GM's data: they get a separate, read-only vault
+ * built from redacted copies of the files. Whatever renders that vault (the player window, the
+ * "preview as player" mode, exports) can't show a secret, because the secret isn't in it.
+ *
+ * What counts as secret:
+ * - notes with `secret: true` or in a `secret-folders` folder, until `revealed-in` names a session
+ *   at or before the lens's session;
+ * - `> [!secret]` callouts (revealed when the callout's title links to such a session), `%% … %%`
+ *   comments and HTML comments;
+ * - properties marked `secret: true` in the type schema or listed in `secret-properties`
+ *   (revealed with the note's `revealed-in`), with their dated versions and inline fields;
+ * - links to hidden notes (shown as their display text, or "an unknown place", "someone", "something");
+ * - art layers marked `gm`, reference images, assets only GM content uses;
+ * - scenario units, areas, points, annotations and moments marked `secret`;
+ * - with `hideFuture`, everything after the lens's session: later notes and sessions, later dated
+ *   values and end dates.
+ */
+import { parseDocument } from "yaml";
+import { deleteProperty, setProperty, splitNote } from "./frontmatter.ts";
+import type { FileContent, FileEntry, FileService, NoteRecord, VaultPath, WriteResult } from "./types.ts";
+import { CALENDARIUM_PATHS, isNotePath, isSidecarPath, isWorldFile, Vault } from "./vault.ts";
+import { CONFIG_PATH, isSecret, WB_FOLDER } from "./world.ts";
+import { parseArt, writeArt } from "./art.ts";
+import { compileScenario, parseScenario, unitAt, writeScenario, type Keyframe } from "./scenario.ts";
+import { fnv1a } from "./memory-file-service.ts";
+import { ENVIRONMENT_PATH } from "./environment.ts";
+import { providedKeys } from "./locality.ts";
+
+export interface Lens {
+  /** Reveals count up to and including this session note. Undefined: every session so far. */
+  session?: VaultPath;
+  /** Leave out what happens after the session (its in-world end): later events, values and sessions. */
+  hideFuture?: boolean;
+}
+
+export interface LensInfo {
+  /** Sessions in play order. */
+  sessions: NoteRecord[];
+  /** Index of the lens's session in `sessions` (-1: none yet). */
+  index: number;
+  /** World day after which things are left out (hideFuture), or null. */
+  cutoff: number | null;
+}
+
+const linkTarget = (s: string) => /^\s*!?\[\[([^\]|#^]+)/.exec(s)?.[1].trim();
+const WIKILINK = /(!?)\[\[([^\]\n]+?)\]\]/g;
+
+export function lensInfo(vault: Vault, lens: Lens): LensInfo {
+  const sessions = vault.time.sessions(vault.notes.values());
+  const index = lens.session ? sessions.findIndex((n) => n.path === lens.session) : sessions.length - 1;
+  let cutoff: number | null = null;
+  if (lens.hideFuture) {
+    const played = sessions.slice(0, index + 1).filter((n) => n.data.flashback !== true && vault.time.noteTime(n).dated);
+    const last = played.at(-1);
+    if (last) { const t = vault.time.noteTime(last); cutoff = Number.isFinite(t.to) ? t.to : t.from; }
+  }
+  return { sessions, index, cutoff };
+}
+
+/**
+ * Works out, for one lens, what players may see. Build it once per lens; it's cheap to query.
+ */
+export class Redactor {
+  readonly info: LensInfo;
+  private hidden = new Map<VaultPath, boolean>();
+  private order = new Map<VaultPath, number>();
+
+  readonly vault: Vault;
+  readonly lens: Lens;
+
+  constructor(vault: Vault, lens: Lens) {
+    this.vault = vault; this.lens = lens;
+    this.info = lensInfo(vault, lens);
+    this.info.sessions.forEach((n, i) => this.order.set(n.path, i));
+  }
+
+  /** Does this value (a link, or a list of links) name a session players have reached? */
+  revealedBy(v: unknown): boolean {
+    const list = Array.isArray(v) ? v : [v];
+    return list.some((x) => {
+      if (typeof x !== "string") return false;
+      const t = linkTarget(x) ?? x.trim();
+      const p = this.vault.resolve(t) ?? this.vault.resolveLoose(t);
+      const i = p !== undefined ? this.order.get(p) : undefined;
+      return i !== undefined && i <= this.info.index;
+    });
+  }
+
+  /** True if players don't know about this note at all. */
+  isHidden(n: NoteRecord): boolean {
+    let h = this.hidden.get(n.path);
+    if (h !== undefined) return h;
+    h = false;
+    if (isSecret(n, this.vault.config) && !this.revealedBy(n.data["revealed-in"])) h = true;
+    const si = this.order.get(n.path);
+    if (!h && si !== undefined && this.lens.session && si > this.info.index) h = true;   // a later session
+    if (!h && this.info.cutoff !== null) {
+      const t = this.vault.time.noteTime(n);
+      if (t.dated && t.from > this.info.cutoff) h = true;
+    }
+    this.hidden.set(n.path, h);
+    return h;
+  }
+
+  isHiddenPath(p: VaultPath): boolean { const n = this.vault.get(p); return n ? this.isHidden(n) : false; }
+
+  /** Properties of this note players don't see. */
+  secretKeys(n: NoteRecord): Set<string> {
+    const out = new Set<string>(["secret", "revealed-in"]);
+    const reveal = this.revealedBy(n.data["revealed-in"]);
+    // values of secret environment attributes (magic) are GM-only everywhere, revealed or not
+    const envSecret = new Set(providedKeys(this.vault, n).filter((p) => this.vault.environment.attributes.get(p.attr)?.secret).map((p) => p.key));
+    for (const k of Object.keys(n.data)) {
+      const base = k.includes("@") ? k.slice(0, k.indexOf("@")) : k;
+      if (envSecret.has(base)) { out.add(k); continue; }
+      const secret = this.vault.schemas.field(n.type, base)?.secret === true || this.vault.config.secretProperties.includes(base);
+      if (secret && !reveal) out.add(k);
+      if (this.info.cutoff !== null && k.includes("@")) {
+        const d = this.vault.time.noteTime(n).changes.get(base)?.find((x) => x.key === k);
+        if (d && d.day > this.info.cutoff) out.add(k);
+      }
+    }
+    if (this.info.cutoff !== null) {
+      const e = this.vault.time.noteTime(n).end;
+      if (e && e.from > this.info.cutoff && "fc-end" in n.data) out.add("fc-end");
+    }
+    return out;
+  }
+
+  /** What a link to a hidden note becomes. */
+  placeholder(p: VaultPath | undefined): string {
+    const n = p ? this.vault.get(p) : undefined;
+    if (n && this.vault.schemas.isA(n.type, "place")) return "an unknown place";
+    if (n && (this.vault.schemas.isA(n.type, "character") || this.vault.schemas.isA(n.type, "person"))) return "someone";
+    return "something";
+  }
+
+  private hiddenTarget(target: string): VaultPath | null {
+    const p = this.vault.resolve(target) ?? this.vault.resolveLoose(target);
+    if (p && this.vault.get(p) && this.isHidden(this.vault.get(p)!)) return p;
+    // an asset in a secret folder
+    const a = this.vault.resolveAsset(target);
+    if (a && this.secretAsset(a)) return a;
+    return null;
+  }
+
+  secretAsset(a: VaultPath): boolean {
+    return this.vault.config.secretFolders.some((f) => a.startsWith(f + "/"));
+  }
+
+  /** Text with links to hidden notes replaced; embeds of them removed. */
+  redactLinks(text: string): string {
+    return text.replace(WIKILINK, (all, bang: string, inner: string) => {
+      const [targetPart, alias] = inner.split("|");
+      const target = targetPart.split("#")[0].split("^")[0].trim();
+      if (!target) return all;
+      const hidden = this.hiddenTarget(target);
+      if (hidden === null) return all;
+      if (bang) return "";
+      return alias?.trim() || this.placeholder(hidden);
+    }).replace(/\[([^\]\n]*)\]\(([^)\s]+)\)/g, (all, label: string, href: string) => {
+      if (/^[a-z]+:/i.test(href)) return all;
+      const target = decodeURIComponent(href.split("#")[0]).replace(/\.md$/i, "");
+      return target && this.hiddenTarget(target) !== null ? label : all;
+    });
+  }
+
+  /** The note's body, for players. */
+  redactBody(n: NoteRecord, body: string): string {
+    let b = body.replace(/%%[\s\S]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "");
+    // secret callouts: the whole `>` block
+    const lines = b.split("\n");
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const m = /^(\s*)>\s*\[!secret\][-+]?\s*(.*)$/i.exec(lines[i]);
+      if (!m) { out.push(lines[i]); continue; }
+      let j = i + 1;
+      while (j < lines.length && /^\s*>/.test(lines[j])) j++;
+      const title = m[2];
+      const links = [...title.matchAll(WIKILINK)].map((x) => "[[" + x[2] + "]]");
+      if (links.length && this.revealedBy(links)) {
+        out.push(`${m[1]}> [!note] Revealed`, ...lines.slice(i + 1, j));
+      }
+      i = j - 1;
+    }
+    b = out.join("\n");
+    // inline fields of secret properties
+    const keys = [...this.secretKeys(n)].filter((k) => k !== "secret" && k !== "revealed-in");
+    for (const k of keys) {
+      const e = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      b = b.replace(new RegExp(`^[ \\t]*${e}::.*$\\n?`, "gim"), "").replace(new RegExp(`[\\[(]${e}::[^\\])]*[\\])]`, "gi"), "");
+    }
+    return this.redactLinks(b).replace(/\n{3,}/g, "\n\n");
+  }
+
+  /** A property value for players, or undefined to drop it. */
+  redactValue(v: unknown): unknown {
+    if (typeof v === "string") {
+      const t = linkTarget(v);
+      if (t !== undefined && v.trim().startsWith("[[") && v.trim().endsWith("]]") && this.hiddenTarget(t) !== null) return undefined;
+      return this.redactLinks(v);
+    }
+    if (Array.isArray(v)) {
+      const out = v.map((x) => this.redactValue(x)).filter((x) => x !== undefined);
+      return out;
+    }
+    return v;
+  }
+
+  /** The note file for players, or null if they don't get it. */
+  redactNote(n: NoteRecord): string | null {
+    if (this.isHidden(n)) return null;
+    let text = n.text;
+    for (const k of this.secretKeys(n)) if (k in n.data) text = deleteProperty(text, k);
+    for (const [k, v] of Object.entries(n.data)) {
+      if (this.secretKeys(n).has(k)) continue;
+      const r = this.redactValue(v);
+      if (r === undefined) text = deleteProperty(text, k);
+      else if (JSON.stringify(r) !== JSON.stringify(v)) text = setProperty(text, k, r);
+    }
+    const sp = splitNote(text);
+    const body = this.redactBody(n, sp.body);
+    return text.slice(0, text.length - sp.body.length) + body;
+  }
+
+  /** The environment vocabulary without its secret attributes (and their defaults). */
+  redactEnvironment(text: string): string {
+    const doc = parseDocument(text);
+    if (doc.errors.length) return "";
+    const attrs = doc.get("attributes");
+    for (const [name, def] of this.vault.environment.attributes) {
+      if (!def.secret) continue;
+      if (attrs && typeof (attrs as any).delete === "function") (attrs as any).delete(name);
+      if (doc.hasIn(["defaults", name])) doc.deleteIn(["defaults", name]);
+    }
+    return doc.toString({ lineWidth: 0 });
+  }
+
+  redactConfig(text: string): string {
+    const doc = parseDocument(text);
+    for (const k of ["bookmarks", "filters", "secret-folders", "secret-properties"]) doc.delete(k);
+    const spaces = doc.get("spaces") as any;
+    if (spaces && typeof spaces.items === "object") {
+      for (const it of [...spaces.items]) {
+        const anchor = it.value?.get?.("anchor");
+        const t = typeof anchor === "string" ? linkTarget(anchor) ?? anchor : undefined;
+        if (t && this.hiddenTarget(t) !== null) spaces.delete(it.key);
+      }
+    }
+    if (this.info.cutoff !== null) doc.set("present", this.vault.calendars.fc(this.info.cutoff));
+    return doc.toString();
+  }
+
+  redactArt(text: string): string | null {
+    const r = parseArt(text);
+    if (!r.doc) return null;
+    const d = r.doc;
+    d.images = d.images.filter((im) => im.role !== "reference" && !(this.vault.resolveAsset(im.src) && this.secretAsset(this.vault.resolveAsset(im.src)!)));
+    d.layers = d.layers.filter((l) => !l.gm);
+    return writeArt(d);
+  }
+
+  redactScenario(path: VaultPath, text: string, owner: NoteRecord | undefined): string | null {
+    const r = parseScenario(text);
+    if (!r.scenario) return null;
+    const s = r.scenario;
+    const keepNote = <T extends { note?: string }>(x: T): T => {
+      if (x.note) { const t = linkTarget(x.note) ?? x.note; if (this.hiddenTarget(t) !== null) { const y = { ...x }; delete y.note; return y; } }
+      return x;
+    };
+    const comp = owner ? compileScenario(s, this.vault.scenarioDayOf(owner, s)) : "no note";
+    s.units = s.units.filter((u) => !u.secret).map((u) => {
+      const v = keepNote(u);
+      // a unit that's secret until some time: players get no keys before it
+      if (v["secret-until"] && typeof comp !== "string") {
+        const cu = comp.units.find((c) => c.u.id === v.id);
+        if (cu?.secretUntil !== undefined) {
+          const su = cu.secretUntil;
+          const st = unitAt(cu, su);
+          const later = v.track.filter((_, i) => cu.keys.find((k) => k.index === i)!.T >= su);
+          const first: Keyframe | null = st ? { t: v["secret-until"], pos: st.pos, facing: st.facing, strength: st.strength, status: st.status } as Keyframe : null;
+          return { ...v, track: first && !later.some((k) => k.t === v["secret-until"]) ? [first, ...later] : later };
+        }
+      }
+      return v;
+    });
+    s.areas = s.areas.filter((a) => !a.secret);
+    s.pois = s.pois.filter((p) => !p.secret).map(keepNote);
+    s.annotations = s.annotations.filter((a) => !a.secret);
+    s.moments = s.moments.filter((m) => !m.secret).map(keepNote);
+    void path;
+    return writeScenario(s);
+  }
+}
+
+/** A read-only file service over files already redacted for players. */
+export class PlayerFileService implements FileService {
+  readonly files: Map<VaultPath, string>;
+  readonly assets: Set<VaultPath>;
+  private url: (p: VaultPath) => string;
+  constructor(files: Map<VaultPath, string>, assets: Set<VaultPath>, url: (p: VaultPath) => string) { this.files = files; this.assets = assets; this.url = url; }
+  async list(): Promise<FileEntry[]> {
+    return [...[...this.files.keys()].filter((p) => !p.startsWith(".")).map((path) => ({ path, mtime: 0, size: this.files.get(path)!.length })),
+      ...[...this.assets].map((path) => ({ path, mtime: 0, size: 0 }))];
+  }
+  async read(path: VaultPath): Promise<FileContent | null> {
+    const t = this.files.get(path);
+    return t === undefined ? null : { text: t, hash: fnv1a(t) };
+  }
+  async readMany(paths: VaultPath[]) { return Promise.all(paths.map((p) => this.read(p))); }
+  async write(): Promise<WriteResult> { return { ok: false, reason: "error", message: "The players' view is read-only." }; }
+  async trash(): Promise<WriteResult> { return { ok: false, reason: "error", message: "The players' view is read-only." }; }
+  watch() { return () => {}; }
+  assetUrl(path: VaultPath) { return this.assets.has(path) ? this.url(path) : ""; }
+}
+
+/** Every file players get, already redacted, and the assets they may load. */
+export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, string>; assets: Set<VaultPath>; redactor: Redactor } {
+  const r = new Redactor(vault, lens);
+  const files = new Map<VaultPath, string>();
+  const refs = new Set<string>();
+  const addRefs = (text: string) => { for (const m of text.matchAll(WIKILINK)) refs.add(m[2].split("|")[0].split("#")[0].trim()); };
+  for (const n of vault.notes.values()) {
+    const t = r.redactNote(n);
+    if (t === null) continue;
+    files.set(n.path, t);
+    addRefs(t);
+    for (const v of Object.values(n.data)) if (typeof v === "string" && !v.includes("[[")) refs.add(v.trim());
+  }
+  // sidecars: only those a players' note links to
+  const owners = new Map<VaultPath, NoteRecord>();
+  for (const p of files.keys()) {
+    const n = vault.get(p)!;
+    for (const m of files.get(p)!.matchAll(WIKILINK)) { const a = vault.resolveAsset(m[2].split("|")[0].trim()); if (a && !owners.has(a)) owners.set(a, n); }
+  }
+  for (const [path, c] of vault.files) {
+    if (isNotePath(path)) continue;
+    if (path === CONFIG_PATH) { files.set(path, r.redactConfig(c.text)); continue; }
+    if (path === ENVIRONMENT_PATH) { files.set(path, r.redactEnvironment(c.text)); continue; }
+    if (isWorldFile(path)) { files.set(path, c.text); continue; }
+    if (isSidecarPath(path)) {
+      if (!owners.has(path) || r.secretAsset(path)) continue;
+      const out = /\.art\.json$/i.test(path) ? r.redactArt(c.text) : /\.scenario\.json$/i.test(path) ? r.redactScenario(path, c.text, owners.get(path)) : c.text;
+      if (out !== null) { files.set(path, out); if (/\.art\.json$/i.test(path)) for (const m of out.matchAll(/"src":\s*"([^"]+)"/g)) refs.add(m[1]); }
+    }
+  }
+  if (vault.calendarium) files.set(vault.calendarium.path, vault.calendarium.text);
+  // assets: the world's own (icons, unit images) and those players' content refers to
+  const assets = new Set<VaultPath>();
+  for (const a of vault.assetMtime.keys()) if (a.startsWith(WB_FOLDER + "/assets/") && !r.secretAsset(a)) assets.add(a);
+  for (const ref of refs) { const a = vault.resolveAsset(ref); if (a && !r.secretAsset(a) && !isSidecarPath(a)) assets.add(a); }
+  void CALENDARIUM_PATHS;
+  return { files, assets, redactor: r };
+}
+
+/** A read-only vault of what players know through `lens`. */
+export async function playerVault(vault: Vault, lens: Lens): Promise<Vault> {
+  const { files, assets } = playerFiles(vault, lens);
+  const v = new Vault(new PlayerFileService(files, assets, (p) => vault.assetUrl(p)), { player: true, defaultSpace: vault.defaultSpace });
+  await v.load();
+  return v;
+}
+
+/** Notes that become known in this session (their `revealed-in` names it). */
+export function revealsIn(vault: Vault, session: NoteRecord): NoteRecord[] {
+  return [...vault.notes.values()].filter((n) => {
+    const v = n.data["revealed-in"];
+    const list = Array.isArray(v) ? v : [v];
+    return list.some((x) => typeof x === "string" && (vault.resolve(linkTarget(x) ?? x) ?? vault.resolveLoose(linkTarget(x) ?? x)) === session.path);
+  }).sort((a, b) => a.title.localeCompare(b.title));
+}

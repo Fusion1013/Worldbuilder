@@ -15,3 +15,7 @@ export * from "./dataview.ts";
 export * from "./geometry.ts";
 export * from "./art.ts";
 export * from "./scenario.ts";
+export * from "./secrets.ts";
+export * from "./obsidian.ts";
+export * from "./environment.ts";
+export * from "./locality.ts";

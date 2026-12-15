@@ -12,6 +12,8 @@ import { compileScenario, parseScenario, scenarioLinks, unitAt, type Compiled, t
 import { inShape, labelPoint, parseShapeFile, shapeArea, type Pt, type Shape, type ShapeFile } from "./geometry.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import type { Place } from "./types.ts";
+import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
+import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
 
 /** Where Calendarium (and its predecessor, Fantasy Calendar) keep their settings. */
 export const CALENDARIUM_PATHS = [".obsidian/plugins/calendarium/data.json", ".obsidian/plugins/fantasy-calendar/data.json"];
@@ -78,7 +80,12 @@ export interface UndoEntry { label: string; changes: FileChangeRecord[] }
 
 export type ApplyResult = { ok: true; entry: UndoEntry } | { ok: false; error: string };
 
-export interface VaultOptions { defaultSpace?: string; concurrency?: number }
+export interface VaultOptions {
+  defaultSpace?: string;
+  concurrency?: number;
+  /** A player vault (secrets already removed, see secrets.ts): read-only. */
+  player?: boolean;
+}
 
 /**
  * The in-memory model of a vault, kept in step with disk.
@@ -96,6 +103,8 @@ export class Vault {
   config: WorldConfig = parseConfig(null);
   schemas = new SchemaSet();
   calendars = new CalendarSet();
+  /** The environment vocabulary (`_worldbuilder/environment.yaml`, or the starter one). */
+  environment: Vocabulary = parseEnvironment(null);
   time!: TimeEngine;
   /** Calendarium's settings file, read when the vault opens (dot-folders aren't watched). */
   calendarium: { path: string; text: string } | null = null;
@@ -115,9 +124,12 @@ export class Vault {
   lastExternalChange: { paths: VaultPath[]; at: number } | null = null;
 
   readonly fs: FileService;
+  /** True for a player vault: built with secrets removed, and every edit is refused. */
+  readonly player: boolean;
 
   constructor(fs: FileService, opts: VaultOptions = {}) {
     this.fs = fs;
+    this.player = opts.player === true;
     this.fallbackSpace = opts.defaultSpace ?? "world";
     this.concurrency = opts.concurrency ?? 32;
     this.time = this.makeTime();
@@ -289,6 +301,7 @@ export class Vault {
     }
     defs.sort((a, b) => a.id.localeCompare(b.id));
     this.calendars = new CalendarSet(defs, this.config.defaultCalendar, calErrors);
+    this.environment = parseEnvironment(this.files.get(ENVIRONMENT_PATH)?.text ?? null);
     this.time = this.makeTime();
     if (reparse && prevDefault !== this.defaultSpace) for (const n of [...this.notes.values()]) this.setRecord(n.path, n);
   }
@@ -773,8 +786,33 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message }))];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n)];
   }
+
+  /** Provided values the vocabulary doesn't know ("bogg isn't a known terrain; did you mean bog?"). */
+  environmentHints(n: NoteRecord): Hint[] {
+    const out: Hint[] = [];
+    const voc = this.environment;
+    for (const { attr, key } of providedKeys(this, n)) {
+      const def = voc.attributes.get(attr);
+      for (const k of Object.keys(n.data)) {
+        if (k !== key && !k.startsWith(key + "@")) continue;
+        const v = n.data[k];
+        if (v === null || v === undefined || v === "") continue;
+        if (!def) { if (k.startsWith("env-")) out.push({ key: k, message: `${attr} isn't an attribute in environment.yaml yet` }); continue; }
+        for (const x of Array.isArray(v) ? v : [v]) {
+          if (knownValue(voc, attr, x)) continue;
+          if (def.type === "number") { out.push({ key: k, message: `${attr} should be a number` }); continue; }
+          const s = suggestValue(voc, attr, String(x));
+          out.push({ key: k, message: `${String(x)} isn't a known ${attr}${s ? `; did you mean ${s}?` : ""}` });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Everything known about a point of a space at a time (GEOGRAPHY.md §4.2). */
+  locality(space: string, p: Pt, t: Cursor): Locality { return resolveLocality(this, space, p, t); }
 
   /** Text of a world file, or null. */
   fileText(path: VaultPath): string | null { return this.files.get(path)?.text ?? null; }
@@ -813,6 +851,7 @@ export class Vault {
 
   /** Apply mutations as one undoable step. Conflicting writes are replayed on the fresh file once. */
   apply(label: string, mutations: Mutation[]): Promise<ApplyResult> {
+    if (this.player) return Promise.resolve({ ok: false, error: "This is the players' view: it can't be edited." });
     return this.enqueue(async () => {
       const changes: FileChangeRecord[] = [];
       try {

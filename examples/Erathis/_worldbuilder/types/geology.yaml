@@ -1,0 +1,6 @@
+name: Geology
+extends: zone
+icon: mountain
+color: "#8a7f72"
+fields:
+  geology: { type: enum, attribute: geology, provides: true }

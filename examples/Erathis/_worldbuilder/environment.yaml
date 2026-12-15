@@ -1,0 +1,44 @@
+# The environment vocabulary: the attributes zones provide and the inspector shows.
+# Taxonomies are nested: every node is a valid value, and "biome is forest" matches jungle too.
+attributes:
+  terrain:
+    type: enum
+    values:
+      flat: [plains, farmland, steppe]
+      rough: [hills, badlands]
+      mountains: [mountains, high-mountains]
+      wet: [marsh, swamp, bog]
+      ice: [glacier, tundra]
+      sand: [desert, dunes]
+  biome:
+    type: enum
+    values:
+      forest:
+        jungle: [tropical-jungle, cloud-forest]
+        temperate-forest: [broadleaf, mixed]
+        taiga: []
+      grassland: [savanna, prairie, steppe-grass]
+      desert-biome: [hot-desert, cold-desert]
+      wetland: [mangrove, fen]
+      alpine: []
+      ocean: [reef, kelp-forest, deep-sea]
+  climate:
+    type: enum
+    values: [tropical, arid, temperate, continental, polar, highland]
+    order: [tropical, arid, temperate, continental, polar]
+  geology:
+    type: enum
+    values:
+      igneous: [basalt, granite, obsidian]
+      sedimentary: [limestone, sandstone, chalk, shale]
+      metamorphic: [marble, slate]
+    multi: true
+  elevation: { type: number, unit: m }
+  rainfall: { type: number, unit: mm/yr }
+  magic: { type: number, range: [0, 10], secret: true, combine: max }
+
+combine-default: most-specific
+coast-width: 5
+abundance: [abundant, common, uncommon, rare, very-rare]
+defaults:
+  climate: temperate

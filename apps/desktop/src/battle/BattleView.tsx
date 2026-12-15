@@ -49,6 +49,10 @@ export interface BattleProps {
   onStatus: (text: string, kind?: "info" | "error") => void;
   /** Called after setup created a new space (the map should switch to it). */
   onSpace: (space: string) => void;
+  /** The player window: presentation only, at the time the GM's window is at. */
+  viewer?: { T: number };
+  /** The playhead, for the player window. */
+  onT?: (T: number) => void;
 }
 
 export function BattleView(p: BattleProps) {
@@ -56,7 +60,7 @@ export function BattleView(p: BattleProps) {
   const note = vault.get(path);
   const info = note ? vault.scenarioFor(note) : undefined;
   if (!note) return <div className="battle-empty">That note is gone. <button onClick={() => p.onClose()}>Back to the map</button></div>;
-  if (!info?.compiled || !info.path) return <BattleSetup {...p} note={note} errors={info?.errors ?? []} />;
+  if (!info?.compiled || !info.path) return p.viewer || vault.player ? <div className="battle-empty">This battle has no scenario players can see.</div> : <BattleSetup {...p} note={note} errors={info?.errors ?? []} />;
   return <BattleMain {...p} note={note} scenarioPath={info.path} compiled={info.compiled} space={info.space!} warnings={info.warnings} />;
 }
 
@@ -83,8 +87,8 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
   const [edit, setEdit] = useState(false);
   const [record, setRecord] = useState(false);
   const [tool, setTool] = useState<MapTool>("select");
-  const [player, setPlayer] = useState(false);
-  const [present, setPresent] = useState(false);
+  const [player, setPlayer] = useState(vault.player || !!p.viewer);
+  const [present, setPresent] = useState(!!p.viewer);
   const [summary, setSummary] = useState<number | null | undefined>(undefined);
   const [show, setShow] = useState({ trails: true, arrows: false, labels: true });
   const [pts, setPts] = useState<Pt[]>([]);
@@ -101,6 +105,9 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
   const fmt = useCallback((t: number) => (world ? vault.calendars.fc(Math.floor(c.clock.world(t)), "day", vault.time.noteTime(note).calendar) : c.clock.format(t)), [world, c, vault, note]);
   const frame = useMemo(() => stateAt(c, T, { player }), [c, T, player]);
   useEffect(() => { if (T > c.end) setTRaw(c.end); }, [c.end]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the player window follows the GM's playhead; the GM's window reports it
+  useEffect(() => { if (p.viewer) setTRaw(Math.max(0, Math.min(p.viewer.T, c.end))); }, [p.viewer?.T, c.end]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { p.onT?.(T); }, [T]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- playback
   useEffect(() => {
@@ -415,6 +422,7 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
 
   // ---- keyboard
   useEffect(() => {
+    if (p.viewer) return;   // the player window is driven by the GM
     const key = (e: KeyboardEvent) => {
       const tg = e.target as HTMLElement | null;
       if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.tagName === "SELECT" || tg.isContentEditable)) return;
@@ -503,15 +511,15 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
             <select value={style} onChange={(e) => setSymbols(e.target.value)} aria-label="Unit symbols" title="Unit symbols for this world (unit-symbols in config.yaml)">
               <option value="fantasy">Fantasy symbols</option><option value="nato">NATO symbols</option><option value="custom">Custom symbols</option>
             </select>
-            <select value={player ? "player" : "gm"} onChange={(e) => setPlayer(e.target.value === "player")} aria-label="Who is watching" title="Player view hides secret units, areas and moments">
+            {!vault.player && <select value={player ? "player" : "gm"} onChange={(e) => setPlayer(e.target.value === "player")} aria-label="Who is watching" title="Player view hides secret units, areas and moments">
               <option value="gm">GM view</option><option value="player">Player view</option>
-            </select>
+            </select>}
             <button onClick={() => setSummary(c.phases.findIndex((x) => x === phase) >= 0 ? c.phases.findIndex((x) => x === phase) : null)} title="A history-book diagram of the battle or a phase, to export">Summary</button>
             <button onClick={() => setPresent(true)} title="Full window, player view, the camera follows its keyframes (Esc leaves)">Present</button>
-            <button className={edit ? "on" : ""} onClick={() => { setEdit(!edit); setRecord(false); setTool("select"); setPts([]); }} disabled={player} title={player ? "Switch to the GM view to edit" : "Edit units, keyframes and phases"}>{edit ? "Done editing" : "Edit"}</button>
+            <button className={edit ? "on" : ""} onClick={() => { setEdit(!edit); setRecord(false); setTool("select"); setPts([]); }} disabled={player} title={vault.player ? "The players' view can't be edited" : player ? "Switch to the GM view to edit" : "Edit units, keyframes and phases"}>{edit ? "Done editing" : "Edit"}</button>
             <button onClick={close} title="Back to the map, at the battle's current moment">Close</button>
           </>}
-          {present && <button onClick={() => setPresent(false)}>Leave presentation</button>}
+          {present && !p.viewer && <button onClick={() => setPresent(false)}>Leave presentation</button>}
         </header>
         {p.warnings.length > 0 && !present && <div className="banner warn slim">{p.scenarioPath}: {p.warnings.slice(0, 3).join("; ")}{p.warnings.length > 3 ? ` and ${p.warnings.length - 3} more` : ""}</div>}
         <div className="map-pane">
@@ -539,7 +547,7 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
           )}
           {void imgTick}
         </div>
-        <BattleBar c={c} T={T} setT={setT} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed} loop={loop} setLoop={setLoop} dateLabel={dateLabel} player={player} fmt={fmt} />
+        {!p.viewer && <BattleBar c={c} T={T} setT={setT} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed} loop={loop} setLoop={setLoop} dateLabel={dateLabel} player={player} fmt={fmt} />}
         {edit && <DopeSheet c={c} T={T} setT={setT} fmt={fmt} selected={selected} keys={keys} setKeys={setKeys} player={player}
           onSelect={(id, add) => setSelected((cur) => { const n = new Set(add ? cur : []); if (add && n.has(id)) n.delete(id); else n.add(id); return n; })}
           onSelectGroup={(ids) => setSelected(new Set(ids))} onRetime={retimeKeys} onDelete={deleteKeys} sideColor={colors} sideName={names} />}

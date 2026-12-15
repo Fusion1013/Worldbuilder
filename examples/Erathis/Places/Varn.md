@@ -7,6 +7,8 @@ region: "[[Aldor]]"
 population: 84000
 ruler: "[[Queen Isra]]"
 size: metropolis
+secret-agenda: The harbour watch is paid by the smugglers
+gm-notes: The party owes the harbourmaster a favour
 population@0562: 800
 population@0700: 12000
 population@0900: 46000

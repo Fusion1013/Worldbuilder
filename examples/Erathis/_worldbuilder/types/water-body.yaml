@@ -1,0 +1,8 @@
+name: Water body
+extends: zone
+icon: wave
+color: "#3f88c5"
+fields:
+  water-kind: { type: enum, values: [ sea, lake, river, marsh ] }
+map:
+  area: { hidden: true }

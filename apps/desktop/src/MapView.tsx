@@ -50,6 +50,8 @@ interface Props {
   onReady?: (h: MapHandle | null) => void;
   /** A tool has the mouse: right-click doesn't create notes. */
   toolActive?: boolean;
+  /** Markers neither drag nor open their note (the inspector handles clicks on them). */
+  markersInert?: boolean;
 }
 
 // Space coordinates: x right, y down (like images). Leaflet CRS.Simple: lng right, lat up.
@@ -473,6 +475,7 @@ export function MapView(p: Props) {
         const path = n.path, marker = m;
         m.on("mousedown", (e: L.LeafletMouseEvent) => {
           if (e.originalEvent.button !== 0) return;
+          if (props.current.markersInert) return;   // the inspector has the mouse: no dragging or opening
           L.DomEvent.stop(e);
           if (!s.draggable.has(path)) { props.current.onSelect(path); return; }   // placed by `at`: follows its place
           s.map.dragging.disable();

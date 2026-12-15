@@ -3,7 +3,7 @@
  * Features (cities, borders) stay in notes; art is coastlines, terrain, rivers, roads, symbols,
  * decorative labels, and the background or reference images placed in the map's space.
  */
-import { difference, dist, distToLine, inShape, union, type Line, type MultiPoly, type Pt } from "./geometry.ts";
+import { difference, dist, distToLine, inPoly, inShape, union, type Line, type MultiPoly, type Pt } from "./geometry.ts";
 
 export const ART_FORMAT = 1;
 
@@ -37,6 +37,8 @@ export interface ArtLayer {
   kind: LayerKind;
   visible: boolean;
   locked: boolean;
+  /** GM-only: never shown to players or exported for them. */
+  gm?: boolean;
   opacity: number;
   items: ArtItem[];
 }
@@ -106,7 +108,7 @@ export function parseArt(text: string): { doc?: ArtDoc; errors: string[] } {
     doc.layers = raw.layers.map((l: any, k: number): ArtLayer => ({
       id: str(l?.id, "layer" + (k + 1)), name: str(l?.name, "Layer " + (k + 1)),
       kind: (["land", "terrain", "rivers", "roads", "stamps", "labels"].includes(l?.kind) ? l.kind : "stamps") as LayerKind,
-      visible: l?.visible !== false, locked: l?.locked === true, opacity: Math.max(0, Math.min(1, nr(l?.opacity, 1))),
+      visible: l?.visible !== false, locked: l?.locked === true, ...(l?.gm === true ? { gm: true } : {}), opacity: Math.max(0, Math.min(1, nr(l?.opacity, 1))),
       items: (Array.isArray(l?.items) ? l.items : []).map(readItem).filter((x: ArtItem | null): x is ArtItem => !!x),
     }));
   }
@@ -132,7 +134,7 @@ export function writeArt(d: ArtDoc): string {
   lines.push(`  "images": [${d.images.length ? "\n" + d.images.map((im) => "    " + j({ id: im.id, src: im.src, role: im.role, opacity: R(im.opacity), bounds: im.bounds.map((p) => p.map(R)), ...(im.hidden ? { hidden: true } : {}) })).join(",\n") + "\n  " : ""}],`);
   lines.push(`  "layers": [`);
   d.layers.forEach((l, k) => {
-    const head = j({ id: l.id, name: l.name, kind: l.kind, visible: l.visible, locked: l.locked, opacity: R(l.opacity) }).slice(0, -1);
+    const head = j({ id: l.id, name: l.name, kind: l.kind, visible: l.visible, locked: l.locked, ...(l.gm ? { gm: true } : {}), opacity: R(l.opacity) }).slice(0, -1);
     const items = l.items.map((it) => "        " + j(roundItem(it))).join(",\n");
     lines.push(`    ${head}, "items": [${items ? "\n" + items + "\n      " : ""}]}${k < d.layers.length - 1 ? "," : ""}`);
   });
@@ -202,11 +204,17 @@ export function itemNear(it: ArtItem, p: Pt, r: number): boolean {
 }
 
 /** The topmost unlocked, visible item under a point (not areas), for selection. */
-export function hitItem(d: ArtDoc, p: Pt, r: number): { layerId: string; index: number } | null {
+export function hitItem(d: ArtDoc, p: Pt, r: number, areas = false): { layerId: string; index: number } | null {
   for (let li = d.layers.length - 1; li >= 0; li--) {
     const l = d.layers[li];
     if (!l.visible || l.locked) continue;
     for (let k = l.items.length - 1; k >= 0; k--) if (l.items[k].kind !== "area" && itemNear(l.items[k], p, r)) return { layerId: l.id, index: k };
+  }
+  if (!areas) return null;
+  for (let li = d.layers.length - 1; li >= 0; li--) { // then the topmost area under the point
+    const l = d.layers[li];
+    if (!l.visible || l.locked) continue;
+    for (let k = l.items.length - 1; k >= 0; k--) { const it = l.items[k]; if (it.kind === "area" && it.polys.some((poly) => inPoly(p, poly))) return { layerId: l.id, index: k }; }
   }
   return null;
 }

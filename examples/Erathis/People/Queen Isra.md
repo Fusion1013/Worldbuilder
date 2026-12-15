@@ -12,3 +12,8 @@ Ruler of [[Aldor]] from [[Varn]]. Distrusts [[Doge Merrow]].
 
 > [!secret] GM only
 > She is secretly funding the smugglers of [[Duskmere]].
+
+> [!secret] Revealed in [[Session 5]]
+> She has a twin in [[Thessa]], raised by the Concord.
+
+%% Plan: the twin turns up at the treaty. %%

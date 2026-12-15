@@ -19,6 +19,11 @@ export interface SpaceDef {
   extent?: Box;
   /** The space's own extent in its units (used to project into the parent). */
   bounds?: Box;
+  /** What a point is when no landmass or water-body zone says (GEOGRAPHY.md §3.4). */
+  surface?: "land" | "water";
+  /** y of the equator and the distance from it to a pole, for a rough latitude. */
+  equator?: number;
+  poleDistance?: number;
 }
 
 export interface WorldConfig {
@@ -28,6 +33,10 @@ export interface WorldConfig {
   filters: Record<string, string>;
   /** Folders whose notes are GM-only. */
   secretFolders: string[];
+  /** Properties that are GM-only on every note (`secret-properties`), besides schema fields marked secret. */
+  secretProperties: string[];
+  /** Add property types to Obsidian's `.obsidian/types.json` (`obsidian-types: false` turns it off). */
+  obsidianTypes: boolean;
   /** Asset style setting (Phase 5 uses it; kept here so it round-trips). */
   unitSymbols?: string;
   /** Calendar id or name that world time counts in. */
@@ -54,7 +63,7 @@ export function parseBox(v: unknown): Box | undefined {
 }
 
 export function parseConfig(text: string | null | undefined): WorldConfig {
-  const cfg: WorldConfig = { defaultSpace: "world", spaces: {}, filters: {}, secretFolders: [], bookmarks: {}, errors: [] };
+  const cfg: WorldConfig = { defaultSpace: "world", spaces: {}, filters: {}, secretFolders: [], secretProperties: [], obsidianTypes: true, bookmarks: {}, errors: [] };
   if (!text) return cfg;
   let raw: any;
   try { raw = parseYaml(text); } catch (e) { cfg.errors.push("config.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return cfg; }
@@ -70,6 +79,10 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
         def.extent = parseBox(d.extent);
         def.bounds = parseBox(d.bounds);
         if (d.extent !== undefined && !def.extent) cfg.errors.push(`space "${name}": extent must be [[x0, y0], [x1, y1]]`);
+        if (d.surface === "land" || d.surface === "water") def.surface = d.surface;
+        else if (d.surface !== undefined) cfg.errors.push(`space "${name}": surface should be land or water`);
+        if (typeof d.equator === "number" && Number.isFinite(d.equator)) def.equator = d.equator;
+        if (typeof d["pole-distance"] === "number" && d["pole-distance"] > 0) def.poleDistance = d["pole-distance"];
         if (def.parent === name) { cfg.errors.push(`space "${name}" can't be its own parent`); delete def.parent; }
       }
       cfg.spaces[name] = def;
@@ -78,6 +91,8 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
   if (raw.filters && typeof raw.filters === "object") {
     for (const [k, v] of Object.entries(raw.filters)) if (typeof v === "string") cfg.filters[k] = v;
   }
+  if (raw["obsidian-types"] === false) cfg.obsidianTypes = false;
+  if (Array.isArray(raw["secret-properties"])) cfg.secretProperties = raw["secret-properties"].filter((x: unknown) => typeof x === "string").map((s: string) => s.trim()).filter(Boolean);
   if (Array.isArray(raw["secret-folders"])) cfg.secretFolders = raw["secret-folders"].filter((x: unknown) => typeof x === "string").map((s: string) => s.replace(/^\/+|\/+$/g, ""));
   if (typeof raw["unit-symbols"] === "string") cfg.unitSymbols = raw["unit-symbols"];
   if (typeof raw["default-calendar"] === "string" && raw["default-calendar"].trim()) cfg.defaultCalendar = raw["default-calendar"].trim();

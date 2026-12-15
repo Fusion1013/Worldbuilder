@@ -52,11 +52,13 @@ interface RowExtras {
   /** Notes under the field: value at the cursor, the date in words. */
   notes?: React.ReactNode[];
   label?: string;
+  /** GM-only through the config's secret-properties. */
+  gm?: boolean;
   /** Write text as text, never as a number (dates). */
   asText?: boolean;
 }
 
-function TextRow({ k, value, disabled, field, hints, suggest, onSet, onDelete, ghost, extra, notes, label, asText }: {
+function TextRow({ k, value, disabled, field, hints, suggest, onSet, onDelete, ghost, extra, notes, label, asText, gm }: {
   k: string; value: unknown; disabled: boolean; field?: FieldDef; hints: Hint[]; suggest?: string; ghost?: boolean;
   onSet: Props["onSet"]; onDelete: Props["onDelete"];
 } & RowExtras) {
@@ -88,7 +90,7 @@ function TextRow({ k, value, disabled, field, hints, suggest, onSet, onDelete, g
   return (
     <>
       <div className={"prop-row" + (ghost ? " ghost" : "") + (hints.length ? " has-hint" : "")}>
-        <label title={field?.relation ? `${k} (${field.relation})` : label ? `${k} (${label})` : k}>{k}{label && <span className="rel-label">{label}</span>}{field?.secret && <span className="gm" title="GM-only field">GM</span>}</label>
+        <label title={field?.relation ? `${k} (${field.relation})` : label ? `${k} (${label})` : k}>{k}{label && <span className="rel-label">{label}</span>}{(field?.secret || gm) && <span className="gm" title={field?.secret ? "GM-only field" : "GM-only: listed in secret-properties in the config"}>GM</span>}</label>
         <div className="prop-input">{input}{extra}</div>
         {ghost ? <span /> : <button className="icon" title={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
       </div>
@@ -258,6 +260,7 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
         if (now === undefined || valueToText(now) !== valueToText(note.data[k])) extras.notes!.push(<>On {vault.calendars.format(Math.floor(cursor))}: <b>{f?.type === "link" ? linkName(text) || text : text}</b></>);
       }
     }
+    if (vault.config.secretProperties.includes(k.split("@")[0])) extras.gm = true;
     return f?.type === "links" ? <LinksRow key={k} {...common} field={f} /> : <TextRow key={k} {...common} field={f} {...extras} />;
   };
   // `key@date` rows are folded into their property's history popover

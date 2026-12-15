@@ -1,6 +1,8 @@
 # Worldbuilder settings for this vault
 default-space: world
 secret-folders: [GM]
+# GM-only on every note, besides schema fields marked secret (like a city's secret-agenda)
+secret-properties: [gm-notes]
 # time: dates are in this calendar (_worldbuilder/calendars/imperial.yaml)
 default-calendar: imperial
 present: "1040-04-15"
@@ -17,6 +19,9 @@ filters:
 spaces:
   world:
     units: km
+    # a rough latitude for the inspector: the equator runs south of the map
+    equator: 3600
+    pole-distance: 4000
   varn:
     units: m
     parent: world

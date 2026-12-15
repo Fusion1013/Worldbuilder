@@ -1,4 +1,4 @@
-import { writeArt, writeShapeFile, type ArtDoc, type Cursor, type Mutation, type NoteRecord, type Shape, type Vault } from "@worldbuilder/core";
+import { writeArt, writeShapeFile, type ArtDoc, type Cursor, type MultiPoly, type Mutation, type NoteRecord, type Shape, type Vault } from "@worldbuilder/core";
 import { worldRange } from "./timeui.ts";
 
 /** A file-name stem from a title ("Port Salen" -> "port-salen"). */
@@ -85,5 +85,24 @@ export function promoteMutations(vault: Vault, mapPath: string, cursor: Cursor, 
     { kind: "create", path: join(folder, file), text: writeShapeFile({ shape: { kind: "line", lines: [line] }, space, props: {} }) },
     { kind: "create", path: notePath, text: `---\ntype: ${type}\nspace: ${space}\nshape: "[[${file}]]"\n---\n# ${clean}\n` },
     ...artMutations(vault, mapPath, cursor, doc),
+  ];
+}
+
+/**
+ * A zone note (an island, a biome…) with a one-time copy of an art outline (GEOGRAPHY.md §3.1).
+ * The art stays as it is: from now on the note is the fact, and repainting the map never moves it.
+ */
+export function zoneFromArtMutations(vault: Vault, name: string, type: string, polys: MultiPoly, space: string): Mutation[] | string {
+  const clean = name.trim();
+  if (!clean) return "Give it a name.";
+  if (/[\\/:*?"<>|#^[\]]/.test(clean)) return "A note name can't contain \\ / : * ? \" < > | # ^ [ or ].";
+  const folder = "Places";
+  const notePath = join(folder, `${clean}.md`);
+  if (vault.get(notePath)) return `${notePath} already exists.`;
+  const file = freeName(vault, folder, slug(clean), ".geojson");
+  const lines = [`type: ${type}`, ...(space !== vault.defaultSpace ? [`space: ${space}`] : []), `shape: "[[${file}]]"`];
+  return [
+    { kind: "create", path: join(folder, file), text: writeShapeFile({ shape: { kind: "area", polys }, space, props: {} }) },
+    { kind: "create", path: notePath, text: `---\n${lines.join("\n")}\n---\n# ${clean}\n` },
   ];
 }

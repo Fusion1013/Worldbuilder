@@ -1,0 +1,11 @@
+name: Biome
+extends: zone
+icon: tree
+color: "#4c9a5d"
+dates: { start: Began, end: Ended }
+fields:
+  biome: { type: enum, attribute: biome, provides: true }
+  terrain: { type: enum, attribute: terrain, provides: true }
+  climate: { type: enum, attribute: climate, provides: true }
+map:
+  area: { opacity: 0.2 }

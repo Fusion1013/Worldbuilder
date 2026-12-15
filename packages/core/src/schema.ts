@@ -22,6 +22,10 @@ export interface FieldDef {
   temporal?: "step" | "linear";
   /** Link line style on the map. */
   line?: { color?: string; dash?: boolean };
+  /** The vocabulary attribute this field feeds, when its name differs (GEOGRAPHY.md §3.2). */
+  attribute?: string;
+  /** Points inside the note's shape have this attribute value. */
+  provides?: boolean;
 }
 
 export interface TypeSchema {
@@ -41,6 +45,8 @@ export interface TypeSchema {
   renderer?: Renderer;
   /** How long a history marker stays (fading) after it ends: "1y", "30d". */
   linger?: string;
+  /** How the note's area shape is drawn: `map.area` (`hidden` areas show only when selected). */
+  area?: { opacity?: number; hidden?: boolean };
   errors: string[];
 }
 
@@ -75,6 +81,8 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
         if (f.secret === true) d.secret = true;
         if (f.temporal === "step" || f.temporal === "linear") d.temporal = f.temporal;
         if (f.line && typeof f.line === "object") d.line = { color: str(f.line.color), dash: f.line.dash === true };
+        d.attribute = str(f.attribute);
+        if (f.provides === true) d.provides = true;
       }
       s.fields.push(d);
     }
@@ -90,6 +98,8 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
   if (r) { if ((RENDERERS as readonly string[]).includes(r)) s.renderer = r as Renderer; else s.errors.push(`unknown renderer "${r}" (use ${RENDERERS.join(", ")})`); }
   const lg = raw.map?.linger;
   if (typeof lg === "string" || typeof lg === "number") s.linger = String(lg);
+  const ar = raw.map?.area;
+  if (ar && typeof ar === "object") s.area = { opacity: num(ar.opacity), hidden: ar.hidden === true ? true : ar.hidden === false ? false : undefined };
   return s;
 }
 
@@ -123,6 +133,7 @@ export class SchemaSet {
       if (s.dates) r.dates = { ...r.dates, ...defined(s.dates) };
       r.renderer = s.renderer ?? r.renderer;
       r.linger = s.linger ?? r.linger;
+      if (s.area) r.area = { ...r.area, ...defined(s.area) };
     }
     // own scalars win over inherited ones
     r.icon = own.icon ?? r.icon; r.color = own.color ?? r.color; r.template = own.template ?? r.template;
@@ -238,6 +249,8 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
     set([...base, "symmetric"], f.symmetric || undefined);
     set([...base, "secret"], f.secret || undefined);
     set([...base, "temporal"], f.temporal);
+    set([...base, "attribute"], f.attribute);
+    set([...base, "provides"], f.provides || undefined);
     const fn = doc.getIn(base);
     if (isMap(fn)) fn.flow = true;   // one line per field reads best
   }
@@ -272,6 +285,69 @@ color: "#8d99ae"
 fields:
   region: { type: link, target: [ region ], relation: "located in", temporal: step }
   shape: { type: shape, temporal: step }
+`,
+  zone: `name: Zone
+extends: place
+icon: tree
+color: "#7a9e7e"
+fields:
+  zone-priority: { type: number }
+  buffer: { type: number }
+map:
+  area: { opacity: 0.12 }
+`,
+  biome: `name: Biome
+extends: zone
+icon: tree
+color: "#4c9a5d"
+dates: { start: Began, end: Ended }
+fields:
+  biome: { type: enum, attribute: biome, provides: true }
+  terrain: { type: enum, attribute: terrain, provides: true }
+  climate: { type: enum, attribute: climate, provides: true }
+map:
+  area: { opacity: 0.2 }
+`,
+  geology: `name: Geology
+extends: zone
+icon: mountain
+color: "#8a7f72"
+fields:
+  geology: { type: enum, attribute: geology, provides: true }
+`,
+  "climate-zone": `name: Climate zone
+extends: zone
+icon: star
+color: "#5fa8d3"
+fields:
+  climate: { type: enum, attribute: climate, provides: true }
+map:
+  area: { hidden: true }
+`,
+  landmass: `name: Landmass
+extends: zone
+icon: mountain
+color: "#b08d57"
+fields:
+  island: { type: bool }
+map:
+  area: { hidden: true }
+`,
+  island: `name: Island
+extends: landmass
+icon: anchor
+color: "#c9a66b"
+fields:
+  part-of: { type: link, target: [ region ], relation: "part of" }
+`,
+  "water-body": `name: Water body
+extends: zone
+icon: wave
+color: "#3f88c5"
+fields:
+  water-kind: { type: enum, values: [ sea, lake, river, marsh ] }
+map:
+  area: { hidden: true }
 `,
   river: `name: River
 extends: place

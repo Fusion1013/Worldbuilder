@@ -1,4 +1,4 @@
-import { formatArea, formatLength, lineLength, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { formatArea, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
@@ -28,6 +28,8 @@ interface Props {
   onTool: (t: Tool) => void;
   /** Open the battle view (or its setup) for a history note. */
   onOpenBattle?: (path: string) => void;
+  /** Preview as players saw things at this session. */
+  onPreviewAt?: (sessionPath: string) => void;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -57,6 +59,17 @@ export function NotePanel(p: Props) {
     return { b, rel: [...new Set(rels)].join(", ") };
   });
   const childSpaces = vault.spacesAnchoredAt(note.path);
+  // reveals: a secret becomes known to players from a session on
+  const sessions = vault.time.sessions(vault.notes.values());
+  const revealed = note.data["revealed-in"];
+  const revealedTo = typeof revealed === "string" ? vault.resolve(linkName(revealed)) : undefined;
+  const isSession = vault.schemas.isA(note.type, "session");
+  const reveals = isSession ? revealsIn(vault, note) : [];
+  const secretCallouts = (body.match(/^\s*>\s*\[!secret\]/gim) ?? []).length;
+  const reveal = (sp: string) => {
+    const sn = vault.get(sp);
+    if (sn) void p.run(`Reveal ${note.title} in ${sn.title}`, [{ kind: "setProperty", path: note.path, key: "revealed-in", value: `[[${sn.title}]]` }]);
+  };
   const isMap = note.type === "map";
   // the note's own timeline: its span, dated changes, and history it takes part in
   const nt = vault.time.noteTime(note);
@@ -113,6 +126,36 @@ export function NotePanel(p: Props) {
             : scenario?.errors.length
               ? <><div className="hint">{scenario.errors.join("; ")}</div><button onClick={() => p.onOpenBattle!(note.path)}>Details</button></>
               : <button onClick={() => p.onOpenBattle!(note.path)} title="Units, keyframes and phases you can play like a video">⚔ Create scenario…</button>}
+        </section>
+      )}
+      {(secret || revealed !== undefined) && (
+        <section className="note-reveal" data-testid="note-reveal">
+          <h3>Players</h3>
+          {revealed !== undefined
+            ? <div className="time-row">
+                <span>Known to players from </span>
+                {revealedTo ? <button className="linkish" onClick={() => p.onOpen(revealedTo)}>{vault.get(revealedTo)!.title}</button> : <span className="hint">{String(revealed)} (no such session)</span>}
+                <span> on.</span>
+                <button className="subtle" onClick={() => void p.run(`Hide ${note.title} from players again`, [{ kind: "deleteProperty", path: note.path, key: "revealed-in" }])}>Hide again</button>
+              </div>
+            : <div className="time-row">
+                <span className="muted">Players don't know about this yet.</span>
+                {sessions.length > 0
+                  ? <select value="" aria-label="Reveal in session" data-testid="reveal-in" onChange={(e) => e.target.value && reveal(e.target.value)}>
+                      <option value="">Reveal in…</option>
+                      {[...sessions].reverse().map((n) => <option key={n.path} value={n.path}>{n.title}</option>)}
+                    </select>
+                  : <span className="muted"> Add a session note to reveal it in.</span>}
+              </div>}
+          {secretCallouts > 0 && <div className="muted small">{secretCallouts} secret callout{secretCallouts > 1 ? "s" : ""} in the text: reveal one by linking a session in its title, <code>&gt; [!secret] [[Session 4]]</code>.</div>}
+        </section>
+      )}
+      {isSession && (
+        <section className="note-reveal" data-testid="session-reveals">
+          <h3>Revealed this session</h3>
+          {reveals.length === 0 ? <div className="muted">Nothing yet. A secret note's <code>revealed-in</code> names the session it becomes known in.</div>
+            : reveals.map((r) => <button key={r.path} className="link" onClick={() => p.onOpen(r.path)}><span className="dot" style={{ background: colorOf(vault, r.type) }} />{r.title}</button>)}
+          {p.onPreviewAt && <div><button onClick={() => p.onPreviewAt!(note.path)} title="What players knew after this session">Preview as players saw it then</button></div>}
         </section>
       )}
       <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run}

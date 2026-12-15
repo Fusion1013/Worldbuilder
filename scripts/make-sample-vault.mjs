@@ -11,7 +11,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { STARTER_SCHEMAS } from "../packages/core/src/schema.ts";
-import { addItem, newArt, paintArea, parseScenario, polyArea, simplify, union, writeArt, writeScenario, writeShapeFile } from "../packages/core/src/index.ts";
+import { addItem, difference, newArt, paintArea, parseScenario, polyArea, simplify, STARTER_ENVIRONMENT, union, writeArt, writeScenario, writeShapeFile } from "../packages/core/src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const force = process.argv.includes("--force");
@@ -42,8 +42,12 @@ function height(x, y) {   // x, y in km
   // two landmasses: west continent and an eastern island chain
   const m1 = 1 - Math.hypot((x - 1500) / 1500, (y - 1500) / 1150);
   const m2 = 1 - Math.hypot((x - 3250) / 520, (y - 1300) / 900);
-  return h * 0.85 + Math.max(m1, m2) * 0.5 - 0.2;
+  let v = h * 0.85 + Math.max(m1, m2) * 0.5 - 0.2;
+  // the Merrow Strait splits the eastern chain into two isles
+  if (x > 2600) { const d = Math.abs(y - strait(x)); if (d < 26) v -= ((26 - d) / 26) * 0.55; }
+  return v;
 }
+function strait(x) { return 1490 + 45 * Math.sin(x / 120); }
 const SEA = 0.25;
 
 function png(w, h, rgb) {
@@ -109,6 +113,8 @@ function erathis(root) {
   write(root, "_worldbuilder/config.yaml", `# Worldbuilder settings for this vault
 default-space: world
 secret-folders: [GM]
+# GM-only on every note, besides schema fields marked secret (like a city's secret-agenda)
+secret-properties: [gm-notes]
 # time: dates are in this calendar (_worldbuilder/calendars/imperial.yaml)
 default-calendar: imperial
 present: "1040-04-15"
@@ -125,6 +131,9 @@ filters:
 spaces:
   world:
     units: km
+    # a rough latitude for the inspector: the equator runs south of the map
+    equator: 3600
+    pole-distance: 4000
   varn:
     units: m
     parent: world
@@ -182,7 +191,7 @@ spaces:
     "Kestrel Hold": { "garrison@0702": 120, "garrison@1036": 1600, "garrison@1039": 400 },
   };
   const places = [
-    ["Varn", "capital", vx, vy, { region: "[[Aldor]]", population: 84000, ruler: "[[Queen Isra]]", size: "metropolis", tags: ["major", "port"] }, "Capital of [[Aldor]] and seat of [[Queen Isra]]. River trade comes down from [[Greyford]] and [[Kestrel Hold]]."],
+    ["Varn", "capital", vx, vy, { region: "[[Aldor]]", population: 84000, ruler: "[[Queen Isra]]", size: "metropolis", tags: ["major", "port"], "secret-agenda": "The harbour watch is paid by the smugglers", "gm-notes": "The party owes the harbourmaster a favour" }, "Capital of [[Aldor]] and seat of [[Queen Isra]]. River trade comes down from [[Greyford]] and [[Kestrel Hold]]."],
     ["Greyford", "city", 1460, 1180, { region: "[[Aldor]]", population: 17000, size: "city", allies: ["[[Varn]]"] }, "Ford town on the Grey. Grain for [[Varn]]."],
     ["Kestrel Hold", "fortress", 1020, 900, { region: "[[Aldor]]", garrison: 400 }, "Mountain fortress guarding the northern pass toward [[Duskmere]]."],
     ["Duskmere", "town", 760, 700, { region: "[[The Marches]]", population: 4200 }, "Fen town. Smugglers trade with [[Port Salen]]."],
@@ -194,7 +203,7 @@ spaces:
     ["Coral Reach", "town", 3400, 1700, { region: "[[Thessan Isles]]", population: 3000, tags: ["port"] }, "Pearl divers. Ferries to [[Thessa]]."],
     ["Saltcliff", "village", 3050, 860, { region: "[[Thessan Isles]]" }, "Lighthouse village north of [[Thessa]]."],
     ["Mount Ember", "landmark", 1250, 1100, {}, "Dormant volcano between [[Varn]] and [[Kestrel Hold]]."],
-    ["Smugglers' Cove", "landmark", 700, 820, { secret: true }, "Hidden landing used by the [[Duskmere]] smugglers. Players haven't found it yet."],
+    ["Smugglers' Cove", "landmark", 700, 820, { secret: true, "revealed-in": "[[Session 3]]" }, "Hidden landing used by the [[Duskmere]] smugglers. The party found it in Session 3."],
     ["Aldor", "region", 1300, 1350, { ruler: "[[Queen Isra]]" }, "The heartland kingdom. Capital: [[Varn]]."],
     ["The Marches", "region", 720, 1150, {}, "Lawless western borderlands between [[Aldor]] and the sea."],
     ["Thessan Isles", "region", 3250, 1300, { ruler: "[[Doge Merrow]]" }, "Island chain ruled from [[Thessa]]."],
@@ -229,7 +238,7 @@ spaces:
     write(root, `Places/Varn/Drowned Lantern/${name}.md`, fm({ type: "room", space: "drowned-lantern", coords: [x, y], ...extra2 }) + `# ${name}\n\n${body}\n`);
 
   write(root, "People/Queen Isra.md", fm({ type: "character", "fc-date": "0985-02-11", aliases: ["The Tide Queen"], home: "[[Palace of Varn]]", faction: "[[House Aldor]]" }) +
-    "# Queen Isra\n\nRuler of [[Aldor]] from [[Varn]]. Distrusts [[Doge Merrow]].\n\n> [!secret] GM only\n> She is secretly funding the smugglers of [[Duskmere]].\n");
+    "# Queen Isra\n\nRuler of [[Aldor]] from [[Varn]]. Distrusts [[Doge Merrow]].\n\n> [!secret] GM only\n> She is secretly funding the smugglers of [[Duskmere]].\n\n> [!secret] Revealed in [[Session 5]]\n> She has a twin in [[Thessa]], raised by the Concord.\n\n%% Plan: the twin turns up at the treaty. %%\n");
   write(root, "People/Doge Merrow.md", fm({ type: "character", "fc-date": "0990", home: "[[Thessa]]", faction: "[[The Silver Concord]]" }) +
     "# Doge Merrow\n\nElected ruler of [[Thessa]].\n");
   write(root, "People/Old Hesk.md", fm({ type: "character", home: "[[The Drowned Lantern]]" }) + "# Old Hesk\n\nRuns [[The Drowned Lantern]]. Knows everyone on the docks.\n");
@@ -239,8 +248,65 @@ spaces:
     "# Smuggling Ring\n\nEverything in the GM folder is GM-only (see `secret-folders` in the config). Runs goods from [[Smugglers' Cove]] through [[Duskmere]] to [[Port Salen]], funded by [[Queen Isra]].\n");
   write(root, "Welcome.md", "# Welcome to Erathis\n\nA small sample world for Worldbuilder. Open this folder in Obsidian too: both apps edit the same files.\n\n- Start at [[Varn]] or the [[Erathis]] map. Double-click Varn to drill into [[Varn City]], then the Drowned Lantern.\n- Places have `type`, `space` and `coords` properties. Types are described in `_worldbuilder/types/`.\n- Try the filter box: `population >= 10000`, `tag:port`, `region = [[Aldor]]`.\n- Press play on the time bar under the map: 500 years of Erathis go by. Open the Timeline view to see it all at once.\n\n## Recent history\n\n```dataview\nTABLE fc-date AS \"When\", at AS \"Where\"\nFROM \"History\"\nWHERE fc-date >= \"1036\"\nSORT fc-date ASC\n```\n");
   const geoCount = geography(root, where);
+  const envCount = environment(root, where);
   const battleCount = battles(root, where);
-  return 5 + places.length + varnPlaces.length + rooms.length + 8 + historyCount + geoCount + battleCount;
+  return 5 + places.length + varnPlaces.length + rooms.length + 8 + historyCount + geoCount + envCount + battleCount;
+}
+
+// ---------- environment (Phase 7a): land, water, islands, biomes and geology as zone notes ----------
+
+function environment(root, where) {
+  let count = 0;
+  const note = (path, props, body) => { write(root, path, fm(props) + body); count++; };
+  const area = (name, polys) => { write(root, `Places/Environment/${name}.geojson`, shapeFile(polys)); return `[[${name}.geojson]]`; };
+  write(root, "_worldbuilder/environment.yaml", STARTER_ENVIRONMENT);
+  const C = 20, tol = 15, min = 4000;
+  const north = (x, y) => x >= 2600 && isLand(x, y) && y < strait(x);
+  const south = (x, y) => x >= 2600 && isLand(x, y) && y >= strait(x);
+  const west = (x, y) => x < 2600 && isLand(x, y);
+  const continent = areaOf(west, C, tol, min), thessa = areaOf(north, C, tol, min), merrow = areaOf(south, C, tol, min);
+  // land and water: marked by notes, never read from the map art
+  note("Places/Environment/The Western Continent.md", { type: "landmass", space: "world", shape: area("the-western-continent", continent) },
+    "# The Western Continent\n\nThe mainland: [[Aldor]] and [[The Marches]].\n");
+  note("Places/Environment/Isle of Thessa.md", { type: "island", space: "world", shape: area("isle-of-thessa", thessa), "part-of": "[[Thessan Isles]]" },
+    "# Isle of Thessa\n\nThe northern isle, with [[Thessa]] and [[Saltcliff]].\n");
+  note("Places/Environment/Isle of Merrow.md", { type: "island", space: "world", shape: area("isle-of-merrow", merrow), "part-of": "[[Thessan Isles]]" },
+    "# Isle of Merrow\n\nThe southern isle across the Merrow Strait, with [[Coral Reach]]. Jungle covered it until [[The Ember Fires]].\n");
+  const land = union([continent, thessa, merrow]);
+  const box = (x0, x1) => [[[[x0, 0], [x1, 0], [x1, H], [x0, H]]]];
+  const round = (mp) => mp.map((poly) => poly.map((r) => r.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10])));
+  note("Places/Environment/The Western Ocean.md", { type: "water-body", "water-kind": "sea", space: "world", shape: area("the-western-ocean", round(difference(box(0, 2300), land))) },
+    "# The Western Ocean\n");
+  note("Places/Environment/Sea of Thessa.md", { type: "water-body", "water-kind": "sea", space: "world", shape: area("sea-of-thessa", round(difference(box(2300, W), land))) },
+    "# Sea of Thessa\n\nIncludes the Merrow Strait between the two isles.\n");
+  // biomes: the jungle that burned, a forest copied from the atlas art, the fens
+  note("Places/Environment/Emberwood.md", { type: "biome", space: "world", shape: area("emberwood", areaOf((x, y) => south(x, y) && height(x, y) > SEA + 0.03, C, tol, 3000, 2)),
+    biome: "tropical-jungle", climate: "tropical", "fc-end": "1020-07" }, "# Emberwood\n\nDense jungle on the [[Isle of Merrow]], until [[The Ember Fires]] burned it in 1020.\n");
+  const forestArt = (x, y) => { const h = height(x, y); return x < 2600 && h > SEA + 0.04 && h <= 0.42 && noise(x / 180 + 40, y / 180) > 0.56; };
+  note("Places/Environment/The Greywood.md", { type: "biome", space: "world", shape: area("the-greywood", areaOf(forestArt, C, tol, 3000, 2)), biome: "broadleaf" },
+    "# The Greywood\n\nThe broadleaf forests of the mainland. Its outline was copied once from the forest painted on the Atlas.\n");
+  const [dx, dy] = where.Duskmere;
+  note("Places/Environment/Duskmere Fens.md", { type: "biome", space: "world", shape: area("duskmere-fens", areaOf((x, y) => west(x, y) && Math.hypot(x - dx, y - dy) < 95, C, tol, 1000, 2)),
+    biome: "fen", terrain: "marsh" }, "# Duskmere Fens\n\nReed beds and black water around [[Duskmere]].\n");
+  note("Places/Environment/The Kestrel Heights.md", { type: "zone", space: "world", shape: area("the-kestrel-heights", areaOf((x, y) => west(x, y) && height(x, y) > 0.47, C, tol, 3000, 2)),
+    "env-terrain": "hills" }, "# The Kestrel Heights\n\nThe hill country of the mainland. A plain zone: it provides `env-terrain` without a schema.\n");
+  const [ex, ey] = where["Mount Ember"];
+  note("Places/Environment/The Ember Caldera.md", { type: "geology", space: "world", shape: area("the-ember-caldera", areaOf((x, y) => Math.hypot(x - ex, y - ey) < 55, 10, 6, 500)),
+    geology: "basalt", "env-terrain": "mountains", "env-magic": 6 }, "# The Ember Caldera\n\nBlack basalt around [[Mount Ember]]. Its `magic` is a secret attribute: the GM sees it, players never do.\n");
+  // GM-only: a ley line under Merrow
+  const [cx, cy] = where["Coral Reach"];
+  note("GM/The Ember Ley.md", { type: "zone", space: "world", shape: area("the-ember-ley", areaOf((x, y) => south(x, y) && Math.hypot(x - cx + 80, y - cy + 60) < 130, C, tol, 1000, 2)),
+    "env-magic": 9 }, "# The Ember Ley\n\nGM only. The fires of 1020 were no accident: the ley under Merrow woke.\n");
+  // the region's own climate and biome, for where no biome zone says otherwise
+  const addProps = (path, props) => {
+    const p = join(root, path);
+    const text = readFileSync(p, "utf8");
+    writeFileSync(p, text.replace(/\n---\n/, `\n${Object.entries(props).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n`));
+  };
+  addProps("Places/Thessan Isles.md", { "env-climate": "tropical", "env-biome": "forest" });
+  note("History/The Ember Fires.md", { type: "event", space: "world", coords: [Math.round(cx - 80), Math.round(cy - 60)], "fc-date": "1020-07-12", "fc-end": "1020-08-30" },
+    "# The Ember Fires\n\nSeven weeks of fire on the [[Isle of Merrow]]. [[Emberwood]] was gone by autumn.\n");
+  return count;
 }
 
 // ---------- time ----------

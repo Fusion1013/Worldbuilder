@@ -1,0 +1,8 @@
+name: Landmass
+extends: zone
+icon: mountain
+color: "#b08d57"
+fields:
+  island: { type: bool }
+map:
+  area: { hidden: true }
