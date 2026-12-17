@@ -607,3 +607,26 @@ button.linkish:hover { text-decoration: underline; }
 .loc-actions { display: flex; gap: 8px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .link.inline { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; margin: 0; }
 .art-zone { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+
+/* ---------- Phase 7b: distributions ---------- */
+.loc-ranges { display: flex; justify-content: flex-end; margin: -2px 0 2px; }
+.loc-group-name { color: var(--muted); font-size: 11px; text-transform: capitalize; margin-top: 4px; }
+.loc-found { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: baseline; padding: 1px 0; }
+.loc-clause { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.abundance { font-size: 11px; border-radius: 999px; padding: 0 7px; background: #2a9d8f33; color: #8fe3d6; white-space: nowrap; }
+.abundance.ab-abundant { background: #2a9d8f55; }
+.abundance.ab-uncommon { background: #e9c46a26; color: #f0d58f; }
+.abundance.ab-rare, .abundance.ab-very-rare { background: #e76f5126; color: #f4a28c; }
+.loc-query { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-top: 4px; word-break: break-word; }
+.prop-where { display: flex; flex-direction: column; gap: 3px; margin: 2px 0 6px; }
+.prop-where .hint { margin-left: 0; }
+.where-tools { display: flex; gap: 6px; justify-content: flex-end; }
+.where-clause { display: flex; flex-direction: column; gap: 2px; }
+.where-input { display: flex; gap: 4px; }
+.where-input input { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.where-input input.bad { border-color: var(--danger); }
+.where-sug { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.where-sug button { padding: 0 7px; font-size: 11.5px; border-radius: 999px; }
+.warn-text { color: #f5d08a; }
+.where-range { line-height: 1.5; }
+.prop-where.ghost .where-input input::placeholder { color: #5b636c; }

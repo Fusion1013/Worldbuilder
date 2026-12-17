@@ -1,4 +1,4 @@
-import type { Vault } from "@worldbuilder/core";
+import { distributionNotes, type Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import type { LayerState, LinkSettings } from "./MapView.tsx";
 import { colorOf } from "./mapstyle.ts";
@@ -62,5 +62,36 @@ export function LinksPanel({ links, onChange }: { links: LinkSettings; onChange:
         <div className="muted small">Relations are styled by their type schema. Hover a line to see it; click to open the note it comes from.</div>
       </Popover>
     </div>
+  );
+}
+
+const RANGE_COLORS = ["#e76f51", "#2a9d8f", "#e9c46a", "#9b5de5", "#00bbf9", "#f15bb5", "#8ab17d", "#f4a261"];
+/** A stable color per shown range (by position in the list). */
+export const rangeColor = (i: number) => RANGE_COLORS[i % RANGE_COLORS.length];
+
+/** Range layers (GEOGRAPHY.md §9.1): pick notes with a found-in and see where they're found, at the time cursor. */
+export function RangesPanel({ vault, version, ranges, onChange }: { vault: Vault; version: number; ranges: string[]; onChange: (r: string[]) => void }) {
+  void version;
+  const notes = distributionNotes(vault);
+  const shown = ranges.filter((r) => vault.get(r));
+  if (!notes.length && !shown.length) return null;
+  return (
+    <Popover label={shown.length ? `Ranges (${shown.length})` : "Ranges"} active={shown.length > 0} wide>
+      <div className="layer-list" data-testid="ranges-panel">
+        {notes.map((n) => {
+          const i = shown.indexOf(n.path);
+          return (
+            <label key={n.path} className="layer-row">
+              <input type="checkbox" checked={i >= 0} aria-label={`Show the range of ${n.title}`}
+                onChange={() => onChange(i >= 0 ? shown.filter((x) => x !== n.path) : [...shown, n.path])} />
+              <span className="dot" style={{ background: i >= 0 ? rangeColor(i) : colorOf(vault, n.type), opacity: i >= 0 ? 1 : 0.5 }} />
+              <span className="layer-name">{n.title} <span className="count">{n.type}</span></span>
+            </label>
+          );
+        })}
+      </div>
+      {shown.length > 0 && <button className="linkish" onClick={() => onChange([])}>Hide all</button>}
+      <div className="muted small">Ranges follow the time cursor. Paler, dashed areas are rarer.</div>
+    </Popover>
   );
 }

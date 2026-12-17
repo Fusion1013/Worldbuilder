@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
-  cellLabel, formatArea, formatLength, gridCell, historyHere, nearbyNotes, nearestPlace, valuePath,
-  type AttrSource, type AttrValue, type Cursor, type GridKind, type Pt, type Vault,
+  cellLabel, formatArea, formatLength, gridCell, historyHere, localityQueryParts, matchHere, nearbyNotes, nearestPlace, valuePath,
+  type AttrSource, type AttrValue, type Cursor, type DistMatch, type GridKind, type Pt, type Vault,
 } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 
@@ -27,13 +27,28 @@ interface Props {
   onNewNoteHere?: (space: string, x: number, y: number) => void;
   onSetupEnvironment?: () => void;
   onStatus: (text: string, kind?: "error") => void;
+  /** Distribution notes whose ranges are drawn on the map. */
+  ranges: string[];
+  onRanges: (paths: string[]) => void;
+  /** "Pick from map": a note's where field waiting for a clause built here. */
+  pick?: { path: string; key: string } | null;
+  onAddClause?: (path: string, key: string, clause: string) => void;
+  onCancelPick?: () => void;
 }
 
-type SectionId = "place" | "land" | "nearby" | "history";
+type SectionId = "place" | "land" | "life" | "resources" | "hazards" | "nearby" | "history" | "query";
+const FOUND_SECTIONS: { id: SectionId; label: string }[] = [{ id: "life", label: "Life" }, { id: "resources", label: "Resources" }, { id: "hazards", label: "Hazards" }];
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or disabled */ } },
 };
+
+/** Which section lists a found note: its type's `locality.section`, else Life. */
+function sectionOf(vault: Vault, m: DistMatch): SectionId {
+  const s = vault.schemas.resolve(vault.get(m.note)?.type ?? "")?.locality?.section;
+  return s === "resources" || s === "hazards" ? s : "life";
+}
+const plural = (w: string) => (/(s|sh|ch|x)$/.test(w) ? w + "es" : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + "ies" : w === "people" || w === "fungus" ? (w === "fungus" ? "fungi" : w) : w + "s");
 
 /** The inspector's sidebar (GEOGRAPHY.md §5.2): what is true at one point, at the time cursor, with sources. */
 export function LocalityPanel(p: Props) {
@@ -44,7 +59,10 @@ export function LocalityPanel(p: Props) {
   const near = useMemo(() => nearestPlace(vault, space, at, cursor), [vault, p.version, space, at, cursor]);
   const nearby = useMemo(() => nearbyNotes(vault, space, at, cursor, p.radius).filter((x) => x.note !== p.note).slice(0, 12), [vault, p.version, space, at, cursor, p.radius, p.note]);
   const hist = useMemo(() => historyHere(vault, space, at, p.radius), [vault, p.version, space, at, p.radius]);
-  const [open, setOpenRaw] = useState<Record<SectionId, boolean>>(() => ({ place: true, land: true, nearby: true, history: true, ...store.get(`wb.locality:${p.root}`, {}) }));
+  const found = useMemo(() => matchHere(vault, loc), [vault, p.version, loc]);
+  const parts = useMemo(() => localityQueryParts(vault, loc), [vault, p.version, loc]);
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [open, setOpenRaw] = useState<Record<SectionId, boolean>>(() => ({ place: true, land: true, life: true, resources: true, hazards: true, nearby: true, history: true, query: false, ...store.get(`wb.locality:${p.root}`, {}) }));
   const toggle = (s: SectionId) => { const next = { ...open, [s]: !open[s] }; setOpenRaw(next); store.set(`wb.locality:${p.root}`, next); };
   const [showUnknown, setShowUnknown] = useState(false);
 
@@ -110,10 +128,12 @@ export function LocalityPanel(p: Props) {
   const ownership = hist.ownership.length > 1 || hist.ownership.some((o) => Number.isFinite(o.from) || Number.isFinite(o.to)) ? hist.ownership : [];
   const onWater = loc.surface?.value === "water";
 
+  // picking a clause for a note opens the query box
+  const isOpen = (id: SectionId) => open[id] || (id === "query" && !!p.pick);
   const section = (id: SectionId, label: string, count: number | undefined, children: React.ReactNode) => (
     <section className="loc-section" data-testid={`loc-${id}`}>
-      <h3><button className="linkish" onClick={() => toggle(id)} aria-expanded={open[id]}>{open[id] ? "▾" : "▸"} {label}{count !== undefined ? ` (${count})` : ""}</button></h3>
-      {open[id] && children}
+      <h3><button className="linkish" onClick={() => toggle(id)} aria-expanded={isOpen(id)}>{isOpen(id) ? "▾" : "▸"} {label}{count !== undefined ? ` (${count})` : ""}</button></h3>
+      {isOpen(id) && children}
     </section>
   );
 
@@ -170,6 +190,31 @@ export function LocalityPanel(p: Props) {
         {voc.errors.length > 0 && <div className="hint">environment.yaml: {voc.errors.join("; ")}</div>}
       </>)}
 
+      {FOUND_SECTIONS.map(({ id, label }) => {
+        const mine = found.filter((m) => sectionOf(vault, m) === id);
+        if (!mine.length && id !== "life") return null;
+        const groupKey = (m: DistMatch) => { const g = vault.schemas.resolve(vault.get(m.note)?.type ?? "")?.locality?.groupBy; const v = g ? vault.time.valueAt(vault.get(m.note)!, g, cursor) : undefined; return typeof v === "string" ? v : ""; };
+        const groups = [...new Set(mine.map(groupKey))].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
+        const paths = mine.map((m) => m.note);
+        const allShown = paths.length > 0 && paths.every((x) => p.ranges.includes(x));
+        return <Fragment key={id}>{section(id, label, mine.length, <>
+          {mine.length === 0 && <div className="muted">Nothing here says it's found here. A note's <code>found-in</code> (a where-query) puts it in this list wherever the query holds; <b>Copy as query</b> below gives you one for this spot.</div>}
+          {mine.length > 0 && <div className="loc-ranges"><button className="chip" data-testid={`show-ranges-${id}`} onClick={() => p.onRanges(allShown ? p.ranges.filter((x) => !paths.includes(x)) : [...new Set([...p.ranges, ...paths])])}>{allShown ? "Hide ranges" : "Show ranges"}</button></div>}
+          {groups.map((g) => (
+            <div key={g} className="loc-group">
+              {g && <div className="loc-group-name">{plural(g)}</div>}
+              {mine.filter((m) => groupKey(m) === g).map((m) => (
+                <div key={m.note} className="loc-found" data-testid="loc-found">
+                  {link(m.note)}
+                  <span className={"abundance ab-" + m.abundance}>{m.abundance}</span>
+                  <span className="loc-clause muted" title={`Matched: ${m.clause}`}>{m.clause}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </>)}</Fragment>;
+      })}
+
       {section("nearby", "Nearby", nearby.length, <>
         {nearby.length === 0 && <div className="muted">Nothing within {len(p.radius)}.</div>}
         {nearby.map((x) => <div key={x.note} className="loc-near">{link(x.note)} <span className="muted">{x.distance < 1e-6 ? "here" : `${len(x.distance)} ${x.direction}`}</span></div>)}
@@ -196,6 +241,24 @@ export function LocalityPanel(p: Props) {
         ))}
         {hist.events.length === 0 && hist.battlefields.length === 0 && ownership.length === 0 && <div className="muted">Nothing recorded within {len(p.radius)}.</div>}
       </>)}
+
+      {(() => {
+        const on = (id: string, def: boolean) => picked[id] ?? def;
+        const q = parts.filter((x) => on(x.id, x.on)).map((x) => x.text).join(" and ");
+        const pickNote = p.pick ? vault.get(p.pick.path) : undefined;
+        return section("query", p.pick ? `Add to ${pickNote?.title ?? "note"} › ${p.pick.key}` : "Copy as query", undefined, <>
+          {parts.length === 0 && <div className="muted">Nothing here to build a query from yet.</div>}
+          {parts.map((x) => (
+            <label key={x.id} className="pick-row"><input type="checkbox" checked={on(x.id, x.on)} onChange={(e) => setPicked({ ...picked, [x.id]: e.target.checked })} /> <code>{x.text}</code></label>
+          ))}
+          {q && <div className="loc-query" data-testid="loc-query"><code>{q}</code></div>}
+          <div className="loc-actions">
+            {p.pick && p.onAddClause && <button className="primary" disabled={!q} data-testid="add-clause" onClick={() => p.onAddClause!(p.pick!.path, p.pick!.key, q)}>Add to {pickNote?.title ?? "note"}</button>}
+            <button disabled={!q} onClick={() => { void navigator.clipboard?.writeText(q); p.onStatus("Copied the query: paste it into a found-in property"); }}>Copy</button>
+            {p.pick && p.onCancelPick && <button className="linkish" onClick={p.onCancelPick}>Cancel</button>}
+          </div>
+        </>);
+      })()}
 
       {p.onNewNoteHere && (
         <div className="loc-actions">

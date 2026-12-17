@@ -96,7 +96,7 @@ function fm(props) {
     return `${k}: ${q(v)}`;
   };
   // links, text with : or #, and dates ("0562" would read as a number) are quoted, as Calendarium wants
-  const q = (v) => typeof v === "string" && (/^\[\[/.test(v) || /[:#@]/.test(v) || /^[\d-]+$/.test(v)) ? JSON.stringify(v) : String(v);
+  const q = (v) => typeof v === "string" && (/^[[{]/.test(v) || /[:#@]/.test(v) || /^[\d-]+$/.test(v)) ? JSON.stringify(v) : String(v);
   return `---\n${Object.entries(props).filter(([, v]) => v !== undefined).map(line).join("\n")}\n---\n`;
 }
 
@@ -248,7 +248,7 @@ spaces:
     "# Smuggling Ring\n\nEverything in the GM folder is GM-only (see `secret-folders` in the config). Runs goods from [[Smugglers' Cove]] through [[Duskmere]] to [[Port Salen]], funded by [[Queen Isra]].\n");
   write(root, "Welcome.md", "# Welcome to Erathis\n\nA small sample world for Worldbuilder. Open this folder in Obsidian too: both apps edit the same files.\n\n- Start at [[Varn]] or the [[Erathis]] map. Double-click Varn to drill into [[Varn City]], then the Drowned Lantern.\n- Places have `type`, `space` and `coords` properties. Types are described in `_worldbuilder/types/`.\n- Try the filter box: `population >= 10000`, `tag:port`, `region = [[Aldor]]`.\n- Press play on the time bar under the map: 500 years of Erathis go by. Open the Timeline view to see it all at once.\n\n## Recent history\n\n```dataview\nTABLE fc-date AS \"When\", at AS \"Where\"\nFROM \"History\"\nWHERE fc-date >= \"1036\"\nSORT fc-date ASC\n```\n");
   const geoCount = geography(root, where);
-  const envCount = environment(root, where);
+  const envCount = environment(root, where) + distributions(root, where);
   const battleCount = battles(root, where);
   return 5 + places.length + varnPlaces.length + rooms.length + 8 + historyCount + geoCount + envCount + battleCount;
 }
@@ -306,6 +306,40 @@ function environment(root, where) {
   addProps("Places/Thessan Isles.md", { "env-climate": "tropical", "env-biome": "forest" });
   note("History/The Ember Fires.md", { type: "event", space: "world", coords: [Math.round(cx - 80), Math.round(cy - 60)], "fc-date": "1020-07-12", "fc-end": "1020-08-30" },
     "# The Ember Fires\n\nSeven weeks of fire on the [[Isle of Merrow]]. [[Emberwood]] was gone by autumn.\n");
+  return count;
+}
+
+// ---------- distributions (Phase 7b): where things are found, as where-queries ----------
+
+function distributions(root, where) {
+  let count = 0;
+  const note = (path, props, body) => { write(root, path, fm(props) + body); count++; };
+  // a village in the jungle (found by searching near Coral Reach for high ground on Merrow)
+  const [cx, cy] = where["Coral Reach"];
+  let vill = null;
+  for (let r = 60; r < 400 && !vill; r += 10) for (let a = 0; a < 360 && !vill; a += 15) {
+    const x = Math.round(cx + r * Math.cos((a * Math.PI) / 180)), y = Math.round(cy + r * Math.sin((a * Math.PI) / 180));
+    if (x >= 2600 && isLand(x, y) && y >= strait(x) + 40 && height(x, y) > SEA + 0.08) vill = [x, y];
+  }
+  note("Places/Emberhollow.md", { type: "village", space: "world", coords: vill, region: "[[Thessan Isles]]", "fc-date": "0850" },
+    "# Emberhollow\n\nA village of leaf-pickers in [[Emberwood]], on the [[Isle of Merrow]].\n");
+  note("Life/Emberleaf.md", { type: "species", kind: "plant", "found-in": "island and biome is jungle and within [[Thessan Isles]]", abundance: "common" },
+    "# Emberleaf\n\nA broad red leaf that smoulders when crushed. Picked in [[Emberwood]] for the lamps of [[Thessa]].\n\nIts `found-in` is a where-query: the inspector lists it wherever the query holds, and the range layer draws where that is.\n");
+  note("Life/Isle macaque.md", { type: "species", kind: "animal", "found-in": ["range [[Emberleaf]]", "[uncommon] island and biome is forest"] },
+    "# Isle macaque\n\nFollows the [[Emberleaf]] harvest; scarcer in the plain forest.\n");
+  note("Life/Greywood deer.md", { type: "species", kind: "animal", "found-in": "mainland and biome is temperate-forest" },
+    "# Greywood deer\n\nRed deer of [[The Greywood]].\n");
+  note("Life/Fen lantern.md", { type: "species", kind: "monster", "found-in": "[uncommon] biome is wetland", abundance: "uncommon" },
+    "# Fen lantern\n\nA drifting light over [[Duskmere Fens]]. Don't follow it.\n");
+  note("Life/Reef wyrm.md", { type: "species", kind: "monster", "found-in": "[rare] sea and within 40 of coast and within 320 of [[Coral Reach]]" },
+    "# Reef wyrm\n\nCoils in the shallows off the [[Isle of Merrow]], south of [[Coral Reach]]. Its range needs sampling: the coastline is too long to buffer exactly.\n");
+  note("Life/Ash beetle.md", { type: "species", kind: "animal", "found-in": "within 90 of [[Mount Ember]]", "not-found-in": "geology = basalt" },
+    "# Ash beetle\n\nLives in the ash soils around [[Mount Ember]], but not on the bare basalt of the caldera.\n");
+  note("Life/Ember basalt.md", { type: "resource", "found-in": "geology = basalt" }, "# Ember basalt\n\nBuilding stone from [[The Ember Caldera]].\n");
+  note("Life/Ashfall.md", { type: "hazard", "found-in": "within 140 of [[Mount Ember]]", abundance: "rare" }, "# Ashfall\n\nWhen [[Mount Ember]] stirs, ash falls this far.\n");
+  note("Life/Jungle fever.md", { type: "hazard", "found-in": "biome is jungle or biome is wetland", abundance: "uncommon" }, "# Jungle fever\n\nCaught in [[Emberwood]] and the fens.\n");
+  note("GM/Ley moth.md", { type: "species", kind: "monster", "found-in": "magic > 7" },
+    "# Ley moth\n\nGM only. Drawn to the woken ley under Merrow: its `found-in` uses the secret `magic` attribute.\n");
   return count;
 }
 

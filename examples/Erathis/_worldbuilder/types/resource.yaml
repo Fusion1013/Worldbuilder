@@ -1,0 +1,8 @@
+name: Resource
+icon: gem
+color: "#e9c46a"
+fields:
+  found-in: { type: where, multiple: true }
+  not-found-in: { type: where, multiple: true }
+  abundance: { type: enum, values-from: abundance }
+locality: { section: resources }

@@ -27,6 +27,15 @@ export interface QueryContext {
   time?: QueryTime;
   /** Geometry: without it, `within` is an error. */
   geo?: QueryGeo;
+  /** The environment (GEOGRAPHY.md §6.3): without it, `here(…)` and `in-range` are errors. */
+  env?: QueryEnv;
+}
+
+export interface QueryEnv {
+  /** `here(where-query)`: a predicate on notes, tested at each note's location, or an error. */
+  here(whereSrc: string): Predicate | string;
+  /** `in-range [[Y]]`: notes located inside Y's distribution, or an error. */
+  inRange(target: string): Predicate | string;
 }
 
 export interface QueryGeo {
@@ -51,7 +60,7 @@ export interface QueryTime {
 export type Predicate = (n: NoteRecord) => boolean;
 export type CompiledQuery = { ok: true; test: Predicate; empty: boolean } | { ok: false; error: string; at: number };
 
-type Tok =
+export type Tok =
   | { k: "("; at: number } | { k: ")"; at: number } | { k: ","; at: number }
   | { k: "op"; v: string; at: number }
   | { k: "link"; v: string; at: number }
@@ -59,12 +68,12 @@ type Tok =
   | { k: "num"; v: number; at: number }
   | { k: "word"; v: string; at: number };
 
-class QueryError extends Error {
+export class QueryError extends Error {
   at: number;
   constructor(msg: string, at: number) { super(msg); this.at = at; }
 }
 
-function lex(src: string): Tok[] {
+export function lex(src: string): Tok[] {
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {
@@ -95,7 +104,74 @@ function lex(src: string): Tok[] {
   return out;
 }
 
-const KEYWORDS = new Set(["and", "or", "not"]);
+/** A token cursor shared by the filter language and where-queries (GEOGRAPHY.md §6.2). */
+export class TokStream {
+  i = 0;
+  readonly toks: Tok[];
+  readonly src: string;
+  constructor(toks: Tok[], src: string) { this.toks = toks; this.src = src; }
+  peek(): Tok | undefined { return this.toks[this.i]; }
+  next(): Tok | undefined { return this.toks[this.i++]; }
+  isWord(t: Tok | undefined, w: string): boolean { return t?.k === "word" && t.v.toLowerCase() === w; }
+  fail(msg: string, t: Tok | undefined = this.peek()): never { throw new QueryError(msg, t?.at ?? this.src.length); }
+  /** Consume "( … )" and return the source text inside it (for a nested language). */
+  group(what: string): string {
+    const open = this.peek();
+    if (open?.k !== "(") this.fail(`${what} needs parentheses, like ${what}(…)`, open);
+    let depth = 0;
+    for (let j = this.i; j < this.toks.length; j++) {
+      const t = this.toks[j];
+      if (t.k === "(") depth++;
+      else if (t.k === ")" && --depth === 0) { this.i = j + 1; return this.src.slice(open!.at + 1, t.at); }
+    }
+    return this.fail(`${what}( isn't closed`, open);
+  }
+}
+
+export interface BoolOps<T> { and(xs: T[]): T; or(xs: T[]): T; not(x: T): T }
+
+/**
+ * The boolean layer of both languages: `or`, `and` (or plain juxtaposition), `not` and
+ * parentheses around terms that `term` parses. Throws QueryError.
+ */
+export function parseBoolean<T>(s: TokStream, term: () => T, ops: BoolOps<T>): T {
+  const primary = (): T => {
+    const t = s.peek();
+    if (!t) s.fail("the query ends too early");
+    if (t!.k === "(") {
+      s.next();
+      const e = or();
+      if (s.peek()?.k !== ")") s.fail("a ( isn't closed");
+      s.next();
+      return e;
+    }
+    return term();
+  };
+  const unary = (): T => {
+    if (s.isWord(s.peek(), "not")) { s.next(); return ops.not(unary()); }
+    return primary();
+  };
+  const and = (): T => {
+    const parts = [unary()];
+    for (;;) {
+      const t = s.peek();
+      if (!t || t.k === ")" || s.isWord(t, "or")) break;
+      if (s.isWord(t, "and")) { s.next(); if (!s.peek()) s.fail('"and" needs something after it'); }
+      parts.push(unary());
+    }
+    return parts.length === 1 ? parts[0] : ops.and(parts);
+  };
+  const or = (): T => {
+    const parts = [and()];
+    while (s.isWord(s.peek(), "or")) { s.next(); if (!s.peek()) s.fail('"or" needs something after it'); parts.push(and()); }
+    return parts.length === 1 ? parts[0] : ops.or(parts);
+  };
+  const e = or();
+  if (s.i < s.toks.length) s.fail(s.toks[s.i].k === ")" ? "there's a ) without a (" : "unexpected text", s.toks[s.i]);
+  return e;
+}
+
+export const KEYWORDS = new Set(["and", "or", "not"]);
 const LATER: Record<string, string> = {};
 const TIME_WORDS = new Set(["active", "between", "during", "before", "after"]);
 
@@ -131,14 +207,14 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
   let toks: Tok[];
   try { toks = lex(src); } catch (e) { return { ok: false, error: (e as Error).message, at: (e as QueryError).at ?? 0 }; }
   if (!toks.length) return { ok: true, test: () => true, empty: true };
-  let i = 0;
-  const peek = () => toks[i];
-  const isWord = (t: Tok | undefined, w: string): boolean => t?.k === "word" && t.v.toLowerCase() === w;
-  const fail = (msg: string, t: Tok | undefined = peek()): never => { throw new QueryError(msg, t?.at ?? src.length); };
+  const ts = new TokStream(toks, src);
+  const peek = () => ts.peek();
+  const isWord = (t: Tok | undefined, w: string) => ts.isWord(t, w);
+  const fail = (msg: string, t?: Tok): never => ts.fail(msg, t ?? peek());
 
   const value = (): Val => {
-    const t = toks[i++];
-    if (!t) fail("a value is missing at the end");
+    const t = ts.next();
+    if (!t) return fail("a value is missing at the end");
     if (t.k === "link" || t.k === "str" || t.k === "num" || t.k === "word") return { k: t.k, v: t.v };
     return fail("expected a value", t);
   };
@@ -176,49 +252,42 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
   };
 
   const linkArg = (what: string): string => {
-    const t = toks[i++];
+    const t = ts.next();
     if (t?.k === "link" || t?.k === "str" || t?.k === "word") return String(t.v);
     return fail(`${what} needs a note, like ${what} [[Name]]`, t);
   };
 
   const list = (): Val[] => {
     if (peek()?.k !== "(") return [value()];
-    i++;
+    ts.next();
     const out: Val[] = [];
-    while (peek() && peek().k !== ")") {
+    while (peek() && peek()!.k !== ")") {
       out.push(value());
-      if (peek()?.k === ",") i++;
+      if (peek()?.k === ",") ts.next();
     }
     if (peek()?.k !== ")") fail("a list is missing its closing )");
-    i++;
+    ts.next();
     return out;
   };
 
   const term = (): Predicate => {
     const t = peek();
-    if (!t) fail("the query ends too early");
-    if (t.k === "(") {
-      i++;
-      const e = or();
-      if (peek()?.k !== ")") fail("a ( isn't closed");
-      i++;
-      return e;
-    }
+    if (!t) return fail("the query ends too early");
     if (t.k === "str" || t.k === "num") {
-      i++;
+      ts.next();
       const s = String(t.v).toLowerCase();
       return (n) => haystack(n).includes(s);
     }
-    if (t.k === "link") { i++; const v = t.v; return (n) => linksTo(n, v) || n.title.toLowerCase() === v.toLowerCase(); }
+    if (t.k === "link") { ts.next(); const v = t.v; return (n) => linksTo(n, v) || n.title.toLowerCase() === v.toLowerCase(); }
     if (t.k !== "word") return fail(`unexpected "${src.slice(t.at, t.at + 2)}"`, t);
     const w = t.v, lw = w.toLowerCase();
-    i++;
+    ts.next();
     if (LATER[lw] && !(peek()?.k === "op")) return fail(LATER[lw], t);
     if (TIME_WORDS.has(lw) && peek()?.k !== "op" && !isWord(peek(), "in")) {
       const tm = ctx.time;
       if (!tm) return fail(`"${w}" needs the time engine, which isn't available here`, t);
       const dateArg = (what: string): [number, number] => {
-        const d = toks[i++];
+        const d = ts.next();
         if (!d || (d.k !== "num" && d.k !== "word" && d.k !== "str")) return fail(`${what} needs a date, like 1040 or 1040-03-12`, d);
         const r = tm.parse(d.k === "num" ? String(d.v).padStart(4, "0") : String(d.v));
         if (typeof r === "string") return fail(`${what}: ${r}`, d);
@@ -229,7 +298,7 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
       if (lw === "between") {
         const a = dateArg("between");
         if (!isWord(peek(), "and")) fail('between needs "and": between 0900 and 1040');
-        i++;
+        ts.next();
         const b = dateArg("between … and");
         const lo = Math.min(a[0], b[0]), hi = Math.max(a[1], b[1]);
         return (n) => overlaps(n, lo, hi);
@@ -256,11 +325,23 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
       const geo = ctx.geo;
       return (n) => geo.within(n, path);
     }
+    if (lw === "here" && peek()?.k === "(") {
+      const inner = ts.group("here");
+      if (!ctx.env) return fail(`"here(…)" needs the environment, which isn't available here`, t);
+      const r = ctx.env.here(inner);
+      return typeof r === "string" ? fail(`here(…): ${r}`, t) : r;
+    }
+    if (lw === "in-range" && peek()?.k !== "op") {
+      const v = linkArg("in-range");
+      if (!ctx.env) return fail(`"in-range" needs the environment, which isn't available here`, t);
+      const r = ctx.env.inRange(v);
+      return typeof r === "string" ? fail(r, t) : r;
+    }
     if (lw === "linksto") { const v = linkArg("linksTo"); return (n) => linksTo(n, v); }
     if (lw === "part-of" && peek()?.k !== "op") { const v = linkArg("part-of"); return (n) => anyOf(n.data["part-of"], (x) => typeof x === "string" && sameTarget(linkName(x), v)); }
     if (lw === "participant") { const v = linkArg("participant"); return (n) => anyOf(n.data.participants, (x) => typeof x === "string" && sameTarget(linkName(x), v)); }
     if (lw === "has") {
-      const k = toks[i++];
+      const k = ts.next();
       if (k?.k !== "word" && k?.k !== "str") fail("has needs a property name, like has population", k);
       const key = String((k as { v: string }).v);
       return (n) => { const v = special(n, key, ctx.time); return v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length); };
@@ -269,14 +350,14 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
     if (lw === "placed" && peek()?.k !== "op") return (n) => !!n.place;
     // key in (a, b)
     if (isWord(peek(), "in")) {
-      i++;
+      ts.next();
       const vals = list();
       if (lw === "type") return (n) => vals.some((v) => ctx.isA(n.type, String(v.v)));
       return (n) => anyOf(special(n, w, ctx.time), (x) => vals.some((v) => equals(x, v)));
     }
     // key op value
     if (peek()?.k === "op") {
-      const op = (toks[i++] as { v: string }).v;
+      const op = (ts.next() as { v: string }).v;
       const v = value();
       if (lw === "type" && (op === "=" || op === "!=")) { const base = String(v.v); return op === "=" ? (n) => ctx.isA(n.type, base) : (n) => !ctx.isA(n.type, base); }
       if (op === "=") return (n) => anyOf(special(n, w, ctx.time), (x) => equals(x, v));
@@ -288,31 +369,12 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
     return (n) => { const v = n.data[w]; return (v !== undefined && v !== null && v !== false && v !== "") || haystack(n).includes(lw); };
   };
 
-  const unary = (): Predicate => {
-    if (isWord(peek(), "not")) { i++; const e = unary(); return (n) => !e(n); }
-    return term();
-  };
-
-  const and = (): Predicate => {
-    const parts = [unary()];
-    for (;;) {
-      const t = peek();
-      if (!t || t.k === ")" || isWord(t, "or")) break;
-      if (isWord(t, "and")) { i++; if (!peek()) fail('"and" needs something after it'); }
-      parts.push(unary());
-    }
-    return parts.length === 1 ? parts[0] : (n) => parts.every((p) => p(n));
-  };
-
-  const or = (): Predicate => {
-    const parts = [and()];
-    while (isWord(peek(), "or")) { i++; if (!peek()) fail('"or" needs something after it'); parts.push(and()); }
-    return parts.length === 1 ? parts[0] : (n) => parts.some((p) => p(n));
-  };
-
   try {
-    const test = or();
-    if (i < toks.length) fail(toks[i].k === ")" ? "there's a ) without a (" : "unexpected text", toks[i]);
+    const test = parseBoolean<Predicate>(ts, term, {
+      and: (ps) => (n) => ps.every((p) => p(n)),
+      or: (ps) => (n) => ps.some((p) => p(n)),
+      not: (p) => (n) => !p(n),
+    });
     return { ok: true, test, empty: false };
   } catch (e) {
     if (e instanceof QueryError) return { ok: false, error: e.message, at: e.at };

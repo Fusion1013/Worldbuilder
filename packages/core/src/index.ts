@@ -19,3 +19,4 @@ export * from "./secrets.ts";
 export * from "./obsidian.ts";
 export * from "./environment.ts";
 export * from "./locality.ts";
+export * from "./where.ts";

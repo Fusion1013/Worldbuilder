@@ -5,7 +5,7 @@ import { MapView, type LayerState, type LinkSettings, type MapTarget } from "./M
 import { NotePanel } from "./NotePanel.tsx";
 import { NewNoteDialog, type NewNoteRequest } from "./NewNoteDialog.tsx";
 import { FilterBar, buildQuery, EMPTY_FILTER, type FilterState } from "./FilterBar.tsx";
-import { LayersPanel, LinksPanel } from "./LayersPanel.tsx";
+import { LayersPanel, LinksPanel, rangeColor, RangesPanel } from "./LayersPanel.tsx";
 import { QuickSwitcher } from "./QuickSwitcher.tsx";
 import { SchemaEditor } from "./SchemaEditor.tsx";
 import { AssetManager } from "./AssetManager.tsx";
@@ -229,8 +229,28 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   // the inspector: a pinned point, and the zone a hovered value comes from
   const [inspect, setInspect] = useState<{ space: string; at: Pt; note?: string } | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
-  useEffect(() => { if (tool.kind !== "inspect") { setInspect(null); setHighlight(null); } }, [tool.kind]);
+  useEffect(() => { if (tool.kind !== "inspect") { setInspect(null); setHighlight(null); setPickWhere(null); } }, [tool.kind]);
   useEffect(() => { setInspect(null); }, [mapKey]);
+  // range layers (kept per world), and a where field waiting for a clause picked on the map
+  const [ranges, setRangesRaw] = useState<string[]>(() => store.get(`wb.ranges:${info.root}`, []));
+  const setRanges = (r: string[]) => { setRangesRaw(r); store.set(`wb.ranges:${info.root}`, r); };
+  const [pickWhere, setPickWhere] = useState<{ path: string; key: string } | null>(null);
+  const startPick = (path: string, key: string) => {
+    setTool({ kind: "inspect" });
+    setPickWhere({ path, key });
+    setStatus({ text: `Click the map where ${title(path)} is found: the inspector builds a clause for ${key} from what's there.`, kind: "info" });
+  };
+  const addClause = async (path: string, key: string, clause: string) => {
+    const n = vault.get(path);
+    if (!n) return;
+    const cur = n.data[key];
+    const list = (Array.isArray(cur) ? cur : cur === undefined || cur === null || cur === "" ? [] : [cur]).filter((x): x is string => typeof x === "string");
+    const value = list.length === 0 ? clause : [...list, clause];
+    if (await run(`Add a clause to ${key} of ${n.title}`, [{ kind: "setProperty", path, key, value }])) {
+      setPickWhere(null); setTool({ kind: "none" }); openNote(path);
+      setStatus({ text: `Added "${clause}" to ${key}`, kind: "info" });
+    }
+  };
 
   // the combined filter for this map
   const query = useMemo(() => buildQuery(filter, mapInfo?.defaultFilter), [filter, mapInfo?.defaultFilter]);
@@ -426,6 +446,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
         <FilterBar vault={vault} version={version} pool={placedHere} filter={filter} onChange={setFilter} mapDefault={mapInfo?.defaultFilter} error={queryError} />
         <div className="spacer" />
         <LayersPanel vault={vault} types={typeCounts} layers={layers} onChange={setLayers} />
+        <RangesPanel vault={vault} version={version} ranges={ranges} onChange={setRanges} />
         <LinksPanel links={links} onChange={setLinks} />
         {mapInfo && !battle && <button className="chip" onClick={() => setExportOpen(true)} title="Save this map as SVG or PNG, for the GM or for players" data-testid="export-map">Export map</button>}
       </div>
@@ -472,6 +493,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                 <MapEditor vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
                   layers={layers} selected={selected} onSelect={openNote} run={run} tool={tool} setTool={setTool} viewOnly={previewing} inspectOnly={previewing}
                   pin={inspect} highlight={highlight} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
+                  ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
                   onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount} />
                 <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} player={previewing} onOpenBattle={openBattle} />
                 <div className="map-hint" hidden={tool.kind !== "none"}>I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
@@ -500,12 +522,14 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
               onOpen={(path) => { setInspect(null); setHighlight(null); openNote(path); }} onHighlight={setHighlight} onCursor={setMapCursor}
               onNewNoteHere={previewing ? undefined : (sp, x, y) => setNewNote({ space: sp, x, y })}
               onSetupEnvironment={previewing ? undefined : () => void run("Set up the environment vocabulary", [{ kind: "create", path: ENVIRONMENT_PATH, text: STARTER_ENVIRONMENT }])}
-              onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
+              onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })}
+              ranges={ranges} onRanges={setRanges} pick={previewing ? null : pickWhere} onAddClause={(pth, k, c) => void addClause(pth, k, c)}
+              onCancelPick={() => { const back = pickWhere?.path; setPickWhere(null); setTool({ kind: "none" }); if (back) openNote(back); }} />
           : selected && previewing
           ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} onClose={() => setSelected(null)} />
           : selected
           ? <NotePanel vault={vault} version={version} path={selected} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
-              mapSpace={space} tool={tool} onTool={setTool}
+              mapSpace={space} tool={tool} onTool={setTool} ranges={ranges} onRanges={setRanges} onPickWhere={(k) => startPick(selected, k)}
               onShowOnMap={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }}
               onOpenSpace={goSpace} onOpenMap={goMap}
               onSetProperty={(p, k, v) => void run(`Set ${k} of ${title(p)}`, [{ kind: "setProperty", path: p, key: k, value: v }])}

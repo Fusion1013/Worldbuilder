@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import {
   addItem, calibrate, calibrateDistance, cellLabel, dist, eraseAt, fitImage, formatArea, formatLength, gridCell, hitItem, inPoly, labelPoint, lineLength,
-  newArt, niceLength, paintArea, removeItem, replaceItem, roughen, scatter, shapeArea, simplify, strokeArea, STAMPS, TERRAINS, updateLayer, moveLayer,
+  newArt, niceLength, paintArea, rangeOf, removeItem, replaceItem, roughen, scatter, shapeArea, simplify, strokeArea, STAMPS, TERRAINS, updateLayer, moveLayer,
   type ArtDoc, type ArtImage, type Cursor, type MapInfo, type Mutation, type NoteRecord, type Pt, type RoadStyle, type Shape, type Vault,
 } from "@worldbuilder/core";
 import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
@@ -48,6 +48,8 @@ interface Props {
   onInspect?: (x: { at: Pt; note?: string } | null) => void;
   /** A note whose shape is outlined (the zone behind a locality value). */
   highlight?: string | null;
+  /** Distribution notes whose ranges are drawn (GEOGRAPHY.md §9.1), with their colors. */
+  ranges?: { path: string; color: string }[];
 }
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif)$/i;
@@ -107,7 +109,7 @@ export function MapEditor(p: Props) {
   };
 
   // ---- Leaflet layers owned by the editor
-  const layersRef = useRef<{ art: any; features: L.LayerGroup; temp: L.LayerGroup; labels: L.LayerGroup } | null>(null);
+  const layersRef = useRef<{ art: any; features: L.LayerGroup; ranges: L.LayerGroup; temp: L.LayerGroup; labels: L.LayerGroup } | null>(null);
   useEffect(() => {
     if (!handle || !(handle.map as any)._mapPane) return;   // not a map being replaced
     const { map } = handle;
@@ -115,10 +117,29 @@ export function MapEditor(p: Props) {
     lp.style.zIndex = "440"; lp.style.pointerEvents = "none";
     const art = new (ArtLayer as any)();
     art.addTo(map);
-    const features = L.layerGroup().addTo(map), temp = L.layerGroup().addTo(map), labels = L.layerGroup().addTo(map);
-    layersRef.current = { art, features, temp, labels };
-    return () => { features.clearLayers(); temp.clearLayers(); labels.clearLayers(); art.remove(); layersRef.current = null; };
+    const features = L.layerGroup().addTo(map), ranges = L.layerGroup().addTo(map), temp = L.layerGroup().addTo(map), labels = L.layerGroup().addTo(map);
+    layersRef.current = { art, features, ranges, temp, labels };
+    return () => { features.clearLayers(); ranges.clearLayers(); temp.clearLayers(); labels.clearLayers(); art.remove(); layersRef.current = null; };
   }, [handle]);
+
+  // ---- range layers: where each chosen distribution holds now, more abundant levels drawn stronger
+  const rangeKey = (p.ranges ?? []).map((r) => r.path + r.color).join("|");
+  useEffect(() => {
+    const ls = layersRef.current;
+    if (!ls || !handle) return;
+    ls.ranges.clearLayers();
+    const R = handle.renderer;
+    for (const { path, color } of p.ranges ?? []) {
+      if (!vault.get(path)) continue;
+      const r = rangeOf(vault, path, space, cursor);
+      r.levels.forEach((lv, k) => {
+        const fade = Math.max(0.35, 1 - k * 0.3);
+        L.polygon(lv.polys.map((pp) => pp.map((ring) => ring.map((q) => toLL(q[0], q[1])))), {
+          renderer: R, interactive: false, color, weight: 1.5, opacity: 0.9 * fade, dashArray: k ? "4 4" : undefined, fillColor: color, fillOpacity: 0.32 * fade,
+        }).addTo(ls.ranges);
+      });
+    }
+  }, [rangeKey, handle, space, cursor, vault, p.version]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- art rendering
   const lastDoc = useRef<ArtDoc | null>(null);

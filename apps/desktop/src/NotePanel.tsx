@@ -30,6 +30,11 @@ interface Props {
   onOpenBattle?: (path: string) => void;
   /** Preview as players saw things at this session. */
   onPreviewAt?: (sessionPath: string) => void;
+  /** Range layers shown on the map. */
+  ranges?: string[];
+  onRanges?: (paths: string[]) => void;
+  /** Pick a where clause for this note's field from the map. */
+  onPickWhere?: (key: string) => void;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -158,7 +163,7 @@ export function NotePanel(p: Props) {
           {p.onPreviewAt && <div><button onClick={() => p.onPreviewAt!(note.path)} title="What players knew after this session">Preview as players saw it then</button></div>}
         </section>
       )}
-      <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run}
+      <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere}
         onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />
       <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
         dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />

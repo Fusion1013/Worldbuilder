@@ -14,6 +14,7 @@ import { fnv1a } from "./memory-file-service.ts";
 import type { Place } from "./types.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
+import { compileWhere, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, splitClause } from "./where.ts";
 
 /** Where Calendarium (and its predecessor, Fantasy Calendar) keep their settings. */
 export const CALENDARIUM_PATHS = [".obsidian/plugins/calendarium/data.json", ".obsidian/plugins/fantasy-calendar/data.json"];
@@ -561,6 +562,9 @@ export class Vault {
   }
 
   /** Where a note is for geometric tests: its place, else its own shape's label point. */
+  /** Where a note is at t: its place, else the label point of its shape. */
+  locationOf(n: NoteRecord, t: Cursor): { space: string; p: Pt } | undefined { return this.probe(n, t); }
+
   private probe(n: NoteRecord, t: Cursor): { space: string; p: Pt } | undefined {
     const pl = this.time.placeAt(n, t);
     if (pl) return { space: pl.space, p: [pl.x, pl.y] };
@@ -785,6 +789,7 @@ export class Vault {
     return {
       resolve: (t) => this.resolveLoose(t), isA: (a, b) => this.schemas.isA(a, b), isSecret: (n) => this.isSecret(n),
       geo: { within: (n, region) => this.within(n, region, cursor), hasShape: (region) => { const r = this.notes.get(region); return !!r && !!this.shapeAt(r, cursor ?? null); } },
+      env: { here: (src) => herePredicate(this, src, cursor), inRange: (target) => inRangePredicate(this, target, cursor) },
       time: {
         cursor,
         span: (n) => { const s = time.noteTime(n); return [s.from, s.to]; },
@@ -799,7 +804,28 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n)];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n)];
+  }
+
+  /** Where-queries in found-in / not-found-in (and `where` fields) that don't compile, or use unknown values. */
+  whereHints(n: NoteRecord): Hint[] {
+    const out: Hint[] = [];
+    const whereFields = new Set([FOUND_IN, NOT_FOUND_IN, ...(this.schemas.resolve(n.type)?.fields ?? []).filter((f) => f.type === "where").map((f) => f.name)]);
+    for (const k of Object.keys(n.data)) {
+      const base = k.includes("@") ? k.slice(0, k.indexOf("@")) : k;
+      if (!whereFields.has(base)) continue;
+      const v = n.data[k];
+      for (const x of Array.isArray(v) ? v : [v]) {
+        if (x === null || x === undefined || x === "") continue;
+        if (typeof x !== "string") { out.push({ key: k, message: `${base} should be a where-query in quotes, or a list of them` }); continue; }
+        const { abundance, src } = splitClause(x);
+        if (abundance && this.environment.abundance.length && !this.environment.abundance.includes(abundance)) out.push({ key: k, message: `[${abundance}] isn't in the vocabulary's abundance list (${this.environment.abundance.join(", ")})` });
+        const q = compileWhere(src, this);
+        if (!q.ok) out.push({ key: k, message: `${base}: ${q.error}${src.length > 40 ? "" : ` in "${src}"`}` });
+        else for (const w of q.warnings) out.push({ key: k, message: `${base}: ${w}` });
+      }
+    }
+    return out;
   }
 
   /** Provided values the vocabulary doesn't know ("bogg isn't a known terrain; did you mean bog?"). */

@@ -8,7 +8,7 @@ import { WB_FOLDER } from "./world.ts";
 
 export const TYPES_FOLDER = `${WB_FOLDER}/types`;
 
-export const FIELD_TYPES = ["text", "number", "bool", "date", "enum", "link", "links", "coords", "shape", "image"] as const;
+export const FIELD_TYPES = ["text", "number", "bool", "date", "enum", "link", "links", "coords", "shape", "image", "where"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 export interface FieldDef {
@@ -26,6 +26,10 @@ export interface FieldDef {
   attribute?: string;
   /** Points inside the note's shape have this attribute value. */
   provides?: boolean;
+  /** Several values (a `where` field: a list of clauses). */
+  multiple?: boolean;
+  /** Enum values from the vocabulary: an attribute's taxonomy, or `abundance`. */
+  valuesFrom?: string;
 }
 
 export interface TypeSchema {
@@ -47,6 +51,8 @@ export interface TypeSchema {
   linger?: string;
   /** How the note's area shape is drawn: `map.area` (`hidden` areas show only when selected). */
   area?: { opacity?: number; hidden?: boolean };
+  /** Which inspector section lists notes of this type that are found at a point, and how they're grouped. */
+  locality?: { section?: string; groupBy?: string };
   errors: string[];
 }
 
@@ -83,6 +89,8 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
         if (f.line && typeof f.line === "object") d.line = { color: str(f.line.color), dash: f.line.dash === true };
         d.attribute = str(f.attribute);
         if (f.provides === true) d.provides = true;
+        if (f.multiple === true) d.multiple = true;
+        d.valuesFrom = str(f["values-from"]);
       }
       s.fields.push(d);
     }
@@ -100,6 +108,8 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
   if (typeof lg === "string" || typeof lg === "number") s.linger = String(lg);
   const ar = raw.map?.area;
   if (ar && typeof ar === "object") s.area = { opacity: num(ar.opacity), hidden: ar.hidden === true ? true : ar.hidden === false ? false : undefined };
+  const lc = raw.locality;
+  if (lc && typeof lc === "object") s.locality = { section: str(lc.section), groupBy: str(lc["group-by"]) };
   return s;
 }
 
@@ -134,6 +144,7 @@ export class SchemaSet {
       r.renderer = s.renderer ?? r.renderer;
       r.linger = s.linger ?? r.linger;
       if (s.area) r.area = { ...r.area, ...defined(s.area) };
+      if (s.locality) r.locality = { ...r.locality, ...defined(s.locality) };
     }
     // own scalars win over inherited ones
     r.icon = own.icon ?? r.icon; r.color = own.color ?? r.color; r.template = own.template ?? r.template;
@@ -193,6 +204,7 @@ export function validateNote(n: NoteRecord, schemas: SchemaSet, typeOf: (target:
         else if (typeof v !== "string") bad(`${f.name} should be a date, like 1040-06-01`);
         break;
       case "text": if (typeof v === "object") bad(`${f.name} should be text`); break;
+      case "where": break;   // checked against the vocabulary by Vault.whereHints
     }
   }
   return hints;
@@ -251,6 +263,8 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
     set([...base, "temporal"], f.temporal);
     set([...base, "attribute"], f.attribute);
     set([...base, "provides"], f.provides || undefined);
+    set([...base, "multiple"], f.type === "where" && f.multiple ? true : undefined);
+    set([...base, "values-from"], f.type === "enum" ? f.valuesFrom : undefined);
     const fn = doc.getIn(base);
     if (isMap(fn)) fn.flow = true;   // one line per field reads best
   }
@@ -433,6 +447,30 @@ fields:
   species: `name: Species
 icon: paw
 color: "#90be6d"
+fields:
+  kind: { type: enum, values: [ plant, animal, monster, fungus, people ] }
+  found-in: { type: where, multiple: true }
+  not-found-in: { type: where, multiple: true }
+  abundance: { type: enum, values-from: abundance }
+locality: { section: life, group-by: kind }
+`,
+  resource: `name: Resource
+icon: gem
+color: "#e9c46a"
+fields:
+  found-in: { type: where, multiple: true }
+  not-found-in: { type: where, multiple: true }
+  abundance: { type: enum, values-from: abundance }
+locality: { section: resources }
+`,
+  hazard: `name: Hazard
+icon: skull
+color: "#e76f51"
+fields:
+  found-in: { type: where, multiple: true }
+  not-found-in: { type: where, multiple: true }
+  abundance: { type: enum, values-from: abundance }
+locality: { section: hazards }
 `,
   lore: `name: Lore
 icon: scroll

@@ -68,7 +68,7 @@ export interface Locality {
   parent?: Locality;
 }
 
-interface ZoneEntry {
+export interface ZoneEntry {
   n: NoteRecord;
   shape: Shape;
   bbox: [number, number, number, number];
@@ -79,8 +79,8 @@ interface ZoneEntry {
   priority: number;
   secret: boolean;
 }
-interface LineEntry { n: NoteRecord; shape: Shape; kind: "river" | "road" }
-interface ZoneIndex { zones: ZoneEntry[]; lines: LineEntry[]; land: MultiPoly | null }
+export interface LineEntry { n: NoteRecord; shape: Shape; kind: "river" | "road" }
+export interface ZoneIndex { zones: ZoneEntry[]; lines: LineEntry[]; land: MultiPoly | null }
 
 // ---------- the zone index: per vault version, space and time ----------
 
@@ -164,8 +164,8 @@ function contains(z: ZoneEntry, p: Pt): boolean {
   return z.shape.lines.some((l) => distToLine(p, l) <= b);
 }
 
-const minRingDist = (p: Pt, polys: MultiPoly) => { let d = Infinity; for (const poly of polys) for (const r of poly) d = Math.min(d, distToLine(p, r, true)); return d; };
-const shapeDist = (p: Pt, s: Shape) => (s.kind === "area" ? (inShape(p, s) ? 0 : minRingDist(p, s.polys)) : Math.min(...s.lines.map((l) => distToLine(p, l))));
+export const minRingDist = (p: Pt, polys: MultiPoly) => { let d = Infinity; for (const poly of polys) for (const r of poly) d = Math.min(d, distToLine(p, r, true)); return d; };
+export const shapeDist = (p: Pt, s: Shape) => (s.kind === "area" ? (inShape(p, s) ? 0 : minRingDist(p, s.polys)) : Math.min(...s.lines.map((l) => distToLine(p, l))));
 
 // ---------- resolving ----------
 
@@ -188,11 +188,7 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
   const cands = new Map<string, Candidate[]>();
   inside.forEach((z, i) => {
     for (const pr of z.provides) {
-      const v = vault.time.valueAt(z.n, pr.key, t);
-      if (v === undefined || v === null || v === "") continue;
-      const def = voc.attributes.get(pr.attr);
-      const vals = (Array.isArray(v) ? v : [v]).map((x) => (def?.type === "number" ? (typeof x === "number" ? x : Number(x)) : typeof x === "string" || typeof x === "number" ? String(x) : null))
-        .filter((x): x is string | number => x !== null && !(typeof x === "number" && !Number.isFinite(x)));
+      const vals = zoneValues(vault, z.n, pr.attr, pr.key, t);
       if (!vals.length) continue;
       loc.zones[i].provides.push(pr.attr);
       if (!cands.has(pr.attr)) cands.set(pr.attr, []);
@@ -272,6 +268,15 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
     if (v.others) v.others = v.others.filter((o) => !vault.player || !o.secret);
   }
   return loc;
+}
+
+/** The values a zone gives an attribute at t (numbers for number attributes), as the resolver reads them. */
+export function zoneValues(vault: Vault, n: NoteRecord, attr: string, key: string, t: Cursor): (string | number)[] {
+  const v = vault.time.valueAt(n, key, t);
+  if (v === undefined || v === null || v === "") return [];
+  const def = vault.environment.attributes.get(attr);
+  return (Array.isArray(v) ? v : [v]).map((x) => (def?.type === "number" ? (typeof x === "number" ? x : Number(x)) : typeof x === "string" || typeof x === "number" ? String(x) : null))
+    .filter((x): x is string | number => x !== null && !(typeof x === "number" && !Number.isFinite(x)));
 }
 
 function sourceSecret(vault: Vault, s: AttrSource): boolean {

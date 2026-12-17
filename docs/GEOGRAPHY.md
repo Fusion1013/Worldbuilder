@@ -835,6 +835,7 @@ gantt
 *Done when:* clicking the southern Thessan isles in the sample world shows the *Isle of Merrow* island note, tropical jungle (from *Emberwood*) and Doge Merrow's rule; scrubbing past 1020 shows the jungle gone; the player preview hides the secret `magic` value and the GM-only zone.
 
 **7b. Where-queries and distributions.** `compileWhere` sharing the filter parser; the `where` field type and editor with completion; `found-in` / `not-found-in`, abundance prefixes, temporal distributions; Life, Resources and Hazards sections; Copy as query and Pick from map; range computation (exact plan + sampling + cache) in a worker; range layers; `here(…)` and `in-range` in filters; Consistency checks for queries.
+*Status: built* (2026-12-15, see [PHASE7B.md](PHASE7B.md)).
 *Done when:* *Emberleaf* with `found-in: "island and biome is jungle and within [[Thessan Isles]]"` shows in the inspector on the isles and nowhere else, its range layer matches the jungle on the isles, redrawing *Emberwood* updates the range within a second, and `type = village and here(biome is jungle)` filters the map.
 
 **7c. Fields, rules and thematic layers.** Field notes (image and painted), field brushes, rules and lookup tables, thematic layers, richness and coverage overlays, area inspection and statistics, compare view, table-view attribute columns, `wb-range` blocks, vocabulary editor with safe renames.

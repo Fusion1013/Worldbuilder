@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
+import { compileWhere, FOUND_IN, formatArea, NOT_FOUND_IN, rangeOf, rangeRegions, splitClause } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 
@@ -12,6 +13,13 @@ interface Props {
   onSet: (key: string, value: unknown) => void;
   onDelete: (key: string) => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
+  /** The map's space: a found-in's range is measured there. */
+  mapSpace?: string;
+  /** Distribution notes whose ranges are drawn on the map. */
+  ranges?: string[];
+  onRanges?: (paths: string[]) => void;
+  /** "Pick from map": add a clause built from a clicked locality to this where field. */
+  onPickWhere?: (key: string) => void;
 }
 
 const DATE_KEYS = new Set(["fc-date", "fc-start", "fc-end"]);
@@ -205,7 +213,129 @@ function LinksRow({ k, value, disabled, field, hints, suggest, onSet, onDelete, 
   );
 }
 
-export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, run }: Props) {
+
+// ---------- where fields (GEOGRAPHY.md §7.2) ----------
+
+const WHERE_WORDS = ["within", "of", "and", "or", "not", "has", "is", "in", "ruled-by", "range", "landmass", "island-size", "on", "any", "space",
+  "land", "water", "sea", "lake", "coast", "island", "mainland", "river", "road"];
+
+/** Completions for the word being typed: note titles after [[, an attribute's values after "attr is", else terms. */
+function whereSuggestions(vault: Vault, before: string): { from: number; items: { label: string; insert: string }[] } | null {
+  const link = /\[\[([^\]]*)$/.exec(before);
+  if (link) {
+    const q = link[1].toLowerCase();
+    const items = [...vault.notes.values()].filter((n) => n.title.toLowerCase().includes(q)).sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q)) || a.title.localeCompare(b.title))
+      .slice(0, 8).map((n) => ({ label: n.title, insert: n.title + "]]" }));
+    return items.length ? { from: before.length - link[1].length, items } : null;
+  }
+  const w = /[\w-]*$/.exec(before)![0];
+  const val = /([\w-]+)\s+(?:is|=|!=|<=|>=|<|>)\s*[\w-]*$/.exec(before) ?? /([\w-]+)\s+in\s*\(([^)]*,)?\s*[\w-]*$/.exec(before);
+  const voc = vault.environment;
+  if (val && voc.attributes.has(val[1])) {
+    const def = voc.attributes.get(val[1])!;
+    const items = def.values.filter((x) => x.startsWith(w) && x !== w).slice(0, 8).map((x) => ({ label: x, insert: x }));
+    return items.length ? { from: before.length - w.length, items } : null;
+  }
+  if (!w) return null;
+  const items = [...voc.attributes.keys(), ...WHERE_WORDS].filter((x, i, a) => a.indexOf(x) === i && x.startsWith(w) && x !== w).slice(0, 8).map((x) => ({ label: x, insert: x }));
+  return items.length ? { from: before.length - w.length, items } : null;
+}
+
+function ClauseInput({ vault, version, text, disabled, placeholder, onCommit, onRemove }: {
+  vault: Vault; version: number; text: string; disabled: boolean; placeholder?: string; onCommit: (t: string) => void; onRemove?: () => void;
+}) {
+  const [draft, setDraft] = useState(text);
+  const [caret, setCaret] = useState(text.length);
+  const [focused, setFocused] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => setDraft(text), [text]);
+  const check = useMemo(() => {
+    if (!draft.trim()) return null;
+    const { abundance, src } = splitClause(draft);
+    const q = compileWhere(src, vault);
+    const ab = abundance && vault.environment.abundance.length && !vault.environment.abundance.includes(abundance) ? `[${abundance}] isn't in the abundance list (${vault.environment.abundance.join(", ")})` : null;
+    return { q, ab };
+  }, [draft, vault, version]);
+  const sug = focused ? whereSuggestions(vault, draft.slice(0, caret)) : null;
+  const accept = (ins: { insert: string }) => {
+    if (!sug) return;
+    const next = draft.slice(0, sug.from) + ins.insert + draft.slice(caret);
+    const at = sug.from + ins.insert.length;
+    setDraft(next); setCaret(at);
+    requestAnimationFrame(() => { ref.current?.setSelectionRange(at, at); ref.current?.focus(); });
+  };
+  const commit = () => { if (draft !== text) onCommit(draft.trim()); };
+  return (
+    <div className="where-clause">
+      <div className="where-input">
+        <input ref={ref} value={draft} disabled={disabled} placeholder={placeholder} spellCheck={false} aria-label={placeholder ?? "where-query clause"}
+          className={check && !check.q.ok ? "bad" : ""}
+          onChange={(e) => { setDraft(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
+          onSelect={(e) => setCaret((e.target as HTMLInputElement).selectionStart ?? 0)}
+          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); commit(); }}
+          onKeyDown={(e) => {
+            if (e.key === "Tab" && sug && !e.shiftKey) { e.preventDefault(); accept(sug.items[0]); return; }
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") setDraft(text);
+          }} />
+        {onRemove && <button className="icon" title="Remove this clause" disabled={disabled} onClick={onRemove}>×</button>}
+      </div>
+      {sug && <div className="where-sug">{sug.items.map((x) => <button key={x.label} onMouseDown={(e) => { e.preventDefault(); accept(x); }}>{x.label}</button>)}<span className="muted small"> Tab</span></div>}
+      {check && !check.q.ok && <div className="hint">{check.q.error}{check.q.at < draft.length ? <span className="muted"> at “{draft.slice(splitClause(draft).src === draft ? check.q.at : draft.length - splitClause(draft).src.length + check.q.at).slice(0, 18)}”</span> : null}</div>}
+      {check?.q.ok && check.q.warnings.map((w, i) => <div key={i} className="hint warn-text">{w}</div>)}
+      {check?.ab && <div className="hint">{check.ab}</div>}
+    </div>
+  );
+}
+
+function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onSet, onDelete, ghost, extra, mapSpace, ranges, onRanges, onPick }: {
+  vault: Vault; version: number; note: NoteRecord; k: string; value: unknown; field?: FieldDef; disabled: boolean; cursor: Cursor; ghost?: boolean; extra?: React.ReactNode;
+  onSet: Props["onSet"]; onDelete: Props["onDelete"]; mapSpace?: string; ranges?: string[]; onRanges?: Props["onRanges"]; onPick?: () => void;
+}) {
+  const list = (Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value]).map((x) => (typeof x === "string" ? x : valueToText(x)));
+  const multiple = field?.multiple || Array.isArray(value) || k === FOUND_IN || k === NOT_FOUND_IN;
+  const write = (next: string[]) => {
+    const xs = next.filter((x) => x.trim());
+    if (!xs.length) { if (!ghost) onDelete(k); return; }
+    onSet(k, xs.length === 1 && !Array.isArray(value) ? xs[0] : multiple ? xs : xs[0]);
+  };
+  const isRange = k === FOUND_IN && !ghost && mapSpace;
+  const range = useMemo(() => (isRange ? rangeOf(vault, note.path, mapSpace!, cursor) : null), [isRange, vault, version, note.path, mapSpace, cursor]);
+  const regions = useMemo(() => (range && mapSpace ? rangeRegions(vault, range, mapSpace, cursor).slice(0, 4) : []), [range, vault, mapSpace, cursor]);
+  const shown = !!ranges?.includes(note.path);
+  const units = mapSpace ? vault.spaceDef(mapSpace).units ?? "" : "";
+  return (
+    <div className={"prop-where" + (ghost ? " ghost" : "")} data-testid={`where-${k}`}>
+      <div className="prop-row">
+        <label title={`${k}: where-queries; the note matches where any line holds. Start a line with [rare] etc. for its abundance.`}>{k}{field?.secret && <span className="gm">GM</span>}</label>
+        <div className="prop-input where-tools">
+          {onPick && !disabled && <button className="chip" title="Click a point on the map to build a clause from what's there" onClick={onPick} data-testid={`pick-${k}`}>Pick from map</button>}
+          {extra}
+        </div>
+        {ghost ? <span /> : <button className="icon" title={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
+      </div>
+      {list.map((c, i) => (
+        <ClauseInput key={i + ":" + list.length} vault={vault} version={version} text={c} disabled={disabled}
+          onCommit={(t) => write(list.map((x, j) => (j === i ? t : x)))} onRemove={() => write(list.filter((_, j) => j !== i))} />
+      ))}
+      {(multiple || list.length === 0) && !disabled && (
+        <ClauseInput key={"new" + list.length} vault={vault} version={version} text="" disabled={disabled}
+          placeholder={list.length ? (k === NOT_FOUND_IN ? "or… (another place it isn't)" : "or… (another place it's found)") : k === NOT_FOUND_IN ? "e.g. within [[…]] or water" : "e.g. island and biome is jungle and within [[…]]"} onCommit={(t) => t && write([...list, t])} />
+      )}
+      {range && (
+        <div className="hint info where-range" data-testid="range-stats">
+          {range.area > 0
+            ? <>Range on this map: <b>{formatArea(range.area, units)}</b>{regions.length > 0 && <> · {regions.map((r) => `${vault.get(r.note)?.title ?? r.note} ${Math.round(r.share * 100)}%`).join(", ")}</>}{range.levels.length > 1 && <> · {range.levels.map((l) => l.abundance).join(" / ")}</>}{range.sampled && <span className="muted"> · partly sampled</span>}</>
+            : <>Found nowhere on this map{cursor !== null ? " at this date" : ""}.</>}
+          {onRanges && <> <button className="linkish" data-testid="toggle-range" onClick={() => onRanges(shown ? ranges!.filter((x) => x !== note.path) : [...(ranges ?? []), note.path])}>{shown ? "Hide range" : "Show range"}</button></>}
+          {range.errors.length > 0 && <div className="bad-text">{range.errors.join("; ")}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, run, mapSpace, ranges, onRanges, onPickWhere }: Props) {
   const [newKey, setNewKey] = useState("");
   const [newVal, setNewVal] = useState("");
   const disabled = note.errors.length > 0;
@@ -261,6 +391,15 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
       }
     }
     if (vault.config.secretProperties.includes(k.split("@")[0])) extras.gm = true;
+    if (f?.type === "where" || ((k === FOUND_IN || k === NOT_FOUND_IN) && (!f || f.type === "text"))) {
+      return <WhereRow key={k} vault={vault} version={version} note={note} k={k} value={note.data[k]} field={f} disabled={disabled} cursor={cursor} ghost={ghost}
+        extra={extras.extra} onSet={onSet} onDelete={onDelete} mapSpace={mapSpace} ranges={ranges} onRanges={onRanges} onPick={onPickWhere ? () => onPickWhere(k) : undefined} />;
+    }
+    // enum values from the vocabulary (`values-from: abundance` or an attribute's taxonomy)
+    if (f?.type === "enum" && f.valuesFrom) {
+      const voc = vault.environment;
+      f = { ...f, values: f.valuesFrom === "abundance" ? voc.abundance : voc.attributes.get(f.valuesFrom)?.values ?? f.values };
+    }
     return f?.type === "links" ? <LinksRow key={k} {...common} field={f} /> : <TextRow key={k} {...common} field={f} {...extras} />;
   };
   // `key@date` rows are folded into their property's history popover
