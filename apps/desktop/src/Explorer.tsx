@@ -52,8 +52,10 @@ export function Explorer({ vault, version, selected, onOpen, onNewNote, match, o
   const [tab, setTab] = useState<"files" | "types" | "search">("files");
   const [query, setQuery] = useState("");
   const [onlyMatching, setOnlyMatching] = useState(false);
-  const [closed, setClosed] = useState<Set<string>>(new Set());
-  const toggle = (k: string) => setClosed((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  // Groups start collapsed; keeping only explicitly expanded keys also makes
+  // newly discovered folders/types collapsed when the vault changes.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggle = (k: string) => setExpanded((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (searchNonce) { setTab("search"); setTimeout(() => searchRef.current?.focus(), 0); } }, [searchNonce]);
 
@@ -61,6 +63,28 @@ export function Explorer({ vault, version, selected, onOpen, onNewNote, match, o
     const all = [...vault.notes.values()];
     return onlyMatching && match ? all.filter(match) : all;
   }, [vault, version, onlyMatching, match]);
+
+  const groupKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (tab === "types") {
+      const byType = new Map<string, NoteRecord[]>();
+      for (const n of notes) { if (!byType.has(n.type)) byType.set(n.type, []); byType.get(n.type)!.push(n); }
+      for (const [type, ns] of byType) {
+        const key = "type:" + type;
+        keys.add(key);
+        if (ns.filter((n) => linkName(n.data.region)).length >= 2 && ns.length > 6) {
+          for (const n of ns) keys.add(key + "/" + (linkName(n.data.region) ?? "(no region)"));
+        }
+      }
+    } else {
+      for (const n of notes) {
+        const parts = n.folder.split("/").filter(Boolean);
+        for (let i = 0; i < parts.length; i++) keys.add("dir:" + parts.slice(0, i + 1).join("/"));
+      }
+    }
+    return [...keys];
+  }, [notes, tab]);
+  const allExpanded = groupKeys.length > 0 && groupKeys.every((k) => expanded.has(k));
 
   const q = query.trim().toLowerCase();
   const rows = useMemo<Row[]>(() => {
@@ -75,8 +99,8 @@ export function Explorer({ vault, version, selected, onOpen, onNewNote, match, o
       for (const n of notes) { if (!groups.has(n.type)) groups.set(n.type, []); groups.get(n.type)!.push(n); }
       for (const [t, ns] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
         const k = "type:" + t;
-        out.push({ kind: "group", key: k, label: t, depth: 0, open: !closed.has(k), count: ns.length, color: colorOf(vault, t) });
-        if (closed.has(k)) continue;
+        out.push({ kind: "group", key: k, label: t, depth: 0, open: expanded.has(k), count: ns.length, color: colorOf(vault, t) });
+        if (!expanded.has(k)) continue;
         // grouped by region when the type has regions (all cities, grouped by region)
         const withRegion = ns.filter((n) => linkName(n.data.region));
         if (withRegion.length >= 2 && ns.length > 6) {
@@ -84,8 +108,8 @@ export function Explorer({ vault, version, selected, onOpen, onNewNote, match, o
           for (const n of ns) { const r = linkName(n.data.region) ?? "(no region)"; if (!byRegion.has(r)) byRegion.set(r, []); byRegion.get(r)!.push(n); }
           for (const [r, rs] of [...byRegion].sort((a, b) => a[0].localeCompare(b[0]))) {
             const rk = k + "/" + r;
-            out.push({ kind: "group", key: rk, label: r, depth: 1, open: !closed.has(rk), count: rs.length });
-            if (!closed.has(rk)) for (const n of rs.sort(byTitle)) out.push({ kind: "note", key: n.path, note: n, depth: 2 });
+            out.push({ kind: "group", key: rk, label: r, depth: 1, open: expanded.has(rk), count: rs.length });
+            if (expanded.has(rk)) for (const n of rs.sort(byTitle)) out.push({ kind: "note", key: n.path, note: n, depth: 2 });
           }
         } else {
           for (const n of ns.sort(byTitle)) out.push({ kind: "note", key: n.path, note: n, depth: 1, sub: linkName(n.data.region) });
@@ -107,14 +131,14 @@ export function Explorer({ vault, version, selected, onOpen, onNewNote, match, o
     const walk = (f: F, depth: number) => {
       for (const c of [...f.folders.values()].sort((a, b) => a.name.localeCompare(b.name))) {
         const k = "dir:" + c.path;
-        out.push({ kind: "group", key: k, label: c.name, depth, open: !closed.has(k) });
-        if (!closed.has(k)) walk(c, depth + 1);
+        out.push({ kind: "group", key: k, label: c.name, depth, open: expanded.has(k) });
+        if (expanded.has(k)) walk(c, depth + 1);
       }
       for (const n of f.notes.sort(byTitle)) out.push({ kind: "note", key: n.path, note: n, depth });
     };
     walk(root, 0);
     return out;
-  }, [notes, q, tab, closed, vault, version]);
+  }, [notes, q, tab, expanded, vault, version]);
 
   const renderRow = (r: Row) => r.kind === "group"
     ? (
@@ -141,6 +165,7 @@ export function Explorer({ vault, version, selected, onOpen, onNewNote, match, o
           <>
             <div className="explorer-head">
               <input type="search" placeholder="Find a note (Ctrl+O)" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a note" />
+              {!query.trim() && groupKeys.length > 0 && <button className="icon" onClick={() => setExpanded(allExpanded ? new Set() : new Set(groupKeys))} title={allExpanded ? "Collapse all items" : "Expand all items"} aria-label={allExpanded ? "Collapse all items" : "Expand all items"}>{allExpanded ? "Collapse all" : "Expand all"}</button>}
             </div>
             {match && (
               <label className="toggle explorer-filter" title="Only list notes that match the map's filter">

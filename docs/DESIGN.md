@@ -990,6 +990,7 @@ The time bar on any map **plays world history** using these engines together: as
 A dedicated, zoomable timeline view, from millennia down to minutes:
 
 - **Lanes** grouped by type, faction, region, character or a custom property; nested history notes (war → battles) are drawn as nested bars.
+- Event notes with the same non-empty `timeline-group` value share a timeline row and their instant markers/labels are laid out in sequence; this changes only their display, not their dates.
 - **Eras and reigns** as background bands; calendar labels (years, months, intercalary days, moon phases at fine zoom).
 - **Editing**: drag a bar to move it (writes `fc-date` / `fc-end`), drag its ends to resize, drag on an empty lane to create a new history note of that lane's type.
 - **Dated property changes** appear as small ticks on a note's lane ("ruler → Queen Isra, 1038").

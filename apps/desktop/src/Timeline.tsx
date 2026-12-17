@@ -30,6 +30,8 @@ interface Item {
   instant: boolean;
   ticks: { day: number; text: string }[];
   events?: { day: number; n: NoteRecord }[];   // lifelines: events the character took part in
+  /** Visual position for explicitly grouped instant events; dates remain unchanged. */
+  timelineX?: number;
 }
 
 const ROW = 24, HEAD = 22, AXIS = 30, BAND = 18;
@@ -123,13 +125,22 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
     const out: { key: string; y: number; rows: Item[][]; color: string }[] = [];
     const charW = 6.6;
     for (const k of keys) {
-      const rows: { end: number; items: Item[] }[] = [];
+      const rows: { end: number; items: Item[]; groups: Map<string, number> }[] = [];
       for (const it of groups.get(k)!) {
         const x0 = Number.isFinite(it.from) ? x(it.from) : -1e9;
-        const x1 = Math.max(Number.isFinite(it.to) ? x(it.to + 1) : 1e9, x0 + (it.instant ? 14 : 4) + it.label.length * charW + 10);
-        let row = mode === "characters" ? undefined : rows.find((r) => r.end < x0 - 4);
-        if (!row) { row = { end: -Infinity, items: [] }; rows.push(row); }
-        row.items.push(it); row.end = x1;
+        const groupValue = it.n.data["timeline-group"];
+        const groupId = typeof groupValue === "string" && groupValue.trim() && vault.schemas.isA(it.n.type, "event") ? groupValue.trim() : undefined;
+        let row = groupId ? rows.find((r) => r.groups.has(groupId)) : undefined;
+        if (!row && mode !== "characters") row = rows.find((r) => r.end < x0 - 4);
+        if (!row) { row = { end: -Infinity, items: [], groups: new Map() }; rows.push(row); }
+        // A shared timeline-group makes instant events read as a sequence on one row.
+        // Keep their source dates intact; only their visual markers are laid out adjacently.
+        const visualX = groupId ? Math.max(x0, row.groups.get(groupId) ?? x0) : x0;
+        if (groupId && it.instant) it.timelineX = visualX;
+        const x1 = Math.max(Number.isFinite(it.to) ? x(it.to + 1) : 1e9, visualX + (it.instant ? 14 : 4) + it.label.length * charW + 10);
+        row.items.push(it);
+        if (groupId) row.groups.set(groupId, x1);
+        row.end = Math.max(row.end, x1);
       }
       out.push({ key: k, y, rows: rows.map((r) => r.items), color: mode === "type" ? colorOf(vault, k) : "#8b949e" });
       y += HEAD + rows.length * ROW + 6;
@@ -256,7 +267,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
   // ---- render helpers
   const bar = (it: Item, y: number) => {
     const sel = it.n.path === selected;
-    const x0 = (Number.isFinite(it.from) ? x(it.from) : -20) + dragDx(it, "start");
+    const x0 = (it.timelineX ?? (Number.isFinite(it.from) ? x(it.from) : -20)) + dragDx(it, "start");
     const x1 = (Number.isFinite(it.to) ? x(it.to + 1) : width + 20) + dragDx(it, "end");
     const h = ROW - 8, top = y + 4;
     const fuzzyStart = it.start && it.start.precision !== "day" ? Math.max(0, x(it.start.to + 1) - x(it.start.from)) : 0;
