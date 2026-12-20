@@ -609,6 +609,7 @@ gantt
 ```
 
 **8a. Edit mode and tool framework.** EditSession; the tool dispatcher; existing tools ported (pen = today's draw, direct select = today's edit-shape, measure, inspect, all art tools) with no change in behaviour; Edit toggle; tool rail and options bar; Features panel with + New, shapeless features and the Selection card; Select tool with move, rotate and scale; edit date and the version strip (read-only).
+*Status: built* (2026-12-20, see [PHASE8A.md](PHASE8A.md)).
 *Done when:* every existing map test still passes. A user can create *The Old Tower* grounds as a new zone from the Features panel and draw it with the pen without opening the note panel. Clicking Aldor on the map lets them drag its vertices directly.
 
 **8b. Paint mode and snapping.** Brush (add and subtract), eraser, lasso, fill; masks; `map.edit` schema rules with starter defaults; exclusive modes; live stroke preview; the line brush with endpoint snapping; the snapping service and R-tree; the Cells brush on gridded maps.

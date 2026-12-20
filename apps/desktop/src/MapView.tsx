@@ -581,8 +581,15 @@ export function MapView(p: Props) {
   useEffect(() => {
     const s = st.current;
     const n = p.focus && p.vault.get(p.focus.path);
-    if (!s || !n?.place) return;
-    s.map.panTo(toLL(n.place.x, n.place.y));
+    if (!s || !n) return;
+    if (n.place) { s.map.panTo(toLL(n.place.x, n.place.y)); return; }
+    // a feature drawn as a shape: show all of it, unless it is already in view
+    const sh = p.vault.shapeAt(n, p.cursor);
+    if (!sh || sh.space !== p.target.space) return;
+    const pts = sh.shape.kind === "area" ? sh.shape.polys.flat(2) : sh.shape.lines.flat();
+    if (!pts.length) return;
+    const b = L.latLngBounds(pts.map((q) => toLL(q[0], q[1])));
+    if (!s.map.getBounds().contains(b)) s.map.fitBounds(b, { padding: [40, 40], maxZoom: Math.max(s.map.getZoom(), 0) });
   }, [p.focus]);
 
   return <div ref={el} className="map" data-testid="map" />;

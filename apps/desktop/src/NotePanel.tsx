@@ -35,6 +35,8 @@ interface Props {
   onRanges?: (paths: string[]) => void;
   /** Pick a where clause for this note's field from the map. */
   onPickWhere?: (key: string) => void;
+  /** Back to the Features panel (edit mode). */
+  onBack?: () => void;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -103,6 +105,7 @@ export function NotePanel(p: Props) {
 
   return (
     <aside className="note-panel" data-testid="note-panel">
+      {p.onBack && <button className="linkish back-to-features" onClick={p.onBack} data-testid="back-to-features">← Features</button>}
       <header className="note-head">
         <div>
           <h2>{note.title}</h2>

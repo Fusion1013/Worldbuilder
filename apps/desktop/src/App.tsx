@@ -13,6 +13,7 @@ import { TimeBar, type SyncGroup } from "./TimeBar.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { CalendarEditor } from "./CalendarEditor.tsx";
 import { MapEditor, type Tool } from "./MapEditor.tsx";
+import { FeaturesPanel } from "./editor/FeaturesPanel.tsx";
 import { issueId, loadDismissed, RegionChecks } from "./RegionChecks.tsx";
 import { BattleView } from "./battle/BattleView.tsx";
 import { InlinePlayback } from "./battle/InlinePlayback.tsx";
@@ -183,8 +184,21 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const [searchNonce, setSearchNonce] = useState(0);
   const [mapHandle, setMapHandle] = useState<MapHandle | null>(null);
   const [tool, setTool] = useState<Tool>({ kind: "none" });
+  // edit mode (MAP-EDITOR.md §5): the tool rail, the Features panel, and a date edits apply to
+  const [editMode, setEditModeRaw] = useState(false);
+  const [editPin, setEditPin] = useState<number | null>(null);
+  const [locked, setLocked] = useState<Set<string>>(new Set());
+  const [ghost, setGhost] = useState<{ path: string; at: number } | null>(null);
+  const [editPanel, setEditPanel] = useState<"features" | "note">("features");
+  const setEditMode = useCallback((on: boolean) => {
+    setEditModeRaw(on);
+    setTool(on ? { kind: "select" } : { kind: "none" });
+    setEditPanel("features");
+    if (!on) { setEditPin(null); setGhost(null); }
+  }, []);
+  const editCursor: Cursor = editPin ?? mapCursor;
   // nothing can be edited while previewing: only the inspector stays
-  useEffect(() => { if (previewing) setTool((t) => (t.kind === "inspect" ? t : { kind: "none" })); }, [previewing]);
+  useEffect(() => { if (previewing) { setEditModeRaw(false); setTool((t) => (t.kind === "inspect" ? t : { kind: "none" })); } }, [previewing]);
   const [checksOpen, setChecksOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   // the battle view: a history note's scenario on its map; where to go back to afterwards
@@ -223,13 +237,15 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   useEffect(() => { if (!battle) store.set(`wb.map:${info.root}`, where); }, [where, info.root, battle]);
   // a tool on a note that went away, or on another map, ends
   useEffect(() => {
-    if ((tool.kind === "edit-shape" || tool.kind === "draw") && !vault.get(tool.path)) setTool({ kind: "none" });
-  }, [vault, version, tool]);
-  useEffect(() => { setTool({ kind: "none" }); }, [mapKey]);
+    if ((tool.kind === "edit-shape" || tool.kind === "draw") && tool.path && !vault.get(tool.path)) setTool({ kind: editMode ? "select" : "none" });
+  }, [vault, version, tool, editMode]);
+  useEffect(() => { setTool({ kind: editMode ? "select" : "none" }); }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the inspector: a pinned point, and the zone a hovered value comes from
   const [inspect, setInspect] = useState<{ space: string; at: Pt; note?: string } | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   useEffect(() => { if (tool.kind !== "inspect") { setInspect(null); setHighlight(null); setPickWhere(null); } }, [tool.kind]);
+  // outside edit mode, a tool that ends goes back to browsing; inside it, to Select
+  const setToolMode = useCallback((t: Tool) => setTool(editMode && t.kind === "none" ? { kind: "select" } : t), [editMode]);
   useEffect(() => { setInspect(null); }, [mapKey]);
   // range layers (kept per world), and a where field waiting for a clause picked on the map
   const [ranges, setRangesRaw] = useState<string[]>(() => store.get(`wb.ranges:${info.root}`, []));
@@ -352,6 +368,21 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
     }
     setNewNote(null);
     if (await run(`Create ${name}`, [{ kind: "create", path, text: newNoteText(props, body) }])) setSelected(path);
+  };
+
+  /** A new feature from the Features panel: a note of the type on this map, then the pen on it. */
+  const newFeature = async (type: string, name: string): Promise<boolean> => {
+    // next to other notes of the type on this map, but never into a secret folder by accident
+    const like = [...vault.notes.values()].find((n) => n.type === type && !vault.isSecret(n) && (typeof n.data.space === "string" ? n.data.space : vault.defaultSpace) === space);
+    const folder = like ? (like.path.includes("/") ? like.path.slice(0, like.path.lastIndexOf("/")) : "") : "Places";
+    const path = `${folder ? folder + "/" : ""}${name}.md`;
+    if ([...vault.notes.keys()].some((k) => k.toLowerCase() === path.toLowerCase())) { setStatus({ text: `There's already a note ${path}`, kind: "error" }); return false; }
+    await create(path, name, type, { props: space !== vault.defaultSpace ? { space } : {} });
+    if (!vault.get(path)) return false;
+    const line = vault.schemas.isA(type, "river") || vault.schemas.isA(type, "route");
+    setTool({ kind: "draw", path, shape: line ? "line" : "area" });
+    setStatus({ text: `Created ${path}. Click its ${line ? "course" : "border"} on the map; double-click or Enter to finish.`, kind: "info" });
+    return true;
   };
 
   /** The next session note: numbered, played today, starting where the last one ended in-world. */
@@ -491,12 +522,14 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace}
                   onReady={setMapHandle} toolActive={tool.kind !== "none"} markersInert={tool.kind === "inspect"} />
                 <MapEditor vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
-                  layers={layers} selected={selected} onSelect={openNote} run={run} tool={tool} setTool={setTool} viewOnly={previewing} inspectOnly={previewing}
+                  layers={layers} selected={selected} onSelect={(p) => (p ? openNote(p) : setSelected(null))} run={run} tool={tool} setTool={setToolMode} viewOnly={previewing} inspectOnly={previewing}
+                  editMode={editMode} onEditMode={previewing ? undefined : setEditMode} editCursor={editCursor} editPinned={editPin !== null}
+                  onPinEdit={(on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)} locked={locked} ghost={ghost}
                   pin={inspect} highlight={highlight} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
                   ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
                   onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount} />
                 <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} player={previewing} onOpenBattle={openBattle} />
-                <div className="map-hint" hidden={tool.kind !== "none"}>I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
+                <div className="map-hint" hidden={tool.kind !== "none"}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
               </div>
               <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
                 windowDays={windowDays} onWindow={setWindowDays} what="map" />
@@ -525,11 +558,17 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
               onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })}
               ranges={ranges} onRanges={setRanges} pick={previewing ? null : pickWhere} onAddClause={(pth, k, c) => void addClause(pth, k, c)}
               onCancelPick={() => { const back = pickWhere?.path; setPickWhere(null); setTool({ kind: "none" }); if (back) openNote(back); }} />
+          : editMode && !previewing && (editPanel === "features" || !selected)
+          ? <FeaturesPanel vault={vault} version={version} space={space} cursor={mapCursor} editCursor={editCursor} selected={selected}
+              onSelect={(p) => (p ? openNote(p) : setSelected(null))} onShow={(p) => setFocus({ path: p, nonce: Date.now() })}
+              onOpenNote={(p) => { openNote(p); setEditPanel("note"); }} layers={layers} onLayers={setLayers} locked={locked} onLocked={setLocked}
+              tool={tool} onTool={setTool} run={run} onNew={newFeature} onEditDate={(d) => setEditPin(d)} onGhost={setGhost}
+              onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
           : selected && previewing
           ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} onClose={() => setSelected(null)} />
           : selected
-          ? <NotePanel vault={vault} version={version} path={selected} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
-              mapSpace={space} tool={tool} onTool={setTool} ranges={ranges} onRanges={setRanges} onPickWhere={(k) => startPick(selected, k)}
+          ? <NotePanel vault={vault} version={version} path={selected} onBack={editMode ? () => setEditPanel("features") : undefined} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
+              mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges} onPickWhere={(k) => startPick(selected, k)}
               onShowOnMap={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }}
               onOpenSpace={goSpace} onOpenMap={goMap}
               onSetProperty={(p, k, v) => void run(`Set ${k} of ${title(p)}`, [{ kind: "setProperty", path: p, key: k, value: v }])}

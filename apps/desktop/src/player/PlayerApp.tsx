@@ -84,7 +84,7 @@ export function PlayerApp() {
   if (closed) return <div className="center muted">The GM closed the player view.</div>;
   if (!vault || !view) return <div className="center muted player-wait" data-testid="player-waiting">Waiting for the GM's window…</div>;
 
-  const onOpen = (p: string) => { if (view.controls) setSelected(p); };
+  const onOpen = (p: string | null) => { if (view.controls && p) setSelected(p); };
   const map = <MapView vault={vault} version={version} target={target} selected={selected} match={null} filterMode="hide" layers={LAYERS} links={LINKS} focus={null}
     cursor={cursor} windowDays={null} onSelect={onOpen} onMove={refuse} onCreateAt={noop} onDrill={noop} onPlace={noop} onReady={setHandle} toolActive />;
   const overlay = <MapEditor vault={vault} version={version} handle={handle} space={target.space} info={mapInfo} cursor={cursor} match={null} filterMode="hide"
