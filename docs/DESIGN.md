@@ -1350,6 +1350,9 @@ Dates are placeholders for sequencing, not commitments.
 - **Status: 7a built** (2026-12-15): inspector and zones. The 7a done-when passes in the web build with the sample world: the Isle of Merrow, Emberwood's jungle until 1020, Doge Merrow's rule, and a player preview without the secret `magic` value or the GM-only zone. Covered by 73 core tests. See [PHASE7A.md](PHASE7A.md).
 - **Status: 7b built** (2026-12-15): where-queries and distributions. The 7b done-when passes in the web build with the sample world: *Emberleaf*'s `found-in` lists it on Merrow's jungle and nowhere else, its range layer matches, redrawing *Emberwood* updates it at once, and `type = village and here(biome is jungle)` filters the map. Covered by 80 core tests. See [PHASE7B.md](PHASE7B.md). Ranges are computed on the main thread rather than a worker. 7c–7d are not started; the native window was not run.
 
+**Phase 8: Map editor redesign.** An edit mode built around features (select and reshape any shape on the map, merge, split, cut holes), paint mode for note shapes (brush, fill, lasso and line brush, with non-overlapping layers and masks), snapping and shared borders, edits that say which shape version they change, and multi-map mode (linked panes across spaces and dates, alignment tools). Designed in [MAP-EDITOR.md](MAP-EDITOR.md), in five slices (8a–8e).
+- **Status: designed** (2026-12-20); not started.
+
 **Stretch and later ideas.** Read-only player website export; fog of war; Obsidian plugin sharing the core packages; hex crawl tools; procedural map helpers; automatic spread simulation; Obsidian Leaflet import/export; video/GIF export of playbacks; name and content generators; family trees; opt-in AI assists.
 
 ---
