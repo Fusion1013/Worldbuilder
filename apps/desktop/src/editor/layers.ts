@@ -4,9 +4,9 @@
  */
 import {
   boxPoly, difference, formatArea, gridCell, roundMulti, SnapIndex, union,
-  type EditRule, type MultiPoly, type Mutation, type NoteRecord, type NoteShape, type PaintFeature, type PaintResult, type Pt, type SnapHit, type SnapTarget,
+  type EditRule, type MultiPoly, type NoteRecord, type Shape, type NoteShape, type PaintFeature, type PaintResult, type Pt, type SnapHit, type SnapTarget,
 } from "@worldbuilder/core";
-import { shapeMutations } from "../shapeedit.ts";
+import { writeShapes, type WriteOpts } from "./write.ts";
 import type { MaskKind, SnapSource, ToolCtx } from "./tool.ts";
 
 export const ruleOf = (c: ToolCtx, type: string): EditRule => c.vault.schemas.editRule(type);
@@ -107,14 +107,14 @@ export const paintStep = (c: ToolCtx) => Math.min(1e-3, 10 ** Math.floor(Math.lo
 export async function writePaint(c: ToolCtx, r: PaintResult, verb: string): Promise<boolean> {
   if (!r.changed.size) return false;
   const units = c.vault.spaceDef(c.space).units ?? "";
-  const ms: Mutation[] = [];
+  const shapes = new Map<string, Shape>();
   const step = paintStep(c);
   for (const [path, polys] of r.changed) {
     const n = c.vault.get(path);
     if (!n) continue;
     const shape = roundMulti(polys, step);
     if (!shape.length) { c.status(`That would leave nothing of ${n.title}. Delete its shape from the note instead.`, "error"); return false; }
-    ms.push(...shapeMutations(c.vault, n, c.editCursor, { kind: "area", polys: shape }, c.space));
+    shapes.set(path, { kind: "area", polys: shape });
   }
   const title = (p: string) => c.vault.get(p)?.title ?? p;
   const active = c.active ? title(c.active) : "";
@@ -122,7 +122,20 @@ export async function writePaint(c: ToolCtx, r: PaintResult, verb: string): Prom
   const label = verb === "Erase"
     ? `Erase from ${[...r.changed.keys()].map(title).join(", ")}`
     : `${verb} ${active}${takes.length ? ` (takes ${takes.join(", ")})` : ""}`;
-  return c.run(label, ms);
+  return writeShapes(c, shapes, label);
+}
+
+/** Write changed areas (rounded to the paint grid), as one step through `writeShapes`. */
+export async function writeAreas(c: ToolCtx, changed: Map<string, MultiPoly>, label: string, o?: WriteOpts): Promise<boolean> {
+  const shapes = new Map<string, Shape>();
+  for (const [path, polys] of changed) {
+    const n = c.vault.get(path);
+    if (!n) continue;
+    const shape = roundMulti(polys, paintStep(c));
+    if (!shape.length) { c.status(`That would leave nothing of ${n.title}. Delete its shape from the note instead.`, "error"); return false; }
+    shapes.set(path, { kind: "area", polys: shape });
+  }
+  return shapes.size ? writeShapes(c, shapes, label, o) : false;
 }
 
 // ---------------------------------------------------------------- snapping

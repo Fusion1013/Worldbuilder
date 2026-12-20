@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { type Cursor, type HistoryIssue, type Mutation, type Vault } from "@worldbuilder/core";
+import { type Cursor, type HistoryIssue, type Mutation, type Pt, type ShapeIssue, type Vault } from "@worldbuilder/core";
+import { issueFixes, shapeIssueId } from "./editor/checks.ts";
 
 /** History warnings the user dismissed, per vault (they're hints, not errors). */
 export const dismissedKey = (root: string) => `wb.dismissed:${root}`;
@@ -17,16 +18,21 @@ interface Props {
   onClose: () => void;
   root: string;
   onDismissed?: () => void;
+  /** The space whose shapes are checked, and its issues. */
+  space: string;
+  shapes: ShapeIssue[];
+  /** Show an issue's place on the map. */
+  onShow: (at: Pt, area?: Pt[][][]) => void;
 }
 
 /** Places whose region property and the drawn region borders disagree, with one-click fixes (§7.6). */
-export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDismissed }: Props) {
+export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDismissed, space, shapes, onShow }: Props) {
   const issues = vault.regionChecks(cursor);
   const [dismissed, setDismissed] = useState(() => loadDismissed(root));
   const [showDismissed, setShowDismissed] = useState(false);
   const history = vault.historyChecks();
   const visible = history.filter((i) => showDismissed || !dismissed.has(issueId(i)));
-  const [tab, setTab] = useState<"regions" | "history">(issues.length || !history.filter((i) => !dismissed.has(issueId(i))).length ? "regions" : "history");
+  const [tab, setTab] = useState<"regions" | "history" | "shapes">(shapes.length ? "shapes" : issues.length || !history.filter((i) => !dismissed.has(issueId(i))).length ? "regions" : "history");
   const dismiss = (i: HistoryIssue, on: boolean) => {
     const next = new Set(dismissed);
     if (on) next.add(issueId(i)); else next.delete(issueId(i));
@@ -48,9 +54,25 @@ export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDism
         <header className="modal-head"><h3>Checks</h3>
           <div className="seg" role="tablist">
             <button role="tab" className={tab === "regions" ? "on" : ""} onClick={() => setTab("regions")}>Regions ({issues.length})</button>
+            <button role="tab" className={tab === "shapes" ? "on" : ""} onClick={() => setTab("shapes")} data-testid="checks-shapes-tab">Shapes ({shapes.length})</button>
             <button role="tab" className={tab === "history" ? "on" : ""} onClick={() => setTab("history")} data-testid="checks-history-tab">History ({history.filter((i) => !dismissed.has(issueId(i))).length})</button>
           </div>
-          {tab === "regions" && <span className="muted">{when}</span>}<div className="spacer" /><button className="icon" onClick={onClose} aria-label="Close">×</button></header>
+          {(tab === "regions" || tab === "shapes") && <span className="muted">{when}</span>}<div className="spacer" /><button className="icon" onClick={onClose} aria-label="Close">×</button></header>
+        {tab === "shapes" && <>
+          <p className="muted">Map features on this map: overlaps in exclusive layers, thin gaps between neighbours, outlines that cross themselves, brush noise, rivers that stop just short of a coast, places in the water. Each fix is one undo step.</p>
+          {shapes.length === 0 && <div className="empty" data-testid="shapes-ok">No problems with the shapes on this map.</div>}
+          {shapes.map((i) => (
+            <div key={shapeIssueId(i)} className="check-row" data-testid="shape-row">
+              <button className="link" onClick={() => onOpen(i.ids[0])}>{title(i.ids[0])}</button>
+              <span>{i.text}</span>
+              <div className="spacer" />
+              <button onClick={() => onShow(i.at, i.area)} title="Show it on the map">Show</button>
+              {issueFixes(vault, space, cursor, i).map((f) => (
+                <button key={f.label} title={f.title} disabled={typeof f.ms === "string"} onClick={() => { if (typeof f.ms !== "string") void run(f.step, f.ms); }}>{f.label}</button>
+              ))}
+            </div>
+          ))}
+        </>}
         {tab === "history" && <>
           <p className="muted">Contradictions in the world's history: people taking part after they died, events outside the war they belong to, someone in two places at once, armies late for their battles, broken links in scenarios. They're hints: dismiss the ones that are intended.</p>
           {visible.length === 0 && <div className="empty" data-testid="history-ok">No contradictions found.</div>}

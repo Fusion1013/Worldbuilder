@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { compileQuery, ENVIRONMENT_PATH, newNoteText, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mutation, type Pt } from "@worldbuilder/core";
+import { compileQuery, ENVIRONMENT_PATH, newNoteText, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mutation, type Pt, type ShapeIssue } from "@worldbuilder/core";
+import { shapeIssues } from "./editor/checks.ts";
 import { Explorer } from "./Explorer.tsx";
 import { MapView, type LayerState, type LinkSettings, type MapTarget } from "./MapView.tsx";
 import { NotePanel } from "./NotePanel.tsx";
@@ -277,6 +278,13 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const match = compiled.ok && !compiled.empty ? compiled.test : null;
   const regionIssues = useMemo(() => vault.regionChecks(mapCursor), [vault, version, mapCursor]);
   const [dismissTick, setDismissTick] = useState(0);
+  // shape checks (MAP-EDITOR.md §8.8): computed after the render, cached per feature and pair
+  const [shapeList, setShapeList] = useState<ShapeIssue[]>([]);
+  useEffect(() => {
+    const id = setTimeout(() => { try { setShapeList(shapeIssues(vault, space, mapCursor)); } catch (e) { console.warn("shape checks failed", e); } }, 150);
+    return () => clearTimeout(id);
+  }, [vault, version, space, mapCursor]);
+  const [flash, setFlash] = useState<{ space: string; at: Pt; area?: Pt[][][]; nonce: number } | null>(null);
   const historyCount = useMemo(() => { const d = loadDismissed(info.root); return vault.historyChecks().filter((i) => !d.has(issueId(i))).length; }, [vault, version, info.root, dismissTick]);
   const compiledTl = useMemo(() => (timelineCursor === mapCursor ? compiled : compileQuery(query, vault.queryContext(timelineCursor))), [compiled, query, vault, version, timelineCursor, mapCursor]);
   const matchTl = compiledTl.ok && !compiledTl.empty ? compiledTl.test : null;
@@ -533,7 +541,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   active={activeFeature && vault.get(activeFeature) ? activeFeature : null} onActive={setActiveFeature}
                   pin={inspect} highlight={highlight} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
                   ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
-                  onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount} />
+                  onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash} />
                 <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} player={previewing} onOpenBattle={openBattle} />
                 <div className="map-hint" hidden={tool.kind !== "none"}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
               </div>
@@ -600,7 +608,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
         view={mapHandle && (mapHandle.map as any)._mapPane ? (() => { const b = mapHandle.map.getBounds(); const a = fromLL(b.getNorthWest()), c = fromLL(b.getSouthEast()); return [a, c] as [[number, number], [number, number]]; })() : null}
         onClose={() => setExportOpen(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
       {checksOpen && <RegionChecks vault={vault} version={version} cursor={mapCursor} run={run} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setChecksOpen(false)}
-        root={info.root} onDismissed={() => setDismissTick((k) => k + 1)} />}
+        root={info.root} onDismissed={() => setDismissTick((k) => k + 1)} space={space} shapes={shapeList}
+        onShow={(at, area) => { setChecksOpen(false); setFlash({ space, at, area, nonce: Date.now() }); }} />}
       {calendarEditor && <CalendarEditor vault={vault} version={version} run={run} onClose={() => setCalendarEditor(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
       {assets && <AssetManager vault={vault} version={version} onClose={() => setAssets(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
     </div>

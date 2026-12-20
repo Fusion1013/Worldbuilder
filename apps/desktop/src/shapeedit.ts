@@ -106,3 +106,24 @@ export function zoneFromArtMutations(vault: Vault, name: string, type: string, p
     { kind: "create", path: notePath, text: `---\n${lines.join("\n")}\n---\n# ${clean}\n` },
   ];
 }
+
+/**
+ * A new feature note with its own shape file, in a folder (a part split off another, a subdivision).
+ * `from`: the shape applies from that date on (`shape@from`), as for a border change.
+ */
+export function newFeatureMutations(vault: Vault, o: { folder: string; name: string; type: string; space: string; shape: Shape; props?: Record<string, unknown>; from?: string }): Mutation[] | string {
+  const clean = o.name.trim();
+  if (!clean) return "Give the new feature a name.";
+  if (/[\\/:*?"<>|#^[\]]/.test(clean)) return "A note name can't contain \\ / : * ? \" < > | # ^ [ or ].";
+  const notePath = join(o.folder, `${clean}.md`);
+  if (vault.get(notePath)) return `${notePath} already exists.`;
+  const file = freeName(vault, o.folder, slug(clean), ".geojson");
+  const yaml = (v: unknown): string => (typeof v === "string" ? JSON.stringify(v) : Array.isArray(v) ? `[${v.map(yaml).join(", ")}]` : String(v));
+  const lines = [`type: ${o.type}`, ...(o.space !== vault.defaultSpace ? [`space: ${o.space}`] : []),
+    ...Object.entries(o.props ?? {}).map(([k, v]) => `${k}: ${yaml(v)}`),
+    `shape: "[[${file}]]"`, ...(o.from ? [`shape@${o.from}: "[[${file}]]"`] : [])];
+  return [
+    { kind: "create", path: join(o.folder, file), text: writeShapeFile({ shape: o.shape, space: o.space, props: {} }) },
+    { kind: "create", path: notePath, text: `---\n${lines.join("\n")}\n---\n# ${clean}\n` },
+  ];
+}

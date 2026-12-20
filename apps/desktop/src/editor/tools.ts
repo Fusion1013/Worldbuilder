@@ -1,5 +1,6 @@
-import { dist, formatLength, lineLength, type Pt, type Shape } from "@worldbuilder/core";
-import { shapeMutations } from "../shapeedit.ts";
+import { dist, edgesBetween, formatLength, inShape, insertVertex, lineLength, moveVertices, removeVertices, verticesAt, type Pt, type Shape, type TopoFeature, type VertexRef } from "@worldbuilder/core";
+import { alsoText, layerMates, otherVersionEdits, shareTol, sharedFlags } from "./topo.ts";
+import { writeShapes } from "./write.ts";
 import { bboxOf, dedupe, hitVertex, moveVertex, ringsOf, rotate, roundShape, scale, translate, withoutVertex, withVertex } from "./geom.ts";
 import { editableShape, markerAt, pickFeature } from "./pick.ts";
 import { snapPoint, snapText } from "./layers.ts";
@@ -12,7 +13,7 @@ const GOLD = "#ffd166", INK = "#1b1f24";
 export async function saveShape(c: ToolCtx, path: string, shape: Shape, label: (title: string) => string): Promise<boolean> {
   const n = c.vault.get(path);
   if (!n) return false;
-  return c.run(label(n.title), shapeMutations(c.vault, n, c.editCursor, shape, c.space));
+  return writeShapes(c, new Map([[path, shape]]), label(n.title));
 }
 
 /** A rounding step for coordinates written after a drag: well under a pixel at this zoom. */
@@ -145,6 +146,25 @@ export function syncEditShape(c: ToolCtx) {
   if (key !== c.session.editKey) { c.session.editKey = key; c.session.editShape = e?.s.shape ?? null; }
 }
 
+/** Direct select's "also in other versions" for a point edit: the same edit wherever the version has that point or edge. */
+function pointEditsElsewhere(c: ToolCtx, paths: string[], from: Pt | null, edge: [Pt, Pt] | null, to: Pt | null) {
+  if (!c.session.otherVersions) return { ms: [], files: [] as string[] };
+  const tol = shareTol(c);
+  return otherVersionEdits(c, paths, (_p, s) => {
+    const f: TopoFeature[] = [{ id: "x", shape: s }];
+    if (edge && to) {
+      const es = edgesBetween(f, edge[0], edge[1], tol);
+      return es.length ? insertVertex(f, es, to).get("x") ?? null : null;
+    }
+    if (!from) return null;
+    const refs = verticesAt(f, from, tol);
+    if (!refs.length) return null;
+    return to ? moveVertices(f, refs, to).get("x") ?? null : removeVertices(f, refs).get("x") ?? null;
+  });
+}
+
+const titles = (c: ToolCtx, paths: string[]) => { const t = paths.map((p) => c.vault.get(p)?.title ?? p); return t.length <= 2 ? t.join(" and ") : `${t.slice(0, -1).join(", ")} and ${t.at(-1)}`; };
+
 export const directTool: ToolImpl = {
   down(e, c) {
     const t = c.tool;
@@ -152,16 +172,38 @@ export const directTool: ToolImpl = {
     const s = c.session.editShape;
     const hit = s ? hitVertex(s, e.px, c.pxOf) : null;
     if (s && t.path && hit) {
-      c.container.setPointerCapture(e.pointerId);
-      if (e.alt && hit.kind === "vertex") {   // delete a point
+      try { c.container.setPointerCapture(e.pointerId); } catch { /* untracked pointer */ }
+      const ring = ringsOf(s)[hit.ring].pts;
+      const mates = layerMates(c, t.path), tol = shareTol(c);
+      if (e.alt && hit.kind === "vertex") {   // delete a point (and the same point of every neighbour)
         const next = withoutVertex(s, hit.ring, hit.index);
-        if (next) void saveShape(c, t.path, next, (x) => `Delete a point of ${x}`);
-        else c.status("That's the fewest points this shape can have", "error");
+        if (!next) { c.status("That's the fewest points this shape can have", "error"); return true; }
+        const from = ring[hit.index];
+        const others = removeVertices(mates, verticesAt(mates, from, tol));
+        const shapes = new Map<string, Shape>([[t.path, next], ...others]);
+        const ev = pointEditsElsewhere(c, [...shapes.keys()], from, null, null);
+        void writeShapes(c, shapes, `Delete a point of ${titles(c, [...shapes.keys()])}`, { extra: ev.ms, extraLabel: alsoText(ev.files) });
         return true;
       }
       let shape = s, index = hit.index;
-      if (hit.kind === "mid") { shape = withVertex(s, hit.ring, hit.index + 1, e.pt); index = hit.index + 1; c.session.editShape = shape; }
-      c.session.vertexDrag = { start: e.pt, orig: shape, ring: hit.ring, index, moved: hit.kind === "mid" };
+      let shared: { refs: VertexRef[]; orig: Map<string, Shape> };
+      let edge: [Pt, Pt] | null = null, from: Pt | null = null;
+      if (hit.kind === "mid") {
+        // a point added to a shared edge goes into the neighbour too
+        const a = ring[hit.index], b = ring[(hit.index + 1) % ring.length];
+        edge = [a, b];
+        shape = withVertex(s, hit.ring, hit.index + 1, e.pt); index = hit.index + 1; c.session.editShape = shape;
+        const es = edgesBetween(mates, a, b, tol);
+        const ins = insertVertex(mates, es, e.pt);
+        const feats = mates.map((m) => ({ id: m.id, shape: ins.get(m.id) ?? m.shape }));
+        shared = { refs: verticesAt(feats.filter((f) => ins.has(f.id)), e.pt, 1e-12), orig: new Map(feats.filter((f) => ins.has(f.id)).map((f) => [f.id, f.shape])) };
+      } else {
+        from = ring[hit.index];
+        const refs = verticesAt(mates, from, tol);
+        shared = { refs, orig: new Map(mates.filter((m) => refs.some((r) => r.id === m.id)).map((m) => [m.id, m.shape])) };
+      }
+      c.session.shared = { ...shared, moved: new Map(shared.orig) };
+      c.session.vertexDrag = { start: e.pt, orig: shape, ring: hit.ring, index, moved: hit.kind === "mid", from, edge };
       c.refresh();
       return true;
     }
@@ -182,32 +224,71 @@ export const directTool: ToolImpl = {
     const t = c.tool;
     const to = snapPoint(c, e.pt, { ctrl: e.ctrl, skip: t.kind === "edit-shape" ? t.path : undefined }).pt;
     c.session.editShape = moveVertex(dr.orig, dr.ring, dr.index, to);
+    const sh = c.session.shared;
+    if (sh?.refs.length) sh.moved = moveVertices([...sh.orig].map(([id, shape]) => ({ id, shape })), sh.refs, to);
     c.refresh();
   },
   async up(_e, c) {
     const dr = c.session.vertexDrag;
+    const sh = c.session.shared;
     c.session.vertexDrag = null;
+    c.session.shared = null;
     c.session.snapHit = null;
     const t = c.tool;
-    if (!dr || !dr.moved || t.kind !== "edit-shape" || !t.path || !c.session.editShape) return;
-    await saveShape(c, t.path, c.session.editShape, (x) => `Move a point of ${x}`);
+    if (!dr || !dr.moved || t.kind !== "edit-shape" || !t.path || !c.session.editShape) { c.refresh(); return; }
+    const to = ringsOf(c.session.editShape)[dr.ring].pts[dr.index];
+    const shapes = new Map<string, Shape>([[t.path, c.session.editShape], ...(sh?.refs.length ? sh.moved : [])]);
+    const ev = pointEditsElsewhere(c, [...shapes.keys()], dr.from ?? null, dr.edge ?? null, to);
+    await writeShapes(c, shapes, `${dr.edge ? "Add" : "Move"} a point of ${titles(c, [...shapes.keys()])}`, { extra: ev.ms, extraLabel: alsoText(ev.files) });
   },
-  click: () => true,
+  click(e, c) {
+    // a click inside the feature chooses that part (Delete removes it); a drag still pans
+    const t = c.tool, s = c.session.editShape;
+    if (t.kind === "edit-shape" && t.path && s?.kind === "area" && s.polys.length > 1) {
+      const k = s.polys.findIndex((poly) => inShape(e.pt, { kind: "area", polys: [poly] }));
+      c.session.part = k >= 0 ? k : null;
+      c.refresh();
+    }
+    return true;
+  },
+  key(e, c) {
+    const t = c.tool, s = c.session.editShape, k = c.session.part;
+    if ((e.key === "Delete" || e.key === "Backspace") && t.kind === "edit-shape" && t.path && s?.kind === "area" && k !== null && s.polys.length > 1) {
+      e.preventDefault();
+      c.session.part = null;
+      void writeShapes(c, new Map([[t.path, { kind: "area", polys: s.polys.filter((_, i) => i !== k) }]]), `Remove a part of ${c.vault.get(t.path)?.title}`);
+      return true;
+    }
+    if (e.key === "Escape" && k !== null) { c.session.part = null; c.refresh(); return true; }
+    return false;
+  },
   hint: (c) => c.tool.kind === "edit-shape" && c.tool.path
-    ? `Drag a point to move it (it snaps; Ctrl: no snapping) · drag a small dot to add one · Alt+click deletes a point · click another feature to edit it · Esc when done${c.session.snapHit ? " · " + snapText(c.session.snapHit) : ""}`
+    ? `Drag a point to move it (squares are shared with a neighbour and move in both) · drag a small dot to add one · Alt+click deletes a point · click a part, then Delete removes it · Ctrl: no snapping${c.session.snapHit ? " · " + snapText(c.session.snapHit) : ""}`
     : "Click a feature to edit its points",
   overlay(c, d) {
     const s = c.session.editShape;
-    if (c.tool.kind !== "edit-shape" || !s) return;
-    if (s.kind === "area") d.area(s.polys, { color: GOLD, weight: 2, fillOpacity: 0.1 });
-    else for (const l of s.lines) d.line(l, { color: GOLD, weight: 3 });
-    for (const { pts, closed } of ringsOf(s)) {
+    const t = c.tool;
+    if (t.kind !== "edit-shape" || !s || !t.path) return;
+    if (s.kind === "area") {
+      d.area(s.polys, { color: GOLD, weight: 2, fillOpacity: 0.1 });
+      const k = c.session.part;
+      if (k !== null && s.polys[k]) d.area([s.polys[k]], { color: "#ff7b72", weight: 3, fillColor: "#ff7b72", fillOpacity: 0.25 });
+    } else for (const l of s.lines) d.line(l, { color: GOLD, weight: 3 });
+    // neighbours that move with the point
+    for (const [, m] of c.session.shared?.moved ?? []) {
+      if (m.kind === "area") d.area(m.polys, { color: GOLD, weight: 1.5, dashArray: "5 4", fillOpacity: 0.05 });
+      else for (const l of m.lines) d.line(l, { color: GOLD, weight: 2, dashArray: "5 4" });
+    }
+    const flags = c.session.vertexDrag ? null : sharedFlags(c, t.path, s);
+    const half = 5 / c.scale();
+    ringsOf(s).forEach(({ pts, closed }, ri) => {
       pts.forEach((q, k) => {
-        d.dot(q, { radius: 5, color: INK, fillColor: GOLD, fillOpacity: 1, weight: 1.5 });
+        if (flags?.[ri]?.[k]) d.area([[[[q[0] - half, q[1] - half], [q[0] + half, q[1] - half], [q[0] + half, q[1] + half], [q[0] - half, q[1] + half]]]], { color: INK, weight: 1.5, fillColor: GOLD, fillOpacity: 1 });
+        else d.dot(q, { radius: 5, color: INK, fillColor: GOLD, fillOpacity: 1, weight: 1.5 });
         const nx = pts[(k + 1) % pts.length];
         if (k < pts.length - 1 || closed) d.dot([(q[0] + nx[0]) / 2, (q[1] + nx[1]) / 2], { radius: 3, color: GOLD, fillColor: INK, fillOpacity: 0.8, weight: 1 });
       });
-    }
+    });
     if (c.session.vertexDrag) snapDot(c, d);
   },
 };

@@ -5,7 +5,7 @@ import type { LayerState } from "../MapView.tsx";
 import { newVersionMutations } from "../shapeedit.ts";
 import { BAD_NAME } from "../util.ts";
 import { worldRange } from "../timeui.ts";
-import type { Tool } from "./tool.ts";
+import type { ShapeOp, Tool } from "./tool.ts";
 
 interface Props {
   vault: Vault;
@@ -274,6 +274,7 @@ function SelectionCard(p: Props & { note: NoteRecord }) {
         {canShape && <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: line ? "line" : "area" })} title={s ? "Redraw its shape at the edit date (P)" : "Draw its shape (P)"}>{s ? "Redraw" : "Draw"}</button>}
         {s && editCursor !== null && <button onClick={() => void newVersion()} title="The shape changes from the edit date (a border change); earlier dates keep the old one">New version from {vault.calendars.format(Math.floor(editCursor))}</button>}
       </div>
+      {s && s.space === p.space && <ShapeOps {...p} />}
     </section>
   );
 }
@@ -308,6 +309,34 @@ function QuickFields(p: Props & { note: NoteRecord }) {
           </label>
         );
       })}
+    </div>
+  );
+}
+
+/** Structural operations on the selected feature (MAP-EDITOR.md §5.4): tools, or an operation with a preview. */
+function ShapeOps(p: Props & { note: NoteRecord }) {
+  const { vault, note, editCursor } = p;
+  const s = vault.shapeAt(note, editCursor);
+  if (!s) return null;
+  const area = s.shape.kind === "area";
+  const op = (o: ShapeOp) => { p.onSelect(note.path); p.onTool({ kind: "shape-op", path: note.path, op: o }); };
+  const ops: [ShapeOp | "hole", string][] = area
+    ? [["merge", "Merge…"], ["hole", "Cut a hole"], ["offset", "Grow or shrink…"], ["smooth", "Smooth"], ["simplify", "Simplify"], ["roughen", "Roughen"], ["clip-land", "Clip to land"], ["clip-parent", "Clip to parent"], ["convert", "Convert to a line"]]
+    : [["smooth", "Smooth"], ["simplify", "Simplify"], ["convert", "Convert to an area…"]];
+  return (
+    <div className="fp-actions fp-ops" data-testid="shape-ops">
+      {area && <button title="Draw a line across it to split it (K)" data-testid="op-split" onClick={() => { p.onSelect(note.path); p.onTool({ kind: "knife" }); }}>Split</button>}
+      <button title="Draw from its border out and back to replace that stretch (R)" data-testid="op-reshape" onClick={() => { p.onSelect(note.path); p.onTool({ kind: "reshape" }); }}>Reshape</button>
+      {area && <button title="Join near-miss borders of its layer onto this feature's border (within 4 px)" data-testid="op-weld" onClick={() => op("weld")}>Weld</button>}
+      {area && <button title="Drop seed points to split it into parts, each a new note part of this one" data-testid="op-subdivide" onClick={() => { p.onSelect(note.path); p.onTool({ kind: "subdivide", path: note.path }); }}>Subdivide</button>}
+      <select value="" aria-label="More operations" data-testid="op-more" onChange={(e) => {
+        const v = e.target.value as ShapeOp | "hole";
+        if (v === "hole") { p.onActive(note.path); p.onTool({ kind: "lasso" }); p.onStatus(`Hold Alt and drag round the hole to cut it out of ${note.title}`); }
+        else if (v) op(v);
+      }}>
+        <option value="">More…</option>
+        {ops.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+      </select>
     </div>
   );
 }

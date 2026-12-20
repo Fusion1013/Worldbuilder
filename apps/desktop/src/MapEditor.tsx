@@ -14,6 +14,9 @@ import { newSession, PAINT_TOOLS, type ArtTool, type Draw, type EditSession, typ
 import { measureText, syncEditShape, TOOL_IMPLS } from "./editor/tools.ts";
 import { PAINT_IMPLS } from "./editor/painttools.ts";
 import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
+import { STRUCT_IMPLS } from "./editor/structtools.ts";
+import { EditNotices, ShapeOpOptions, SplitOptions, SubdivideOptions, TimeToggles } from "./editor/StructOptions.tsx";
+import { onionLayers } from "./editor/onion.ts";
 import { AREA_BRUSHES, ART_TOOLS, ArtOptions, ArtPanel, artTool, LabelInput, stampImage } from "./editor/art.tsx";
 
 export type { ArtTool, Tool };
@@ -62,13 +65,15 @@ interface Props {
   /** The feature the paint tools paint into. */
   active?: string | null;
   onActive?: (path: string | null) => void;
+  /** A place to show for a few seconds (a check's location), with the area concerned. */
+  flash?: { space: string; at: Pt; area?: Pt[][][]; nonce: number } | null;
 }
 
 const NO_LOCKS = new Set<string>();
 const GOLD = "#ffd166";
 
 /** The tool rail: feature tools first, art below a divider. */
-const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | PaintToolKind; icon: string; key: string; title: string }[] = [
+const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | PaintToolKind; icon: string; key: string; title: string }[] = [
   { tool: "select", icon: "↖", key: "V", title: "Select: pick a feature, move, rotate or scale it" },
   { tool: "edit-shape", icon: "⬚", key: "A", title: "Direct select: drag the points of a feature" },
   { tool: "draw", icon: "✎", key: "P", title: "Pen: click the points of the selected feature's shape" },
@@ -77,6 +82,8 @@ const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | P
   { tool: "lasso", icon: "➰", key: "L", title: "Lasso: drag around an area to add it to the active feature (Alt subtracts)" },
   { tool: "eraser", icon: "⌫", key: "X", title: "Eraser: remove area from every unlocked feature under the brush" },
   { tool: "line-brush", icon: "〰", key: "N", title: "Line brush: draw a river or road freehand; its ends snap to coasts, rivers and places" },
+  { tool: "reshape", icon: "⟲", key: "R", title: "Reshape: draw from a border out and back; the stretch between is replaced (shared borders change on both sides)" },
+  { tool: "knife", icon: "✂", key: "K", title: "Knife: draw across a feature to split it into parts" },
   { tool: "measure", icon: "📏", key: "M", title: "Measure distances" },
   { tool: "inspect", icon: "🔍", key: "I", title: "Inspect: what is at a point" },
 ];
@@ -138,7 +145,7 @@ export function MapEditor(p: Props) {
   } : null;
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
-  const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : TOOL_IMPLS[t.kind] ?? PAINT_IMPLS[t.kind] ?? null);
+  const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : TOOL_IMPLS[t.kind] ?? PAINT_IMPLS[t.kind] ?? STRUCT_IMPLS[t.kind] ?? null);
   const impl = implOf(tool);
 
   // direct select edits a working copy of the shape in force at the edit date
@@ -150,6 +157,8 @@ export function MapEditor(p: Props) {
     lastTool.current = toolKey;
     session.draft = []; session.hover = null; session.vertexDrag = null; session.xform = null; session.art.calib = null; session.art.stroke = null;
     session.stroke = null; session.preview = null; session.fillHover = null; session.snapHit = null;
+    session.split = null; session.opPreview = null; session.shared = null; session.part = null;
+    if (tool.kind !== "subdivide") session.seeds = [];
     if (tool.kind !== "measure") session.measure = { pts: [], done: false };
   }
   useEffect(() => { if (tool.kind === "art") setArtOpen(true); }, [tool.kind]);
@@ -264,8 +273,31 @@ export function MapEditor(p: Props) {
       d.dot(p.pin.at, { radius: 9, color: GOLD, weight: 2, fillColor: GOLD, fillOpacity: 0.25 });
       d.dot(p.pin.at, { radius: 2.5, color: GOLD, fillColor: "#111", fillOpacity: 1, weight: 1.5 });
     }
+    if (p.editMode && session.onion) {
+      const o = onionLayers(c, (tool.kind === "edit-shape" && tool.path) || c.active || c.selected);
+      if (o) {
+        if (o.lost.length) d.area(o.lost, { color: "#ff7b72", weight: 0, fillColor: "#ff7b72", fillOpacity: 0.35 });
+        if (o.gained.length) d.area(o.gained, { color: "#3fb950", weight: 0, fillColor: "#3fb950", fillOpacity: 0.35 });
+        if (o.prev) outline(o.prev, "#c9d1d9", { dashArray: "6 5", fillOpacity: 0, weight: 2 });
+        if (o.next) outline(o.next, "#58a6ff", { dashArray: "2 5", fillOpacity: 0, weight: 2 });
+      }
+    }
+    const fl = p.flash && p.flash.space === space ? p.flash : null;
+    if (fl && Date.now() - fl.nonce < 4000) {
+      if (fl.area?.length) d.area(fl.area, { color: "#ff7b72", weight: 3, fillColor: "#ff7b72", fillOpacity: 0.4 });
+      d.dot(fl.at, { radius: 14, color: "#ff7b72", weight: 3, fill: false });
+    }
     impl?.overlay?.(c, d);
-  }, [tool, tick, handle, p.pin, p.highlight, p.ghost, p.selected, p.active, space, cursor, editCursor, vault, p.version, zoomTick(handle)]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tool, tick, handle, p.pin, p.highlight, p.ghost, p.selected, p.active, p.flash, space, cursor, editCursor, vault, p.version, zoomTick(handle)]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- a check's location: pan there, and stop drawing it after a few seconds
+  useEffect(() => {
+    const fl = p.flash;
+    if (!fl || fl.space !== space || !handle || !(handle.map as any)._mapPane) return;
+    handle.map.panTo(toLL(fl.at[0], fl.at[1]));
+    const id = setTimeout(refresh, 4100);
+    return () => clearTimeout(id);
+  }, [p.flash?.nonce]);   // eslint-disable-line react-hooks/exhaustive-deps   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- scale bar and pointer readout
   useEffect(() => {
@@ -362,6 +394,8 @@ export function MapEditor(p: Props) {
         if (k === "v") { q.setTool({ kind: "select" }); return; }
         if (k === "a") { q.setTool({ kind: "edit-shape", path: q.selected && c.vault.get(q.selected) ? q.selected : undefined }); return; }
         if (k === "p") { startPen(c); return; }
+        if (k === "k") { q.setTool({ kind: "knife" }); return; }
+        if (k === "r") { q.setTool({ kind: "reshape" }); return; }
         const paintKey: Record<string, PaintToolKind> = { b: "brush", g: "fill", l: "lasso", x: "eraser", n: "line-brush" };
         if (paintKey[k]) { startPaint(c, paintKey[k]); return; }
       }
@@ -459,6 +493,7 @@ export function MapEditor(p: Props) {
               {p.onPinEdit && <button className={"icon" + (p.editPinned ? " on" : "")} aria-pressed={!!p.editPinned} data-testid="pin-edit-date"
                 title={p.editPinned ? "Unpin: follow the time cursor again" : "Pin: keep editing at this date while the time cursor moves"} onClick={() => p.onPinEdit!(!p.editPinned)}>📌</button>}
             </span>
+            {ctx && <EditNotices c={ctx} onChecks={p.onChecks} />}
           </div>
         </>
       )}
@@ -511,11 +546,18 @@ function ToolOptions({ c }: { c: ToolCtx }) {
   }
   if (t.kind === "edit-shape") {
     const f = n(t.path);
-    return f ? <><span>Points of <b>{f.title}</b></span><button className="primary" onClick={() => c.setTool({ kind: "select" })}>Done</button></> : <span className="muted">Click a feature to edit its points</span>;
+    return f ? <><span>Points of <b>{f.title}</b></span><TimeToggles c={c} path={t.path} /><button className="primary" onClick={() => c.setTool({ kind: "select" })}>Done</button></> : <span className="muted">Click a feature to edit its points</span>;
+  }
+  if (t.kind === "knife") return <SplitOptions c={c} />;
+  if (t.kind === "subdivide") return <SubdivideOptions c={c} />;
+  if (t.kind === "shape-op") return <ShapeOpOptions c={c} />;
+  if (t.kind === "reshape") {
+    const f = n(c.active) ?? n(c.selected);
+    return <><span>Reshape {f ? <b>{f.title}</b> : <span className="muted">the feature under the line (select one to choose)</span>}</span><TimeToggles c={c} path={f?.path} /></>;
   }
   if (t.kind === "select") {
     const f = n(c.selected);
-    return f ? <><span>Selected: <b>{f.title}</b> <span className="muted">{f.type}</span></span>
+    return f ? <><span>Selected: <b>{f.title}</b> <span className="muted">{f.type}</span></span><TimeToggles c={c} path={f.path} />
       {c.vault.shapeAt(f, c.editCursor) ? <button onClick={() => c.setTool({ kind: "edit-shape", path: f.path })} title="Drag its points (A)">Edit points</button> : <button onClick={() => startPen(c)} title="Draw its shape (P)">Draw shape</button>}</>
       : <span className="muted">Select a feature on the map or in the Features panel</span>;
   }

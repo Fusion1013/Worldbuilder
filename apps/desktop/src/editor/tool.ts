@@ -1,5 +1,5 @@
 import type L from "leaflet";
-import type { ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, SnapHit, Vault } from "@worldbuilder/core";
+import type { ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, ShapeIssue, SnapHit, Vault, VertexRef } from "@worldbuilder/core";
 import type { View } from "../artdraw.ts";
 import type { LayerState } from "../MapView.tsx";
 
@@ -18,11 +18,27 @@ export type Tool =
   | { kind: "draw"; path: string; shape: "area" | "line" }
   | { kind: "edit-shape"; path?: string }
   | { kind: PaintToolKind }
+  | { kind: "knife" }
+  | { kind: "reshape" }
+  | { kind: "subdivide"; path: string }
+  | { kind: "shape-op"; path: string; op: ShapeOp }
   | { kind: "art"; tool: ArtTool };
 
 /** The paint tools (MAP-EDITOR.md §6): they work on the active feature. */
 export type PaintToolKind = "brush" | "eraser" | "lasso" | "fill" | "line-brush";
 export const PAINT_TOOLS: PaintToolKind[] = ["brush", "eraser", "lasso", "fill", "line-brush"];
+
+/** Structural operations with options and a preview (MAP-EDITOR.md §5.4), run on one feature. */
+export type ShapeOp = "weld" | "merge" | "offset" | "smooth" | "simplify" | "roughen" | "clip-land" | "clip-parent" | "convert";
+
+/** How an edit treats a feature with dated shape versions: change the version in force, or start a new one. */
+export type VersionChoice = "change" | "new";
+
+/** A part of a split, and what becomes of it. */
+export interface SplitPart { polys: MultiPoly; to: "keep" | "new" | "existing"; name: string; target: string }
+
+/** Shapes waiting to be written: an edit, and everything it touches. */
+export interface PendingWrite { label: string; shapes: Map<string, Shape>; extra: Mutation[]; extraLabel?: string; need: string[] }
 
 /** Where a brush may paint: the type's default (`map.edit.clip-to`), or a choice for this session. */
 export type MaskKind = "default" | "none" | "land" | "water" | "parent" | "selection";
@@ -53,7 +69,9 @@ export interface EditSession {
   // direct select: a working copy of the shape while points move
   editShape: Shape | null;
   editKey: string;
-  vertexDrag: null | { start: Pt; orig: Shape; ring: number; index: number; moved: boolean };
+  vertexDrag: null | { start: Pt; orig: Shape; ring: number; index: number; moved: boolean; from?: Pt | null; edge?: [Pt, Pt] | null };
+  /** Direct select: the part (polygon) clicked, which Delete removes. */
+  part: number | null;
   // select: a whole feature being moved, rotated or scaled
   xform: null | { path: string; kind: "move" | "rotate" | "scale"; start: Pt; startPx: L.Point; orig: Shape; center: Pt; preview: Shape | null; moved: boolean };
   // inspect: where the press started (a drag pans instead)
@@ -73,6 +91,34 @@ export interface EditSession {
   snapHit: SnapHit | null;
   /** Where the pointer last was (Tab picks the next feature under it). */
   lastPt: Pt | null;
+  // ---- topology and time (8c)
+  /** Direct select: other features that share the dragged point or edge, and their moved shapes. */
+  shared: null | { refs: VertexRef[]; orig: Map<string, Shape>; moved: Map<string, Shape> };
+  /** Also change other versions of a feature that have the same points (MAP-EDITOR.md §8.2). */
+  otherVersions: boolean;
+  /** Per feature, which version an edit at `choiceAt` changes. Forgotten when the edit date moves. */
+  versionChoice: Map<string, VersionChoice>;
+  choiceAt: Cursor | undefined;
+  /** An edit waiting for the version choice. */
+  pending: PendingWrite | null;
+  /** New versions were made: offer to link the change to an event. */
+  eventOffer: null | { paths: string[]; date: string };
+  /** Places that are now inside another region (the region checks for what an edit changed). */
+  regionOffer: null | { items: { path: string; key: string; region: string }[] };
+  /** Issues the last edit introduced (live validation). */
+  liveIssues: ShapeIssue[];
+  /** Ghosts of the previous and next version under the edited feature. */
+  onion: boolean;
+  /** Knife: the parts of a split, before they are written. */
+  split: null | { path: string; parts: SplitPart[] };
+  /** Subdivide: seed points. */
+  seeds: Pt[];
+  /** Options of the structural operations. */
+  op: { strength: number; distance: string; width: string; mergeWith: string; mergeKeep: "drop" | "part-of"; convertTo: "outline" | "area" };
+  /** A preview of a structural operation: the new shapes, and what moves (weld). */
+  opPreview: null | { key: string; shapes: Map<string, Shape>; moves?: { from: Pt; to: Pt }[]; text: string; error?: string };
+  /** A place on the map to show (a check's location). */
+  flash: null | { at: Pt; area?: MultiPoly; until: number };
 }
 
 export interface ArtState {
@@ -91,9 +137,11 @@ export interface ArtState {
 
 export function newSession(): EditSession {
   return {
-    measure: { pts: [], done: false }, draft: [], hover: null, editShape: null, editKey: "", vertexDrag: null, xform: null, inspectDown: null,
+    measure: { pts: [], done: false }, draft: [], hover: null, editShape: null, editKey: "", vertexDrag: null, part: null, xform: null, inspectDown: null,
     paint: { size: 40, shape: "round", edge: "smooth", mode: "take", mask: "default", detail: "normal", pressure: true },
     stroke: null, preview: null, fillHover: null, snap: { on: true, sources: new Set(["layer", "coast"]), tolPx: 8 }, snapHit: null, lastPt: null,
+    shared: null, otherVersions: false, versionChoice: new Map(), choiceAt: undefined, pending: null, eventOffer: null, regionOffer: null, liveIssues: [],
+    onion: false, split: null, seeds: [], op: { strength: 2, distance: "", width: "", mergeWith: "", mergeKeep: "drop", convertTo: "outline" }, opPreview: null, flash: null,
     art: {
       brush: 24, rough: 0.5, terrain: "forest", symbol: "mountain", symbolPx: 22, roadStyle: "road", riverPx: 4, labelPx: 18,
       selItem: null, selImage: null, selPt: null, calib: null, calibDist: "", labelInput: null, promoteName: "", zoneType: "island", stroke: null, drag: null,

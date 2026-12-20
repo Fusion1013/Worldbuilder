@@ -24,3 +24,6 @@ export * from "./edit/paint.ts";
 export * from "./edit/fill.ts";
 export * from "./edit/snap.ts";
 export * from "./edit/lines.ts";
+export * from "./edit/topology.ts";
+export * from "./edit/ops.ts";
+export * from "./edit/validate.ts";

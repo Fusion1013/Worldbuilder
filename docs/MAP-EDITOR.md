@@ -617,6 +617,8 @@ gantt
 *Done when:* painting Aldor over part of The Marches with *Take from neighbours* changes both shape files in one undo step, with no overlap and no gap. Filling the Thessan Isles with *Land only* takes one click per island. A river drawn with the line brush ends exactly on the coastline.
 
 **8c. Topology, structure and time.** Shared vertices and edges, Reshape, Weld; merge, split (knife), cut hole, parts, convert, offset, smooth, clip; inline version choice, onion skin, apply to other versions, border-change events; Subdivide and clip to parent; live validation with fixes; region property sync prompts.
+
+*Status: built* (2026-12-20, see [PHASE8C.md](PHASE8C.md)). Derived parent shapes (`shape: children`) and the midline overlap fix were deferred.
 *Done when:* moving a vertex on the Aldor / The Marches border moves it in both notes. The 1039 Port Salen cession can be made by choosing *New version from 1039-08-20* inline and painting Port Salen into The Marches. *Apply to other versions* fixes a coastal stretch in both Aldor versions at once. Checks reports no overlaps on the sample world.
 
 **8d. Multi-map mode.** Pane state and layouts (side, stacked, grid, overlay with swipe, inset); `spaceTransform`; linked pan and zoom; pointer and selection ghosts; editing in any pane and pane locks; cross-pane snapping; Set extent by two points; footprint dragging; cross-pane image calibration; the mismatch report; Compare dates with the difference overlay.
@@ -679,7 +681,7 @@ gantt
 |---|---|---|
 | 1 | Should exclusive regions be exclusive among all regions, or only among siblings (`part-of`)? | Siblings is the proposed default ([§6.4](#64-layer-rules-in-schemas)); a world-level setting could make it global. |
 | 2 | Should the magic wand also work on map art rasters (for imported Wonderdraft or Inkarnate backgrounds), not only reference images? | Background images too: likely yes, since they are pixels with no meaning. |
-| 3 | Is `changes: [[…]]` the right relation name for border-change events, or should it reuse an existing history relation? | Check against the event schema before 8c. |
+| 3 | Is `changes: [[…]]` the right relation name for border-change events, or should it reuse an existing history relation? | **Answered in 8c:** reuse the treaty type's `affects` field (relation *changes*). |
 | 4 | Should pane layouts be saveable as named workspaces ("Varn alignment") in `config.yaml`, so they sync between devices? | Local only (proposed), or named workspaces in config. |
 | 5 | Do we need rotation between spaces (a city map drawn north-up in a world drawn at an angle)? | Not in this phase (D-E7); revisit if users ask. |
 

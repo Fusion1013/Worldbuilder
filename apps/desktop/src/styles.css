@@ -705,3 +705,18 @@ button.linkish:hover { text-decoration: underline; }
 .options-bar { row-gap: 4px; }
 .options-bar { top: 46px; right: 10px; }
 .options-bar ~ .art-panel { top: 92px; }
+
+/* ---- Phase 8c: notices, splits, structural operations ---- */
+.edit-notices { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; }
+.notice { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 8px; border-radius: 6px; background: rgba(88, 166, 255, 0.12); border: 1px solid rgba(88, 166, 255, 0.35); font-size: 12px; }
+.notice.ask { background: rgba(255, 209, 102, 0.14); border-color: rgba(255, 209, 102, 0.55); }
+.notice.warn { background: rgba(255, 123, 114, 0.12); border-color: rgba(255, 123, 114, 0.45); }
+.notice select, .notice input { font-size: 12px; }
+.options-bar input.narrow, .notice input.narrow { width: 9em; }
+.error-text { color: #ff7b72; }
+.split-parts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.split-part { display: inline-flex; align-items: center; gap: 4px; }
+.split-part .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.wb-part-label { font-size: 16px !important; color: #111 !important; text-shadow: 0 0 3px #fff, 0 0 3px #fff !important; }
+.fp-ops { margin-top: 4px; }
+.fp-ops select { max-width: 9em; }
