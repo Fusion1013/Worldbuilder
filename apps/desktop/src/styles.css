@@ -720,3 +720,51 @@ button.linkish:hover { text-decoration: underline; }
 .wb-part-label { font-size: 16px !important; color: #111 !important; text-shadow: 0 0 3px #fff, 0 0 3px #fff !important; }
 .fp-ops { margin-top: 4px; }
 .fp-ops select { max-width: 9em; }
+
+/* ---- Phase 8d: multi-map mode (MAP-EDITOR.md §4) ---- */
+.map-col > .panes-area { min-height: 0; min-width: 0; }
+.panes-area { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 2px; background: var(--line); }
+.panes-area.layout-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.panes-area.layout-stacked { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.panes-area.layout-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0f1215; }
+.pane > .map-pane { flex: 1 1 auto; min-height: 0; }
+.panes-area:not(.layout-single) .pane.focused::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none; z-index: 900; opacity: 0.55; }
+.pane-header { display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: #161a1f; border-bottom: 1px solid var(--line); font-size: 12px; flex-wrap: wrap; min-height: 30px; }
+.pane-header select, .pane-header input, .pane-header button { font-size: 12px; padding: 2px 6px; }
+.pane-header .pane-title { font-weight: 600; }
+.pane-header .pane-date { width: 150px; }
+.pane-header button.icon.on { border-color: var(--accent); color: #ffe2a8; }
+.pane-header .badge.warn { background: #4a3413; color: #ffcf7a; border-radius: 6px; padding: 1px 6px; }
+.pane-header.compact { min-height: 0; padding: 2px 4px; }
+.pane-header.compact select { max-width: 150px; }
+.panes-control select { margin-left: 4px; }
+/* an overlay draws the second map over the first; an inset floats in a corner */
+.has-float .pane-main > .map-pane > .map { z-index: 0; }
+.pane.pane-overlay { position: absolute; inset: 0; z-index: 300; background: transparent; }
+.pane.pane-overlay > .map-pane { position: absolute; inset: 0; }
+.pane.pane-inset { position: absolute; width: min(34%, 360px); height: min(36%, 260px); z-index: 650; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; box-shadow: 0 4px 18px #000a; }
+.pane.pane-inset.corner-br { right: 10px; bottom: 36px; }
+.pane.pane-inset.corner-bl { left: 10px; bottom: 36px; }
+.pane.pane-inset.corner-tr { right: 10px; top: 46px; }
+.pane.pane-inset.corner-tl { left: 56px; top: 46px; }
+.pane.pane-inset .map-readout, .pane.pane-inset .leaflet-control-zoom { display: none; }
+.overlay-blend { display: inline-flex; align-items: center; gap: 6px; }
+.overlay-blend input[type=range] { width: 120px; }
+/* the pointer in the other panes */
+.pane-ghost { position: absolute; left: 0; top: 0; z-index: 1000; pointer-events: none; }
+.pane-ghost .gx, .pane-ghost .gy { position: absolute; background: #ffd166; box-shadow: 0 0 0 1px #000a; }
+.pane-ghost .gx { width: 26px; height: 2px; left: -13px; top: -1px; }
+.pane-ghost .gy { width: 2px; height: 26px; left: -1px; top: -13px; }
+.pane-ghost span { position: absolute; left: 10px; top: 8px; white-space: nowrap; background: #000c; color: #ffe2a8; font-size: 11px; padding: 1px 6px; border-radius: 5px; font-variant-numeric: tabular-nums; }
+.pane-mark-label { color: #111; background: #ffd166; border-radius: 8px; padding: 0 5px; font-size: 11px; font-weight: 700; white-space: nowrap; transform: translate(8px, -20px); width: auto !important; height: auto !important; }
+.pane-diff-label { background: #000c; color: #fff; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 600; white-space: nowrap; transform: translate(-50%, -50%); width: auto !important; height: auto !important; }
+.align-menu { position: relative; display: inline-block; }
+.align-pop { position: absolute; top: 100%; left: 0; z-index: 1200; display: flex; flex-direction: column; gap: 4px; min-width: 240px; padding: 6px; background: #1b1f24; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #000b; }
+.align-pop.wide { min-width: 420px; max-height: 320px; overflow: auto; }
+.align-pop .pop-head { display: flex; align-items: center; gap: 6px; }
+.align-pop .small { font-size: 11px; max-width: 260px; }
+.mismatch-row { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+.mismatch-row span { flex: 1; }
+.pane-header select[data-testid=pane-map] { max-width: 170px; }
+.panes-area:not(.layout-single) .map-tools { left: 52px; justify-content: flex-end; flex-wrap: wrap; }

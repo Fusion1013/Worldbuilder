@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { compileQuery, ENVIRONMENT_PATH, newNoteText, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mutation, type Pt, type ShapeIssue } from "@worldbuilder/core";
-import { shapeIssues } from "./editor/checks.ts";
+import { compileQuery, ENVIRONMENT_PATH, newNoteText, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue } from "@worldbuilder/core";
+import { rewrite, shapeIssues } from "./editor/checks.ts";
+import {
+  AlignMenu, compareDates, extentMutation, LAYOUTS, MAIN, NO_PANES, OverlayBlend, PaneHeader, othersOf, paneBus, parentPaneOf, useFootprint, usePaneLinks, withLayout,
+  type PaneInfo, type PaneLayout, type PaneState, type PanesState,
+} from "./MapPanes.tsx";
 import { Explorer } from "./Explorer.tsx";
 import { MapView, type LayerState, type LinkSettings, type MapTarget } from "./MapView.tsx";
 import { NotePanel } from "./NotePanel.tsx";
@@ -18,7 +22,7 @@ import { FeaturesPanel } from "./editor/FeaturesPanel.tsx";
 import { issueId, loadDismissed, RegionChecks } from "./RegionChecks.tsx";
 import { BattleView } from "./battle/BattleView.tsx";
 import { InlinePlayback } from "./battle/InlinePlayback.tsx";
-import { fromLL, type MapHandle } from "./mapcoords.ts";
+import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
 import { lensLabel, PlayersMenu, usePlayerLink, usePreviewVault, type PlayersState } from "./player/gm.tsx";
 import type { PlayerViewState } from "./player/channel.ts";
 import { ReadNote } from "./player/ReadNote.tsx";
@@ -285,6 +289,21 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
     return () => clearTimeout(id);
   }, [vault, version, space, mapCursor]);
   const [flash, setFlash] = useState<{ space: string; at: Pt; area?: Pt[][][]; nonce: number } | null>(null);
+  // ---- multi-map mode (MAP-EDITOR.md §4): the panes besides the main one, kept per vault
+  const [panes, setPanesRaw] = useState<PanesState>(() => {
+    const saved = store.get<Partial<PanesState>>(`wb.panes:${info.root}`, {});
+    const ps = (saved.panes ?? []).map((x) => (x.mapPath && !vault.get(x.mapPath) ? { ...x, mapPath: vault.maps(x.space)[0]?.path } : x));
+    return { ...NO_PANES, ...saved, panes: ps };
+  });
+  const setPanes = useCallback((x: PanesState) => { setPanesRaw(x); store.set(`wb.panes:${info.root}`, x); }, [info.root]);
+  const [paneHandles, setPaneHandles] = useState<Map<string, MapHandle>>(() => new Map());
+  const setPaneHandle = useCallback((id: string, h: MapHandle | null) => setPaneHandles((m) => {
+    if ((m.get(id) ?? null) === h) return m;
+    const n = new Map(m);
+    if (h) n.set(id, h); else n.delete(id);
+    return n;
+  }), []);
+  const [footprint, setFootprint] = useState<{ child: string; parentPane: string } | null>(null);
   const historyCount = useMemo(() => { const d = loadDismissed(info.root); return vault.historyChecks().filter((i) => !d.has(issueId(i))).length; }, [vault, version, info.root, dismissTick]);
   const compiledTl = useMemo(() => (timelineCursor === mapCursor ? compiled : compileQuery(query, vault.queryContext(timelineCursor))), [compiled, query, vault, version, timelineCursor, mapCursor]);
   const matchTl = compiledTl.ok && !compiledTl.empty ? compiledTl.test : null;
@@ -425,6 +444,106 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   useEffect(() => { if (!players.follow) setSentView(currentView); }, [players.follow]);   // eslint-disable-line react-hooks/exhaustive-deps
   const link = usePlayerLink(gm, gmVersion, players.lens, players.follow ? currentView : { ...(sentView ?? currentView), controls: players.controls, lensLabel: lensLbl });
 
+  // ---- panes: what each one shows, the links between them, and the focused one (the tools' UI is there)
+  const mapsShown = !battle && (viewMode === "map" || viewMode === "split");
+  const extras = mapsShown ? panes.panes : [];
+  const layout: PaneLayout = extras.length ? panes.layout : "single";
+  const floating = layout === "overlay" || layout === "inset";
+  const paneInfos = useMemo<PaneInfo[]>(() => [
+    { id: MAIN, space, title: mapInfo?.title ?? space, linked: panes.mainLinked, cursor: mapCursor, locked: panes.mainLocked, info: mapInfo },
+    ...extras.map((ps) => {
+      const pi = (ps.mapPath ? allMaps.find((m) => m.path === ps.mapPath) : undefined) ?? allMaps.find((m) => m.space === ps.space);
+      return { id: ps.id, space: pi?.space ?? ps.space, title: pi?.title ?? ps.space, linked: ps.linked, cursor: ps.own ? ps.at : mapCursor, locked: ps.locked, info: pi, zoomOffset: layout === "inset" ? -3 : 0 };
+    }),
+  ], [space, mapInfo, panes.mainLinked, panes.mainLocked, mapCursor, extras, allMaps, layout]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const allHandles = useMemo(() => { const m = new Map(paneHandles); if (mapHandle) m.set(MAIN, mapHandle); return m; }, [paneHandles, mapHandle]);
+  const focusedId = paneInfos.some((x) => x.id === panes.focused) && !(floating && panes.focused !== MAIN) ? panes.focused : MAIN;
+  const focusInfo = paneInfos.find((x) => x.id === focusedId)!;
+  const focusPane = (id: string) => { if (panes.focused !== id) setPanes({ ...panes, focused: id }); };
+  const updatePane = (x: PaneState) => setPanes({ ...panes, panes: panes.panes.map((y) => (y.id === x.id ? x : y)) });
+  const closePane = (id: string) => { const rest = panes.panes.filter((y) => y.id !== id); setPanes({ ...panes, panes: rest, layout: rest.length ? panes.layout : "single", focused: MAIN }); };
+  const compare = extras[0];
+  const diff = panes.diff && compare && compare.own && paneInfos[1]?.space === space ? { space, t1: mapCursor, t2: compare.at } : null;
+  const diffs = usePaneLinks(vault, version, paneInfos, allHandles, { selected, diff });
+  useFootprint(vault, version, footprint && paneInfos.some((x) => x.id === footprint.parentPane) ? footprint : null, allHandles, (sp, ext) => {
+    const m = extentMutation(vault, sp, ext);
+    if (typeof m === "string") setStatus({ text: m, kind: "error" });
+    else void run(`Move the footprint of ${sp}`, [m]);
+  });
+  useEffect(() => { if (!extras.length) { paneBus.ask(null); paneBus.mark([]); setFootprint(null); } }, [extras.length]);
+  const paneStatus = (text: string, kind?: "error") => setStatus({ text, kind: kind ?? "info" });
+  const rewriteAt = (cur: Cursor) => (path: string, sh: Shape) => { const n = vault.get(path); const ns = n ? vault.shapeAt(n, cur) : undefined; return ns ? rewrite(vault, ns, sh) : null; };
+  const showMismatch = (m: Mismatch, parentId: string) => {
+    paneBus.mark([{ space: vault.spaceDef(paneInfos.find((x) => x.id === parentId)?.space ?? space).name, pt: m.parent, label: "!", color: "#ff7b72" }]);
+    const h = allHandles.get(parentId);
+    if (h) h.map.setView(toLL(m.parent[0], m.parent[1]), Math.max(h.map.getZoom(), 2), { animate: false });
+    setTimeout(() => paneBus.mark([]), 5000);
+  };
+  const alignFor = (me: PaneInfo) => {
+    const parent = parentPaneOf(vault, paneInfos, me);
+    if (!parent || previewing) return null;
+    const on = footprint?.child === me.space && footprint.parentPane === parent.id;
+    return <AlignMenu vault={vault} version={version} me={me} parent={parent} cursor={me.cursor} run={run} status={paneStatus}
+      footprint={on} onFootprint={(x) => setFootprint(x ? { child: me.space, parentPane: parent.id } : null)} onShow={(m) => showMismatch(m, parent.id)} rewrite={rewriteAt(me.cursor)} />;
+  };
+  // each extra pane's map target and layers keep their identity between renders
+  const targets = useRef(new Map<string, MapTarget>());
+  const targetOf = (x: PaneInfo): MapTarget => {
+    const t = targets.current.get(x.id);
+    if (t && t.space === x.space && t.info === x.info) return t;
+    const n = { space: x.space, info: x.info };
+    targets.current.set(x.id, n);
+    return n;
+  };
+  const paneLayers = useRef(new Map<string, LayerState>());
+  const layersOf = (x: PaneInfo): LayerState => {
+    if (x.info?.path === mapInfo?.path && x.space === space) return layers;
+    const k = x.info?.path ?? "space:" + x.space;
+    if (!paneLayers.current.has(k)) paneLayers.current.set(k, loadLayers(info.root, k, x.info, []));
+    return paneLayers.current.get(k)!;
+  };
+  const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
+  const renderExtra = (ps: PaneState) => {
+    const x = paneInfos.find((y) => y.id === ps.id);
+    if (!x) return null;
+    const lyr = layersOf(x);
+    const toolP = ps.locked ? noTool : tool;
+    const editCur = ps.own ? ps.at : editCursor;
+    const isFocused = focusedId === ps.id;
+    const style = layout === "overlay" ? (panes.blend === "swipe" ? { clipPath: `inset(0 0 0 ${panes.swipe * 100}%)` } : { opacity: panes.opacity }) : undefined;
+    return (
+      <div key={ps.id} className={"pane pane-extra" + (floating ? ` pane-${layout} corner-${panes.insetCorner}` : "") + (isFocused ? " focused" : "")} style={style}
+        onPointerDownCapture={() => { if (!floating) focusPane(ps.id); }} data-testid="pane" data-pane={ps.id}>
+        {layout !== "overlay" && (
+          <PaneHeader vault={vault} pane={ps} maps={allMaps} spaces={spaces} mainCursor={mapCursor} editCursor={editCursor} editMode={editMode} title={x.title}
+            focused={isFocused} compact={layout === "inset"} onChange={updatePane} onClose={layout === "inset" ? () => setPanes(withLayout(vault, panes, "single", { space, mapPath: mapInfo?.path })) : () => closePane(ps.id)}>
+            {layout !== "inset" && alignFor(x)}
+            {layout !== "inset" && ps.own && x.space === space && (
+              <label className="opt" title="Hatch the area that changed hands between the main date and this pane's date" data-testid="pane-diff">
+                <input type="checkbox" checked={panes.diff} onChange={(e) => setPanes({ ...panes, diff: e.target.checked })} /> Show changes{diff && diffs.length ? ` (${diffs.length})` : ""}
+              </label>
+            )}
+          </PaneHeader>
+        )}
+        <div className="map-pane">
+          <MapView vault={vault} version={version} target={targetOf(x)} selected={selected} match={match} filterMode={filter.mode} layers={lyr} links={links} focus={null}
+            cursor={x.cursor} windowDays={windowDays} onSelect={openNote} onMove={onMove} onCreateAt={(sp, cx, cy) => setNewNote({ space: sp, x: cx, y: cy })}
+            onDrill={(sp) => updatePane({ ...ps, space: sp, mapPath: firstMapOf(sp) })} onPlace={onPlace}
+            onReady={(h) => setPaneHandle(ps.id, h)} toolActive={toolP.kind !== "none"} markersInert={toolP.kind === "inspect"} />
+          <MapEditor vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} info={x.info} cursor={x.cursor} match={match} filterMode={filter.mode}
+            layers={lyr} selected={selected} onSelect={(pth) => (pth ? openNote(pth) : setSelected(null))} run={run} tool={toolP} setTool={ps.locked ? () => {} : setToolMode}
+            viewOnly={previewing} inspectOnly={previewing} editMode={editMode && !ps.locked} onEditMode={previewing || ps.locked ? undefined : setEditMode}
+            editCursor={editCur} editPinned={editPin !== null || ps.own} onPinEdit={ps.own ? undefined : (on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)}
+            locked={locked} ghost={ghost} active={activeFeature && vault.get(activeFeature) ? activeFeature : null} onActive={setActiveFeature}
+            pin={inspect} highlight={highlight} onInspect={(q) => setInspect(q ? { space: x.space, ...q } : null)}
+            ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
+            onStatus={paneStatus} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length}
+            paneId={ps.id} focused={isFocused && !floating} others={othersOf(vault, paneInfos, ps.id)} />
+        </div>
+      </div>
+    );
+  };
+
   const timeErrors = vault.timeErrors();
   const drift = vault.calendarDrift();
   const chain = vault.spaceChain(space);
@@ -489,6 +608,18 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
       <div className="toolbar second">
         <FilterBar vault={vault} version={version} pool={placedHere} filter={filter} onChange={setFilter} mapDefault={mapInfo?.defaultFilter} error={queryError} />
         <div className="spacer" />
+        {mapsShown && (
+          <label className="chip panes-control" title="Show several maps at once: side by side, stacked, a grid, an overlay or an inset">Panes
+            <select value={layout} aria-label="Panes layout" data-testid="panes-layout" onChange={(e) => {
+              const v = e.target.value, main = { space, mapPath: mapInfo?.path };
+              if (v === "compare") setPanes(compareDates(vault, panes, main, vault.present() ?? mapCursor));
+              else setPanes(withLayout(vault, panes, v as PaneLayout, main));
+            }}>
+              {LAYOUTS.map(([k, label, t]) => <option key={k} value={k} title={t}>{label}</option>)}
+              <option value="compare" title="This map twice, linked: the main date and another date, with what changed hands hatched">Compare dates…</option>
+            </select>
+          </label>
+        )}
         <LayersPanel vault={vault} types={typeCounts} layers={layers} onChange={setLayers} />
         <RangesPanel vault={vault} version={version} ranges={ranges} onChange={setRanges} />
         <LinksPanel links={links} onChange={setLinks} />
@@ -529,13 +660,29 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
           )}
           {(viewMode === "map" || viewMode === "split") && (
             <div className="map-col">
+              <div className={`panes-area layout-${layout}` + (floating ? " has-float" : "")} data-testid="panes-area">
+              <div className={"pane pane-main" + (extras.length && focusedId === MAIN ? " focused" : "")} onPointerDownCapture={() => focusPane(MAIN)}>
+              {extras.length > 0 && (
+                <div className={"pane-header main" + (focusedId === MAIN ? " focused" : "")} data-testid="pane-header-main">
+                  <b className="pane-title">{mapInfo?.title ?? space}</b><span className="muted">main</span>
+                  <button className={"icon" + (panes.mainLinked ? " on" : "")} aria-pressed={panes.mainLinked} onClick={() => setPanes({ ...panes, mainLinked: !panes.mainLinked })} title="Linked: pans and zooms with the other linked panes" data-testid="pane-link-main">🔗</button>
+                  <button className={"icon" + (panes.mainLocked ? " on" : "")} aria-pressed={panes.mainLocked} onClick={() => setPanes({ ...panes, mainLocked: !panes.mainLocked })} title="Lock: a reference that tools ignore" data-testid="pane-lock-main">🔒</button>
+                  {alignFor(paneInfos[0])}
+                  {layout === "overlay" && <><span className="muted">over it:</span>
+                    <PaneHeader vault={vault} pane={extras[0]} maps={allMaps} spaces={spaces} mainCursor={mapCursor} editCursor={editCursor} editMode={editMode} title={paneInfos[1]?.title ?? ""}
+                      focused={false} compact onChange={updatePane} onClose={() => setPanes(withLayout(vault, panes, "single", { space, mapPath: mapInfo?.path }))} />
+                    <OverlayBlend state={panes} onChange={setPanes} />
+                    {paneInfos[1] && alignFor(paneInfos[1])}</>}
+                </div>
+              )}
               <div className="map-pane">
                 <MapView vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={links} focus={focus}
                   cursor={mapCursor} windowDays={windowDays}
                   onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace}
-                  onReady={setMapHandle} toolActive={tool.kind !== "none"} markersInert={tool.kind === "inspect"} />
+                  onReady={setMapHandle} toolActive={!panes.mainLocked && tool.kind !== "none"} markersInert={!panes.mainLocked && tool.kind === "inspect"} />
                 <MapEditor vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
-                  layers={layers} selected={selected} onSelect={(p) => (p ? openNote(p) : setSelected(null))} run={run} tool={tool} setTool={setToolMode} viewOnly={previewing} inspectOnly={previewing}
+                  layers={layers} selected={selected} onSelect={(p) => (p ? openNote(p) : setSelected(null))} run={run} tool={panes.mainLocked && extras.length ? noTool : tool} setTool={setToolMode} viewOnly={previewing} inspectOnly={previewing}
+                  paneId={MAIN} focused={focusedId === MAIN} others={othersOf(vault, paneInfos, MAIN)}
                   editMode={editMode} onEditMode={previewing ? undefined : setEditMode} editCursor={editCursor} editPinned={editPin !== null}
                   onPinEdit={(on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)} locked={locked} ghost={ghost}
                   active={activeFeature && vault.get(activeFeature) ? activeFeature : null} onActive={setActiveFeature}
@@ -543,7 +690,11 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
                   onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash} />
                 <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} player={previewing} onOpenBattle={openBattle} />
-                <div className="map-hint" hidden={tool.kind !== "none"}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
+                <div className="map-hint" hidden={tool.kind !== "none" || extras.length > 0}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
+                {floating && extras[0] && renderExtra(extras[0])}
+              </div>
+              </div>
+              {!floating && extras.map(renderExtra)}
               </div>
               <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
                 windowDays={windowDays} onWindow={setWindowDays} what="map" />
@@ -561,8 +712,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             </div>
           )}
         </div>
-        {inspect && tool.kind === "inspect" && inspect.space === space
-          ? <LocalityPanel vault={vault} version={version} space={space} at={inspect.at} note={inspect.note} cursor={mapCursor} root={info.root}
+        {inspect && tool.kind === "inspect" && paneInfos.some((x) => x.space === inspect.space)
+          ? <LocalityPanel vault={vault} version={version} space={inspect.space} at={inspect.at} note={inspect.note} cursor={mapCursor} root={info.root}
               grid={mapInfo ? { kind: mapInfo.grid, size: mapInfo.gridSize } : undefined}
               radius={(() => { const m = mapHandle?.map; if (!m || !(m as any)._mapPane) return 50; const b = m.getBounds(); return Math.max(1e-6, Math.abs(fromLL(b.getSouthEast())[0] - fromLL(b.getNorthWest())[0]) * 0.05); })()}
               backTitle={selected ? vault.get(selected)?.title : undefined} onBack={() => { setInspect(null); setHighlight(null); }}
@@ -573,7 +724,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
               ranges={ranges} onRanges={setRanges} pick={previewing ? null : pickWhere} onAddClause={(pth, k, c) => void addClause(pth, k, c)}
               onCancelPick={() => { const back = pickWhere?.path; setPickWhere(null); setTool({ kind: "none" }); if (back) openNote(back); }} />
           : editMode && !previewing && (editPanel === "features" || !selected)
-          ? <FeaturesPanel vault={vault} version={version} space={space} cursor={mapCursor} editCursor={editCursor} selected={selected}
+          ? <FeaturesPanel vault={vault} version={version} space={focusInfo.space} cursor={focusInfo.cursor} editCursor={focusInfo.id !== MAIN && extras.find((x) => x.id === focusInfo.id)?.own ? focusInfo.cursor : editCursor} selected={selected}
               onSelect={(p) => (p ? openNote(p) : setSelected(null))} onShow={(p) => setFocus({ path: p, nonce: Date.now() })}
               onOpenNote={(p) => { openNote(p); setEditPanel("note"); }} layers={layers} onLayers={setLayers} locked={locked} onLocked={setLocked}
               tool={tool} onTool={setTool} run={run} onNew={newFeature} onEditDate={(d) => setEditPin(d)} onGhost={setGhost}

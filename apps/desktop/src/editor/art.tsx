@@ -57,16 +57,7 @@ export const artTool: ToolImpl = {
     if (t === "image") {
       const sel = d.images.find((im) => im.id === a.selImage);
       const cal = a.calib;
-      if (cal && sel) {
-        const pts = [...cal.pts, e.pt];
-        if (cal.mode === "match" && pts.length === 4) {
-          const b = calibrate(sel.bounds, pts[0], pts[2], pts[1], pts[3]);
-          a.calib = null;
-          if (b) void c.saveArt({ ...d, images: d.images.map((im) => (im.id === sel.id ? { ...im, bounds: b } : im)) }, "Calibrate image");
-        } else a.calib = { ...cal, pts };
-        c.refresh();
-        return true;
-      }
+      if (cal && sel) { calibPoint(c, e.pt); return true; }
       if (sel && c.pxOf([sel.bounds[1][0], sel.bounds[1][1]]).distanceTo(e.px) <= 9) {
         c.container.setPointerCapture(e.pointerId);
         a.drag = { kind: "image-scale", start: e.pt, orig: sel, moved: false };
@@ -174,7 +165,7 @@ export const artTool: ToolImpl = {
   key(e, c) {
     const a = c.session.art;
     if (e.key === "Escape") {
-      if (a.calib) { a.calib = null; c.refresh(); return true; }
+      if (a.calib) { a.calib = null; c.offerPoint?.(null); c.refresh(); return true; }
       if (a.selItem) { a.selItem = null; c.refresh(); return true; }
       return false;
     }
@@ -195,6 +186,28 @@ export const artTool: ToolImpl = {
     return "Art is decoration: the inspector never reads it · Hold Space and drag to pan · Delete removes the selected item · Ctrl+Z undoes";
   },
 };
+
+/**
+ * One point of a calibration. With *Match points*, "where it really is" can also be clicked in another
+ * pane (MAP-EDITOR.md §4.5): a regional scan calibrated against places on the world map.
+ */
+function calibPoint(c: ToolCtx, pt: Pt) {
+  const a = c.session.art, d = c.doc, cal = a.calib;
+  const sel = d.images.find((im) => im.id === a.selImage);
+  if (!cal || !sel) return;
+  const pts = [...cal.pts, pt];
+  if (cal.mode === "match" && pts.length === 4) {
+    const b = calibrate(sel.bounds, pts[0], pts[2], pts[1], pts[3]);
+    a.calib = null;
+    c.offerPoint?.(null);
+    if (b) void c.saveArt({ ...d, images: d.images.map((im) => (im.id === sel.id ? { ...im, bounds: b } : im)) }, "Calibrate image");
+  } else {
+    a.calib = { ...cal, pts };
+    if (cal.mode === "match" && pts.length % 2 === 1) c.offerPoint?.(`where it really is (for ${sel.src.split("/").pop()?.replace(/\]\]$/, "") ?? "the image"})`, (q) => calibPoint(c, q));
+    else c.offerPoint?.(null);
+  }
+  c.refresh();
+}
 
 /** The options bar for an art tool. */
 export function ArtOptions({ c }: { c: ToolCtx }) {

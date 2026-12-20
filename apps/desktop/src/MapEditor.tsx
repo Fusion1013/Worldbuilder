@@ -10,7 +10,8 @@ import { typeStyle } from "./mapstyle.ts";
 import type { LayerState } from "./MapView.tsx";
 import { artMutations } from "./shapeedit.ts";
 import { bboxOf } from "./editor/geom.ts";
-import { newSession, PAINT_TOOLS, type ArtTool, type Draw, type EditSession, type PaintToolKind, type Tool, type ToolCtx, type ToolImpl, type ToolPointer } from "./editor/tool.ts";
+import { newSession, PAINT_TOOLS, type ArtTool, type Draw, type EditSession, type OtherPane, type PaintToolKind, type Tool, type ToolCtx, type ToolImpl, type ToolPointer } from "./editor/tool.ts";
+import { paneBus, usePaneBus } from "./MapPanes.tsx";
 import { measureText, syncEditShape, TOOL_IMPLS } from "./editor/tools.ts";
 import { PAINT_IMPLS } from "./editor/painttools.ts";
 import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
@@ -67,6 +68,13 @@ interface Props {
   onActive?: (path: string | null) => void;
   /** A place to show for a few seconds (a check's location), with the area concerned. */
   flash?: { space: string; at: Pt; area?: Pt[][][]; nonce: number } | null;
+  // ---- multi-map mode (MAP-EDITOR.md §4)
+  /** This pane's id (the main pane is "main"). */
+  paneId?: string;
+  /** Only the focused pane shows the tool rail and options bar and takes keys (default true). */
+  focused?: boolean;
+  /** Other linked panes in other spaces (cross-pane snapping). */
+  others?: OtherPane[];
 }
 
 const NO_LOCKS = new Set<string>();
@@ -142,7 +150,15 @@ export function MapEditor(p: Props) {
     version: p.version, active: p.active ?? null,
     setActive: (path) => { const c = ctxRef.current; if (c) c.active = path; props.current.onActive?.(path); },
     viewBox: () => { const b = handle.map.getBounds(); const a = fromLL(b.getNorthWest()), z = fromLL(b.getSouthEast()); return [Math.min(a[0], z[0]), Math.min(a[1], z[1]), Math.max(a[0], z[0]), Math.max(a[1], z[1])]; },
+    others: p.others,
+    offerPoint: (label, take) => {
+      const id = props.current.paneId ?? "main";
+      if (!label || !take) { if (paneBus.req?.except === id) paneBus.ask(null); return; }
+      paneBus.ask({ except: id, space, label, take });
+    },
   } : null;
+  const bus = usePaneBus();
+  const busHint = bus.req && handle && bus.wants(vault, p.paneId ?? "main", space) ? `Click to pick: ${bus.req.label}` : "";
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : TOOL_IMPLS[t.kind] ?? PAINT_IMPLS[t.kind] ?? STRUCT_IMPLS[t.kind] ?? null);
@@ -340,9 +356,12 @@ export function MapEditor(p: Props) {
     let pressTaken = false;
     let downAt: { x: number; y: number } | null = null;
 
+    const myId = () => props.current.paneId ?? "main";
     const down = (e: PointerEvent) => {
       pressTaken = false;
       downAt = { x: e.clientX, y: e.clientY };
+      // another pane asked for a point (image calibration, Set extent): this click answers it
+      if (e.button === 0 && !onUi(e) && paneBus.wants(props.current.vault, myId(), props.current.space)) { pressTaken = true; take(e); return; }
       const x = cur();
       if (!x || spaceDown.current || e.button !== 0 || onUi(e)) return;
       if (x.impl?.down?.(ptr(e), x.c)) { pressTaken = true; take(e); }
@@ -365,6 +384,13 @@ export function MapEditor(p: Props) {
       if (x.impl?.dbl ? x.impl.dbl(ptr(e), x.c) : true) take(e);
     };
     const click = (e: MouseEvent) => {
+      if (!onUi(e) && paneBus.wants(props.current.vault, myId(), props.current.space)) {
+        const d0 = downAt;
+        downAt = null;
+        if (!d0 || Math.hypot(e.clientX - d0.x, e.clientY - d0.y) <= 5) paneBus.answer(props.current.vault, myId(), props.current.space, ptr(e).pt);
+        take(e);
+        return;
+      }
       const x = cur();
       if (!x || spaceDown.current || onUi(e)) return;
       // the click that ends a drag (moving, rotating, panning) is not a click
@@ -378,8 +404,11 @@ export function MapEditor(p: Props) {
       const tg = e.target as HTMLElement | null;
       if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.tagName === "SELECT" || tg.isContentEditable)) return;
       if (tg?.closest?.(".cm-editor")) return;
+      if (e.code === "Space" && props.current.focused === false) return;
       if (e.code === "Space") { spaceDown.current = e.type === "keydown"; container.classList.toggle("wb-pan", spaceDown.current); if (e.type === "keydown") e.preventDefault(); return; }
       if (e.type !== "keydown") return;
+      if (props.current.focused === false) return;
+      if (e.key === "Escape" && paneBus.req) { paneBus.ask(null); paneBus.mark([]); return; }
       const q = props.current, t = q.tool, c = ctxRef.current;
       if (!c || q.viewOnly && !q.inspectOnly) return;
       if (c && implOf(t)?.key?.(e, c)) return;
@@ -425,7 +454,7 @@ export function MapEditor(p: Props) {
 
   // the battle view shows the map's art and shapes, without the tools
   if (p.viewOnly && !p.inspectOnly) return null;
-  const hint = ctx && impl ? impl.hint(ctx) : "";
+  const hint = busHint || (ctx && impl ? impl.hint(ctx) : "");
   const mText = ctx ? measureText(ctx) : null;
   const readoutEl = (
     <div className="map-editor-ui map-readout">
@@ -436,6 +465,12 @@ export function MapEditor(p: Props) {
   const inspectButton = p.onInspect && (
     <button className={tool.kind === "inspect" ? "on" : ""} title="Inspect: what is at a point (terrain, biome, who rules it, what happened there) (I)" aria-pressed={tool.kind === "inspect"}
       data-testid="tool-inspect" onClick={() => p.setTool(tool.kind === "inspect" ? { kind: p.editMode ? "select" : "none" } : { kind: "inspect" })}>🔍 Inspect</button>
+  );
+  if (p.focused === false) return (
+    <>
+      {hint && busHint && <div className="map-editor-ui tool-hint">{hint}</div>}
+      {readoutEl}
+    </>
   );
   if (p.inspectOnly) return (
     <>

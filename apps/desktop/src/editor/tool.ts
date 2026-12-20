@@ -1,5 +1,5 @@
 import type L from "leaflet";
-import type { ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, ShapeIssue, SnapHit, Vault, VertexRef } from "@worldbuilder/core";
+import type { Affine, ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, ShapeIssue, SnapHit, Vault, VertexRef } from "@worldbuilder/core";
 import type { View } from "../artdraw.ts";
 import type { LayerState } from "../MapView.tsx";
 
@@ -43,7 +43,7 @@ export interface PendingWrite { label: string; shapes: Map<string, Shape>; extra
 /** Where a brush may paint: the type's default (`map.edit.clip-to`), or a choice for this session. */
 export type MaskKind = "default" | "none" | "land" | "water" | "parent" | "selection";
 /** Snap sources (MAP-EDITOR.md §7). */
-export type SnapSource = "layer" | "coast" | "lines" | "markers" | "other" | "grid";
+export type SnapSource = "layer" | "coast" | "lines" | "markers" | "other" | "grid" | "panes";
 
 export interface PaintOptions {
   /** Brush diameter in screen pixels. */
@@ -192,7 +192,14 @@ export interface ToolCtx {
   setActive: (path: string | null) => void;
   /** The visible map, in space units. */
   viewBox: () => [number, number, number, number];
+  /** Other panes showing other spaces, with the map from their space into this one (cross-pane snapping, MAP-EDITOR.md §4.4). */
+  others?: OtherPane[];
+  /** Ask for a point from another pane (in this space's units); no label clears the request. */
+  offerPoint?: (label: string | null, take?: (pt: Pt) => void) => void;
 }
+
+/** Another pane in multi-map mode, as a snap source. */
+export interface OtherPane { id: string; space: string; title: string; cursor: Cursor; T: Affine }
 
 /** Drawing helpers for a tool's overlay (a Leaflet layer group cleared before each draw). */
 export interface Draw {

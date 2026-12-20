@@ -27,3 +27,4 @@ export * from "./edit/lines.ts";
 export * from "./edit/topology.ts";
 export * from "./edit/ops.ts";
 export * from "./edit/validate.ts";
+export * from "./edit/spacelink.ts";

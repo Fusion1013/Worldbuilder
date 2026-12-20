@@ -3,7 +3,7 @@
  * the masks, snap targets, and writing every changed feature as one undo step.
  */
 import {
-  boxPoly, difference, formatArea, gridCell, roundMulti, SnapIndex, union,
+  affineLines, affinePolys, applyAffine, boxPoly, difference, formatArea, gridCell, roundMulti, SnapIndex, union,
   type EditRule, type MultiPoly, type NoteRecord, type Shape, type NoteShape, type PaintFeature, type PaintResult, type Pt, type SnapHit, type SnapTarget,
 } from "@worldbuilder/core";
 import { writeShapes, type WriteOpts } from "./write.ts";
@@ -162,6 +162,22 @@ export function snapIndex(c: ToolCtx, forPath?: string | null): SnapIndex {
   });
 }
 
+/** Features and places of the other panes' spaces, projected into this space (cross-pane snapping). */
+export function paneSnapIndex(c: ToolCtx): SnapIndex {
+  const others = c.others ?? [];
+  return cached(c, `panes|${others.map((o) => `${o.id}:${o.space}:${o.cursor}:${o.T.sx},${o.T.tx},${o.T.ty}`).join(";")}`, () => {
+    const ts: SnapTarget[] = [];
+    for (const o of others) {
+      for (const { n, s } of c.vault.shapesIn(o.space, o.cursor)) {
+        const shape: Shape = s.shape.kind === "area" ? { kind: "area", polys: affinePolys(o.T, s.shape.polys) } : { kind: "line", lines: affineLines(o.T, s.shape.lines) };
+        ts.push({ id: `${o.id}|${n.path}`, label: `${n.title} (on ${o.title})`, source: "panes", shape });
+      }
+      for (const { n, place } of c.vault.placedAt(o.space, o.cursor)) ts.push({ id: `${o.id}|${n.path}`, label: `${n.title} (on ${o.title})`, source: "panes", point: applyAffine(o.T, [place.x, place.y]) });
+    }
+    return new SnapIndex(ts);
+  });
+}
+
 /**
  * Snap a point: to the snap sources that are on (plus `extra`), within the tolerance in pixels.
  * Ctrl turns it off for the action. The hit is kept for the overlay and the hint.
@@ -172,6 +188,10 @@ export function snapPoint(c: ToolCtx, pt: Pt, o: { ctrl?: boolean; skip?: string
   const sources = new Set<string>([...sn.sources, ...(o.extra ?? [])]);
   const tol = sn.tolPx / c.scale();
   let hit = snapIndex(c, o.layerOf ?? o.skip).snap(pt, tol, { skip: o.skip ? (id) => id === o.skip : undefined, sources });
+  if (sources.has("panes") && c.others?.length) {
+    const h = paneSnapIndex(c).snap(pt, tol, { sources: new Set(["panes"]) });
+    if (h && (!hit || h.d < hit.d)) hit = h;
+  }
   if (!hit && sources.has("grid") && c.info && c.info.grid !== "none" && c.info.gridSize) {
     const g = gridCell(c.info.grid, c.info.gridSize, pt);
     const d = Math.hypot(g.center[0] - pt[0], g.center[1] - pt[1]);

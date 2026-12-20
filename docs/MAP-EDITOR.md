@@ -623,6 +623,7 @@ gantt
 
 **8d. Multi-map mode.** Pane state and layouts (side, stacked, grid, overlay with swipe, inset); `spaceTransform`; linked pan and zoom; pointer and selection ghosts; editing in any pane and pane locks; cross-pane snapping; Set extent by two points; footprint dragging; cross-pane image calibration; the mismatch report; Compare dates with the difference overlay.
 *Done when:* *Varn City* and *Erathis* side by side pan together, with the pointer ghost landing on the same spot. Setting Varn's extent by two points updates `config.yaml` in one undo step. Compare dates shows the 1039 cession hatched with its area. Four panes pan at 50+ fps.
+*Status: built* (2026-12-20, see [PHASE8D.md](PHASE8D.md)). Checks and the Layers panel still follow the main pane, and unfocused panes don't pause their animations.
 
 **8e. Tracing, sketches and extras.** Magic wand on reference images; Fill from art; sketches and Assign; Derive from children (`shape: children`); live environment feedback toasts; edit history panel; numeric entry; rapid placement; Duplicate.
 *Done when:* one click per region traces Aldor and The Marches from a calibrated colour-coded reference image to within 5 km of the hand-made borders. A sketch drawn without a note can be assigned to a new biome. Shrinking Emberwood shows the Emberleaf range change in the toast.

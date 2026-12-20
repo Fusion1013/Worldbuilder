@@ -10,6 +10,7 @@ const SNAP_SOURCES: [SnapSource, string, string][] = [
   ["markers", "Places", "Settlements and other markers"],
   ["other", "Other", "Every other visible feature"],
   ["grid", "Grid", "Grid cell centres"],
+  ["panes", "Other maps", "Features and places on the other linked panes' maps, projected onto this one"],
 ];
 
 const EXCLUSIVE_TEXT = (e: boolean | "siblings") => (e === "siblings" ? "exclusive among siblings" : e ? "exclusive" : "overlap layer");
@@ -108,7 +109,7 @@ export function SnapToggles({ c }: { c: ToolCtx }) {
   return (
     <span className="opt snap-opts" role="group" aria-label="Snapping">
       <button className={"icon" + (sn.on ? " on" : "")} aria-pressed={sn.on} title="Snapping (hold Ctrl to turn it off for one action)" onClick={() => { sn.on = !sn.on; c.refresh(); }}>⧉ Snap</button>
-      {sn.on && SNAP_SOURCES.filter(([s]) => s !== "grid" || hasGrid).map(([s, label, title]) => (
+      {sn.on && SNAP_SOURCES.filter(([s]) => (s !== "grid" || hasGrid) && (s !== "panes" || !!c.others?.length)).map(([s, label, title]) => (
         <button key={s} className={"chip" + (sn.sources.has(s) ? " on" : "")} aria-pressed={sn.sources.has(s)} title={title} onClick={() => toggle(s)}>{label}</button>
       ))}
     </span>
