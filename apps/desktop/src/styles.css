@@ -677,3 +677,31 @@ button.linkish:hover { text-decoration: underline; }
 .version-strip .vs-seg.on { border-color: var(--accent); background: #3a3220; color: #ffe2a8; }
 .back-to-features { align-self: flex-start; }
 .options-bar ~ .art-panel { top: 100px; max-height: calc(100% - 150px); }
+
+/* ---- Phase 8b: paint tools (MAP-EDITOR.md §6, §7) ---- */
+.brush-ring.erase { border-color: #ff8080cc; }
+.brush-ring.square { border-radius: 2px; }
+.options-bar .opt { display: flex; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; }
+.options-bar .opt select { max-width: 190px; }
+.options-bar .opt .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.options-bar .num { font-variant-numeric: tabular-nums; min-width: 38px; }
+.options-bar .warn-text { color: #ffcf7a; }
+.snap-opts { gap: 3px !important; }
+.snap-opts .chip { font-size: 11px; padding: 1px 6px; border-radius: 10px; opacity: 0.6; }
+.snap-opts .chip.on { opacity: 1; border-color: var(--accent); background: #2c2a20; }
+.fp-feature { padding-left: 12px; }
+.fp-feature .fp-paint { opacity: 0.35; padding: 0 3px; font-size: 12px; }
+.fp-feature:hover .fp-paint, .fp-feature .fp-paint.on { opacity: 1; }
+.fp-feature .fp-paint.on { color: #ffd166; border-color: #ffd166; }
+.fp-feature.active { box-shadow: inset 3px 0 0 #ffd166; }
+.fp-feature.empty .linkish { font-size: 12px; }
+.fp-excl { margin-left: 6px; font-size: 10px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; }
+.fp-quick { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin: 4px 0; }
+.fp-quick label { display: contents; }
+.fp-quick label span { color: var(--muted); font-size: 12px; }
+.fp-quick input, .fp-quick select { min-width: 0; }
+.fp-actions button.on { border-color: var(--accent); }
+.wb-cell-label { color: #fff9; font: 10px/1 ui-monospace, monospace; text-shadow: 0 0 2px #000; white-space: nowrap; transform: translate(-50%, -50%); }
+.options-bar { row-gap: 4px; }
+.options-bar { top: 46px; right: 10px; }
+.options-bar ~ .art-panel { top: 92px; }

@@ -53,8 +53,22 @@ export interface TypeSchema {
   area?: { opacity?: number; hidden?: boolean };
   /** Which inspector section lists notes of this type that are found at a point, and how they're grouped. */
   locality?: { section?: string; groupBy?: string };
+  /** How the map editor paints this type (`map.edit`, MAP-EDITOR.md §6.4). */
+  edit?: EditSpec;
   errors: string[];
 }
+
+/**
+ * `map.edit`: the feature layer a type paints into, and its rules.
+ * `exclusive`: features in the layer don't overlap (`siblings`: only those with the same `part-of`).
+ * `clipTo`: the default brush mask. `quick`: fields shown in the editor's selection card.
+ */
+export interface EditSpec { layer?: string; exclusive?: boolean | "siblings"; clipTo?: ClipTo; quick?: string[] }
+export const CLIP_TO = ["none", "land", "water", "parent"] as const;
+export type ClipTo = (typeof CLIP_TO)[number];
+
+/** A type's editing rules with the defaults filled in: no `map.edit` is an overlap layer named after the type. */
+export interface EditRule { layer: string; exclusive: boolean | "siblings"; clipTo: ClipTo; quick: string[] }
 
 export const RENDERERS = ["pin", "band", "change", "path", "appear"] as const;
 export type Renderer = (typeof RENDERERS)[number];
@@ -110,6 +124,16 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
   if (ar && typeof ar === "object") s.area = { opacity: num(ar.opacity), hidden: ar.hidden === true ? true : ar.hidden === false ? false : undefined };
   const lc = raw.locality;
   if (lc && typeof lc === "object") s.locality = { section: str(lc.section), groupBy: str(lc["group-by"]) };
+  const ed = raw.map?.edit;
+  if (ed && typeof ed === "object") {
+    const e: EditSpec = { layer: str(ed.layer) };
+    if (ed.exclusive === true || ed.exclusive === false || ed.exclusive === "siblings") e.exclusive = ed.exclusive;
+    else if (ed.exclusive !== undefined) s.errors.push(`map.edit.exclusive should be true, false or siblings`);
+    const ct = str(ed["clip-to"]);
+    if (ct) { if ((CLIP_TO as readonly string[]).includes(ct)) e.clipTo = ct as ClipTo; else s.errors.push(`map.edit.clip-to "${ct}" (use ${CLIP_TO.join(", ")})`); }
+    if (ed.quick !== undefined) e.quick = strList(ed.quick);
+    s.edit = e;
+  }
   return s;
 }
 
@@ -145,6 +169,7 @@ export class SchemaSet {
       r.linger = s.linger ?? r.linger;
       if (s.area) r.area = { ...r.area, ...defined(s.area) };
       if (s.locality) r.locality = { ...r.locality, ...defined(s.locality) };
+      if (s.edit) r.edit = { ...r.edit, ...defined(s.edit) };
     }
     // own scalars win over inherited ones
     r.icon = own.icon ?? r.icon; r.color = own.color ?? r.color; r.template = own.template ?? r.template;
@@ -162,6 +187,12 @@ export class SchemaSet {
   }
 
   field(type: string, key: string): FieldDef | undefined { return this.resolve(type)?.fields.find((f) => f.name === key); }
+
+  /** How the map editor paints notes of this type (inherited through `extends`). */
+  editRule(type: string): EditRule {
+    const e = this.resolve(type)?.edit;
+    return { layer: e?.layer ?? type, exclusive: e?.exclusive ?? false, clipTo: e?.clipTo ?? "none", quick: e?.quick ?? [] };
+  }
 }
 
 const defined = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
@@ -224,6 +255,8 @@ export interface SchemaDraft {
   dates?: TypeSchema["dates"];
   renderer?: Renderer;
   linger?: string;
+  /** `map.edit`; undefined leaves the file's section as it is. */
+  edit?: EditSpec;
 }
 
 /**
@@ -276,13 +309,21 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
   set(["map", "label", "show-at-zoom"], d.label.showAtZoom);
   set(["map", "renderer"], d.renderer);
   set(["map", "linger"], d.linger);
+  if (d.edit !== undefined) {
+    set(["map", "edit", "layer"], d.edit.layer);
+    set(["map", "edit", "exclusive"], d.edit.exclusive);
+    set(["map", "edit", "clip-to"], d.edit.clipTo === "none" ? undefined : d.edit.clipTo);
+    set(["map", "edit", "quick"], d.edit.quick);
+    const en = doc.getIn(["map", "edit"]);
+    if (isMap(en)) { if (!en.items.length) doc.deleteIn(["map", "edit"]); else en.flow = true; }
+  }
   if (d.dates !== undefined) {
     set(["dates", "start"], d.dates?.start);
     set(["dates", "end"], d.dates?.end);
     const dn = doc.getIn(["dates"]);
     if (isMap(dn)) { if (!dn.items.length) doc.deleteIn(["dates"]); else dn.flow = true; }
   }
-  for (const p of [["map", "marker"], ["map", "label"], ["map"]]) {
+  for (const p of [["map", "marker"], ["map", "label"], ["map", "edit"], ["map"]]) {
     const n = doc.getIn(p);
     if (isMap(n) && !n.items.length) doc.deleteIn(p);
   }
@@ -321,6 +362,7 @@ fields:
   climate: { type: enum, attribute: climate, provides: true }
 map:
   area: { opacity: 0.2 }
+  edit: { layer: environment, exclusive: true, clip-to: land, quick: [ biome, climate ] }
 `,
   geology: `name: Geology
 extends: zone
@@ -328,6 +370,8 @@ icon: mountain
 color: "#8a7f72"
 fields:
   geology: { type: enum, attribute: geology, provides: true }
+map:
+  edit: { layer: geology, exclusive: true, clip-to: land, quick: [ geology ] }
 `,
   "climate-zone": `name: Climate zone
 extends: zone
@@ -337,6 +381,7 @@ fields:
   climate: { type: enum, attribute: climate, provides: true }
 map:
   area: { hidden: true }
+  edit: { layer: climate, exclusive: true, quick: [ climate ] }
 `,
   landmass: `name: Landmass
 extends: zone
@@ -346,6 +391,7 @@ fields:
   island: { type: bool }
 map:
   area: { hidden: true }
+  edit: { layer: land and water, exclusive: true }
 `,
   island: `name: Island
 extends: landmass
@@ -362,6 +408,7 @@ fields:
   water-kind: { type: enum, values: [ sea, lake, river, marsh ] }
 map:
   area: { hidden: true }
+  edit: { layer: land and water, exclusive: true, quick: [ water-kind ] }
 `,
   river: `name: River
 extends: place
@@ -384,6 +431,7 @@ fields:
   ruler: { type: link, target: [ character, faction ], relation: "ruled by" }
 map:
   marker: { size: 9 }
+  edit: { layer: political, exclusive: siblings, clip-to: parent, quick: [ ruler ] }
 `,
   city: `name: City
 extends: place

@@ -4,3 +4,5 @@ icon: mountain
 color: "#8a7f72"
 fields:
   geology: { type: enum, attribute: geology, provides: true }
+map:
+  edit: { layer: geology, exclusive: true, clip-to: land, quick: [ geology ] }

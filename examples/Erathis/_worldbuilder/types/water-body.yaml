@@ -6,3 +6,4 @@ fields:
   water-kind: { type: enum, values: [ sea, lake, river, marsh ] }
 map:
   area: { hidden: true }
+  edit: { layer: land and water, exclusive: true, quick: [ water-kind ] }

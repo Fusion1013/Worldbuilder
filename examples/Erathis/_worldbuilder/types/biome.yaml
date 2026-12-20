@@ -9,3 +9,4 @@ fields:
   climate: { type: enum, attribute: climate, provides: true }
 map:
   area: { opacity: 0.2 }
+  edit: { layer: environment, exclusive: true, clip-to: land, quick: [ biome, climate ] }

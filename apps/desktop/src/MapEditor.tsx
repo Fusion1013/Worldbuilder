@@ -10,8 +10,10 @@ import { typeStyle } from "./mapstyle.ts";
 import type { LayerState } from "./MapView.tsx";
 import { artMutations } from "./shapeedit.ts";
 import { bboxOf } from "./editor/geom.ts";
-import { newSession, type ArtTool, type Draw, type EditSession, type Tool, type ToolCtx, type ToolImpl, type ToolPointer } from "./editor/tool.ts";
+import { newSession, PAINT_TOOLS, type ArtTool, type Draw, type EditSession, type PaintToolKind, type Tool, type ToolCtx, type ToolImpl, type ToolPointer } from "./editor/tool.ts";
 import { measureText, syncEditShape, TOOL_IMPLS } from "./editor/tools.ts";
+import { PAINT_IMPLS } from "./editor/painttools.ts";
+import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
 import { AREA_BRUSHES, ART_TOOLS, ArtOptions, ArtPanel, artTool, LabelInput, stampImage } from "./editor/art.tsx";
 
 export type { ArtTool, Tool };
@@ -57,16 +59,24 @@ interface Props {
   locked?: Set<string>;
   /** A shape version shown as a ghost outline (hovering the version strip). */
   ghost?: { path: string; at: number } | null;
+  /** The feature the paint tools paint into. */
+  active?: string | null;
+  onActive?: (path: string | null) => void;
 }
 
 const NO_LOCKS = new Set<string>();
 const GOLD = "#ffd166";
 
 /** The tool rail: feature tools first, art below a divider. */
-const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect"; icon: string; key: string; title: string }[] = [
+const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | PaintToolKind; icon: string; key: string; title: string }[] = [
   { tool: "select", icon: "↖", key: "V", title: "Select: pick a feature, move, rotate or scale it" },
   { tool: "edit-shape", icon: "⬚", key: "A", title: "Direct select: drag the points of a feature" },
   { tool: "draw", icon: "✎", key: "P", title: "Pen: click the points of the selected feature's shape" },
+  { tool: "brush", icon: "🖌", key: "B", title: "Brush: paint the active feature (Alt subtracts)" },
+  { tool: "fill", icon: "◩", key: "G", title: "Fill: add a closed area (bounded by borders, coasts or the mask) to the active feature" },
+  { tool: "lasso", icon: "➰", key: "L", title: "Lasso: drag around an area to add it to the active feature (Alt subtracts)" },
+  { tool: "eraser", icon: "⌫", key: "X", title: "Eraser: remove area from every unlocked feature under the brush" },
+  { tool: "line-brush", icon: "〰", key: "N", title: "Line brush: draw a river or road freehand; its ends snap to coasts, rivers and places" },
   { tool: "measure", icon: "📏", key: "M", title: "Measure distances" },
   { tool: "inspect", icon: "🔍", key: "I", title: "Inspect: what is at a point" },
 ];
@@ -122,10 +132,13 @@ export function MapEditor(p: Props) {
     },
     artPreview: (fn) => layersRef.current?.art.setPreview(fn),
     onInspect: p.onInspect, pin: p.pin,
+    version: p.version, active: p.active ?? null,
+    setActive: (path) => { const c = ctxRef.current; if (c) c.active = path; props.current.onActive?.(path); },
+    viewBox: () => { const b = handle.map.getBounds(); const a = fromLL(b.getNorthWest()), z = fromLL(b.getSouthEast()); return [Math.min(a[0], z[0]), Math.min(a[1], z[1]), Math.max(a[0], z[0]), Math.max(a[1], z[1])]; },
   } : null;
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
-  const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : TOOL_IMPLS[t.kind] ?? null);
+  const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : TOOL_IMPLS[t.kind] ?? PAINT_IMPLS[t.kind] ?? null);
   const impl = implOf(tool);
 
   // direct select edits a working copy of the shape in force at the edit date
@@ -136,6 +149,7 @@ export function MapEditor(p: Props) {
   if (lastTool.current !== toolKey) {
     lastTool.current = toolKey;
     session.draft = []; session.hover = null; session.vertexDrag = null; session.xform = null; session.art.calib = null; session.art.stroke = null;
+    session.stroke = null; session.preview = null; session.fillHover = null; session.snapHit = null;
     if (tool.kind !== "measure") session.measure = { pts: [], done: false };
   }
   useEffect(() => { if (tool.kind === "art") setArtOpen(true); }, [tool.kind]);
@@ -233,6 +247,7 @@ export function MapEditor(p: Props) {
       line: (pts, o) => { L.polyline(ll(pts), { renderer: R, interactive: false, ...o }).addTo(ls.temp); },
       area: (polys, o) => { L.polygon(polys.map((pp) => pp.map(ll)), { renderer: R, interactive: false, ...o }).addTo(ls.temp); },
       dot: (q, o) => { L.circleMarker(toLL(q[0], q[1]), { renderer: R, interactive: false, ...o }).addTo(ls.temp); },
+      text: (q, text, className) => { L.marker(toLL(q[0], q[1]), { pane: "wbAreaLabels", interactive: false, icon: L.divIcon({ className: className ?? "wb-area-label", html: escapeHtml(text), iconSize: undefined as any }) }).addTo(ls.temp); },
     };
     const outline = (s: Shape, color: string, o: L.PolylineOptions = {}) => {
       if (s.kind === "area") d.area(s.polys, { color, weight: 2.5, fillColor: color, fillOpacity: 0.12, ...o });
@@ -250,7 +265,7 @@ export function MapEditor(p: Props) {
       d.dot(p.pin.at, { radius: 2.5, color: GOLD, fillColor: "#111", fillOpacity: 1, weight: 1.5 });
     }
     impl?.overlay?.(c, d);
-  }, [tool, tick, handle, p.pin, p.highlight, p.ghost, p.selected, space, cursor, editCursor, vault, p.version, zoomTick(handle)]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tool, tick, handle, p.pin, p.highlight, p.ghost, p.selected, p.active, space, cursor, editCursor, vault, p.version, zoomTick(handle)]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- scale bar and pointer readout
   useEffect(() => {
@@ -284,7 +299,8 @@ export function MapEditor(p: Props) {
     const ptr = (e: MouseEvent | PointerEvent): ToolPointer => {
       const r = container.getBoundingClientRect();
       const px = L.point(e.clientX - r.left, e.clientY - r.top);
-      return { pt: fromLL(map.containerPointToLatLng(px)), px, alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, button: e.button, pointerId: (e as PointerEvent).pointerId ?? 0, target: e.target };
+      return { pt: fromLL(map.containerPointToLatLng(px)), px, alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, button: e.button, pointerId: (e as PointerEvent).pointerId ?? 0, target: e.target,
+        pressure: (e as PointerEvent).pressure ?? 0.5, pointerType: (e as PointerEvent).pointerType ?? "mouse" };
     };
     const take = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
     const onUi = (e: Event) => !!(e.target as HTMLElement).closest?.(".map-editor-ui, .leaflet-control");
@@ -346,6 +362,8 @@ export function MapEditor(p: Props) {
         if (k === "v") { q.setTool({ kind: "select" }); return; }
         if (k === "a") { q.setTool({ kind: "edit-shape", path: q.selected && c.vault.get(q.selected) ? q.selected : undefined }); return; }
         if (k === "p") { startPen(c); return; }
+        const paintKey: Record<string, PaintToolKind> = { b: "brush", g: "fill", l: "lasso", x: "eraser", n: "line-brush" };
+        if (paintKey[k]) { startPaint(c, paintKey[k]); return; }
       }
       if (e.key === "Escape" && t.kind !== "none" && !(q.editMode && t.kind === "select")) q.setTool(rest);
     };
@@ -394,10 +412,12 @@ export function MapEditor(p: Props) {
   );
 
   const brushTool = tool.kind === "art" && AREA_BRUSHES.has(tool.tool);
+  const paintRing = tool.kind === "brush" || tool.kind === "eraser" ? session.paint.size : 0;
   const railOn = (t: (typeof RAIL)[number]["tool"]) => tool.kind === t;
   const pickRail = (t: (typeof RAIL)[number]["tool"]) => {
     if (!ctx) return;
     if (t === "draw") startPen(ctx);
+    else if ((PAINT_TOOLS as string[]).includes(t)) startPaint(ctx, t as PaintToolKind);
     else if (t === "edit-shape") p.setTool({ kind: "edit-shape", path: p.selected && vault.get(p.selected) ? p.selected : undefined });
     else if (t === "inspect" && !p.onInspect) return;
     else p.setTool(tool.kind === t && t !== "select" ? { kind: "select" } : { kind: t } as Tool);
@@ -445,6 +465,8 @@ export function MapEditor(p: Props) {
 
       {artOn && ctx && <ArtPanel c={ctx} artPath={artInfo.path} errors={artInfo.errors} mapPath={mapPath} version={p.version} onClose={() => { setArtOpen(false); p.setTool({ kind: p.editMode ? "select" : "none" }); }} />}
       {brushTool && <div ref={ring} className="map-editor-ui brush-ring" style={{ width: a.brush, height: a.brush, marginLeft: -a.brush / 2, marginTop: -a.brush / 2 }} />}
+      {!brushTool && paintRing > 0 && <div ref={ring} className={"map-editor-ui brush-ring" + (tool.kind === "eraser" ? " erase" : "") + (session.paint.shape === "square" ? " square" : "")}
+        style={{ width: paintRing, height: paintRing, marginLeft: -paintRing / 2, marginTop: -paintRing / 2 }} />}
       {ctx && <LabelInput c={ctx} />}
       {(hint || mText) && <div className="map-editor-ui tool-hint">{mText && <b>{mText}</b>}{mText && hint ? " · " : ""}{hint}</div>}
       {readoutEl}
@@ -461,11 +483,18 @@ function startPen(c: ToolCtx) {
   if (c.vault.shapeAt(n, c.editCursor)) c.status(`The pen redraws ${n.title}'s shape at the edit date (Ctrl+Z undoes it)`);
 }
 
+/** Start a paint tool; the selected feature becomes the active one if nothing is active yet. */
+function startPaint(c: ToolCtx, kind: PaintToolKind) {
+  if (!c.active && c.selected && c.vault.get(c.selected)) c.setActive(c.selected);
+  c.setTool({ kind });
+}
+
 /** The options bar's tool part. */
 function ToolOptions({ c }: { c: ToolCtx }) {
   const t = c.tool;
   const n = (path?: string | null) => (path ? c.vault.get(path) : undefined);
   if (t.kind === "art") return <ArtOptions c={c} />;
+  if ((PAINT_TOOLS as string[]).includes(t.kind)) return <PaintOptionsBar c={c} />;
   if (t.kind === "draw") {
     const f = n(t.path);
     return (

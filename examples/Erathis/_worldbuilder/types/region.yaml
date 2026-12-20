@@ -6,3 +6,4 @@ fields:
   ruler: { type: link, target: [ character, faction ], relation: "ruled by" }
 map:
   marker: { size: 9 }
+  edit: { layer: political, exclusive: siblings, clip-to: parent, quick: [ ruler ] }

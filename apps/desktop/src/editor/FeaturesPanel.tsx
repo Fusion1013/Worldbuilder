@@ -31,6 +31,9 @@ interface Props {
   onEditDate: (day: number) => void;
   onGhost: (g: { path: string; at: number } | null) => void;
   onStatus: (text: string, kind?: "error") => void;
+  /** The feature the paint tools paint into. */
+  active: string | null;
+  onActive: (path: string | null) => void;
 }
 
 /** Types whose notes are drawn as shapes (regions, zones, rivers, routes and what extends them). */
@@ -52,14 +55,17 @@ export function FeaturesPanel(p: Props) {
   const [newName, setNewName] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
 
-  // the feature layers: shapes on this map at the map's date, and notes of shape types without one
+  // the feature layers (a type's `map.edit.layer`, else the type): shapes on this map at the map's
+  // date, and notes of shape types without one
   const groups = useMemo(() => {
-    const m = new Map<string, { shaped: { n: NoteRecord; s: NoteShape }[]; empty: NoteRecord[] }>();
-    const g = (t: string) => { if (!m.has(t)) m.set(t, { shaped: [], empty: [] }); return m.get(t)!; };
-    for (const x of vault.shapesIn(space, cursor)) g(x.n.type).shaped.push(x);
-    const shapeTypes = (t: string) => m.has(t) || SHAPE_BASES.some((b) => vault.schemas.isA(t, b));
+    const m = new Map<string, { shaped: { n: NoteRecord; s: NoteShape }[]; empty: NoteRecord[]; types: Set<string> }>();
+    const layerOf = (t: string) => vault.schemas.editRule(t).layer;
+    const g = (t: string) => { const l = layerOf(t); if (!m.has(l)) m.set(l, { shaped: [], empty: [], types: new Set() }); const x = m.get(l)!; x.types.add(t); return x; };
+    const seen = new Set<string>();
+    for (const x of vault.shapesIn(space, cursor)) { g(x.n.type).shaped.push(x); seen.add(x.n.type); }
+    const shapeTypes = (t: string) => seen.has(t) || SHAPE_BASES.some((b) => vault.schemas.isA(t, b));
     for (const n of vault.notes.values()) {
-      if (n.place || spaceOf(vault, n) !== space || n.type === "map" || !shapeTypes(n.type)) continue;
+      if (spaceOf(vault, n) !== space || n.type === "map" || !shapeTypes(n.type)) continue;   // a region with only a marker still wants a border
       if (cursor !== null && !vault.time.exists(n, cursor)) continue;
       const s = vault.shapeAt(n, cursor);
       if (s) continue;   // listed above, or on another map
@@ -72,7 +78,7 @@ export function FeaturesPanel(p: Props) {
 
   // types a new feature can have: these layers, plus the shape types the world declares
   const newTypes = useMemo(() => {
-    const s = new Set(groups.map(([t]) => t));
+    const s = new Set(groups.flatMap(([, g]) => [...g.types]));
     for (const t of vault.schemas.types()) if (SHAPE_BASES.some((b) => vault.schemas.isA(t, b))) s.add(t);
     return [...s].sort();
   }, [groups, vault]);
@@ -93,11 +99,26 @@ export function FeaturesPanel(p: Props) {
   const units = vault.spaceDef(space).units ?? "";
   const measure = (s: NoteShape) => (s.shape.kind === "area" ? formatArea(shapeArea(s.shape), units) : formatLength(shapeLength(s.shape), units));
   const toggle = (set: Set<string>, t: string) => { const x = new Set(set); x.has(t) ? x.delete(t) : x.add(t); return x; };
-  const soloLayer = (t: string) => {
-    if (solo?.type === t) { p.onLayers({ ...p.layers, hidden: new Set(solo.before) }); setSolo(null); return; }
+  const toggleAll = (set: Set<string>, types: Set<string>) => { const x = new Set(set); const on = [...types].every((t) => x.has(t)); for (const t of types) on ? x.delete(t) : x.add(t); return x; };
+  const soloLayer = (layer: string) => {
+    if (solo?.type === layer) { p.onLayers({ ...p.layers, hidden: new Set(solo.before) }); setSolo(null); return; }
     const before = solo ? solo.before : [...p.layers.hidden];
-    p.onLayers({ ...p.layers, hidden: new Set(groups.map(([x]) => x).filter((x) => x !== t)) });
-    setSolo({ type: t, before });
+    const keep = groups.find(([l]) => l === layer)?.[1].types ?? new Set<string>();
+    p.onLayers({ ...p.layers, hidden: new Set(groups.flatMap(([, g]) => [...g.types]).filter((x) => !keep.has(x))) });
+    setSolo({ type: layer, before });
+  };
+  /** Make a feature active and pick the paint tool that fits it. */
+  const paint = (n: NoteRecord) => {
+    p.onActive(n.path);
+    p.onSelect(n.path);
+    const line = isLine(vault, n.type) || vault.shapeAt(n, p.editCursor)?.shape.kind === "line";
+    const paintTool = ["brush", "fill", "lasso", "line-brush"].includes(p.tool.kind);
+    if (line) p.onTool({ kind: "line-brush" });
+    else if (!paintTool || p.tool.kind === "line-brush") p.onTool({ kind: "brush" });
+  };
+  const layerTitle = (layer: string, types: Set<string>) => {
+    if (types.size === 1 && [...types][0] === layer) return vault.schemas.resolve(layer)?.name ?? layer;
+    return layer.charAt(0).toUpperCase() + layer.slice(1);
   };
   const nameError = !newName.trim() ? "" : BAD_NAME.test(newName.trim()) ? "Names can't contain \\ / : * ? \" < > | # ^ [ ]" : "";
   const create = async () => {
@@ -128,24 +149,29 @@ export function FeaturesPanel(p: Props) {
           const shaped = test ? g.shaped.filter((x) => test(x.n)) : g.shaped;
           const empty = test ? g.empty.filter((n) => test(n)) : g.empty;
           if (test && !shaped.length && !empty.length) return null;
-          const hidden = p.layers.hidden.has(t), isLocked = p.locked.has(t), open = !collapsed.has(t) || !!test;
+          const types = g.types, first = [...types].sort()[0];
+          const hidden = [...types].every((x) => p.layers.hidden.has(x)), isLocked = [...types].every((x) => p.locked.has(x)), open = !collapsed.has(t) || !!test;
+          const rule = vault.schemas.editRule(first);
           return (
             <div key={t} className={"fp-layer" + (hidden ? " hidden" : "")} data-testid={`layer-${t}`}>
               <div className="fp-layer-row">
                 <button className="icon fp-caret" aria-expanded={open} onClick={() => setCollapsed(toggle(collapsed, t))}>{open ? "▾" : "▸"}</button>
-                <span className="dot" style={{ background: colorOf(vault, t) }} />
-                <span className="fp-layer-name">{vault.schemas.resolve(t)?.name ?? t} <span className="count">{g.shaped.length}{g.empty.length ? ` +${g.empty.length}` : ""}</span></span>
-                <button className="icon" title={`New ${t}`} aria-label={`New ${t}`} onClick={() => { setNewType(t); nameRef.current?.focus(); }}>+</button>
+                <span className="dot" style={{ background: colorOf(vault, first) }} />
+                <span className="fp-layer-name" title={types.size > 1 ? `Types: ${[...types].sort().join(", ")}` : undefined}>{layerTitle(t, types)} <span className="count">{g.shaped.length}{g.empty.length ? ` +${g.empty.length}` : ""}</span>
+                  {rule.exclusive && <span className="fp-excl" title={rule.exclusive === "siblings" ? "Exclusive among siblings: features with the same part-of don't overlap; painting takes from neighbours" : "Exclusive: features don't overlap; painting takes from neighbours"}>{rule.exclusive === "siblings" ? "excl. siblings" : "exclusive"}</span>}</span>
+                <button className="icon" title={`New ${first}`} aria-label={`New ${first}`} onClick={() => { setNewType(first); nameRef.current?.focus(); }}>+</button>
                 <button className={"icon" + (solo?.type === t ? " on" : "")} title={solo?.type === t ? "Show the other layers again" : "Show only this layer"} onClick={() => soloLayer(t)}>S</button>
-                <button className="icon" title={isLocked ? "Unlock: can be picked and edited" : "Lock: can't be picked or edited"} aria-pressed={isLocked}
-                  onClick={() => p.onLocked(toggle(p.locked, t))}>{isLocked ? "🔒" : "🔓"}</button>
+                <button className="icon" title={isLocked ? "Unlock: can be picked and edited" : "Lock: can't be picked, painted or erased"} aria-pressed={isLocked}
+                  onClick={() => p.onLocked(toggleAll(p.locked, types))}>{isLocked ? "🔒" : "🔓"}</button>
                 <button className="icon" title={hidden ? "Show" : "Hide"} aria-pressed={!hidden}
-                  onClick={() => p.onLayers({ ...p.layers, hidden: toggle(p.layers.hidden, t) })}>{hidden ? "◌" : "●"}</button>
+                  onClick={() => p.onLayers({ ...p.layers, hidden: toggleAll(p.layers.hidden, types) })}>{hidden ? "◌" : "●"}</button>
               </div>
               {open && shaped.map(({ n, s }) => (
-                <div key={n.path} className={"fp-feature" + (n.path === p.selected ? " on" : "")} role="button" tabIndex={0} data-testid={`feature-${n.title}`}
+                <div key={n.path} className={"fp-feature" + (n.path === p.selected ? " on" : "") + (n.path === p.active ? " active" : "")} role="button" tabIndex={0} data-testid={`feature-${n.title}`}
                   onClick={() => { p.onSelect(n.path); p.onShow(n.path); }} onDoubleClick={() => p.onOpenNote(n.path)}
                   onKeyDown={(e) => { if (e.key === "Enter") p.onOpenNote(n.path); }}>
+                  <button className={"icon fp-paint" + (n.path === p.active ? " on" : "")} aria-pressed={n.path === p.active} data-testid={`paint-${n.title}`}
+                    title={n.path === p.active ? "The active feature: the brush paints into it" : "Make active: paint into it"} onClick={(e) => { e.stopPropagation(); paint(n); }}>✎</button>
                   <span className="fp-title">{n.title}</span>
                   {vault.isSecret(n) && <span className="gm" title="GM-only">GM</span>}
                   {vaultDated(vault, n) && <span className="fp-ver" title={`Shape version ${s.key}`}>{versionLabel(vault, n, s.key)}</span>}
@@ -154,11 +180,12 @@ export function FeaturesPanel(p: Props) {
               ))}
               {open && empty.length > 0 && <div className="fp-empty-head muted">No shape {cursor === null ? "yet" : "at this date"}</div>}
               {open && empty.map((n) => (
-                <div key={n.path} className={"fp-feature empty" + (n.path === p.selected ? " on" : "")} role="button" tabIndex={0} data-testid={`feature-${n.title}`}
-                  title="Click to select, then draw its shape with the pen"
+                <div key={n.path} className={"fp-feature empty" + (n.path === p.selected ? " on" : "") + (n.path === p.active ? " active" : "")} role="button" tabIndex={0} data-testid={`feature-${n.title}`}
+                  title="Click to select; Paint makes it active and starts the brush"
                   onClick={() => p.onSelect(n.path)} onDoubleClick={() => p.onOpenNote(n.path)}>
                   <span className="fp-title">{n.title}</span>
-                  <button className="linkish" onClick={(e) => { e.stopPropagation(); p.onSelect(n.path); p.onTool({ kind: "draw", path: n.path, shape: isLine(vault, n.type) ? "line" : "area" }); }}>Draw</button>
+                  <button className="linkish" onClick={(e) => { e.stopPropagation(); paint(n); }}>Paint</button>
+                  <button className="linkish" title="Click its points with the pen" onClick={(e) => { e.stopPropagation(); p.onSelect(n.path); p.onTool({ kind: "draw", path: n.path, shape: isLine(vault, n.type) ? "line" : "area" }); }}>Pen</button>
                 </div>
               ))}
             </div>
@@ -198,6 +225,8 @@ function SelectionCard(p: Props & { note: NoteRecord }) {
   const points = s ? (s.shape.kind === "area" ? s.shape.polys.flat().reduce((k, r) => k + r.length, 0) : s.shape.lines.reduce((k, l) => k + l.length, 0)) : 0;
   const containing = s ? vault.regionsContaining(note, editCursor) : [];
   const line = isLine(vault, note.type);
+  // a marker-only note can still get a shape if its type is a shape type (a region's border)
+  const canShape = !note.place || SHAPE_BASES.some((b) => vault.schemas.isA(note.type, b));
   const newVersion = async () => {
     if (editCursor === null) return;
     const ms = newVersionMutations(vault, note, editCursor);
@@ -222,7 +251,7 @@ function SelectionCard(p: Props & { note: NoteRecord }) {
           {` · ${parts} part${parts === 1 ? "" : "s"}${holes ? ` · ${holes} hole${holes === 1 ? "" : "s"}` : ""} · ${points} points`}
           {s.space !== p.space ? ` · on the ${s.space} map` : ""}
         </div>
-      ) : <div className="muted">{note.place ? "A place on the map (a marker)." : `No shape at the edit date. Draw its ${line ? "course" : "border"} with the pen.`}</div>}
+      ) : <div className="muted">{!canShape ? "A place on the map (a marker)." : `No shape at the edit date. Paint it, or draw its ${line ? "course" : "border"} with the pen.`}</div>}
       {versions.length > 0 && (
         <div className="version-strip" data-testid="version-strip" onMouseLeave={() => p.onGhost(null)}>
           {versions.map((v) => (
@@ -236,12 +265,49 @@ function SelectionCard(p: Props & { note: NoteRecord }) {
       )}
       {versions.length > 0 && keyNow && <div className="muted small">Editing <code>{keyNow}</code>{versions.length > 1 ? `, in force ${fmt(versions.find((v) => v.key === keyNow)?.from ?? -Infinity)} – ${fmt(versions.find((v) => v.key === keyNow)?.to ?? Infinity)}` : ""}</div>}
       {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onSelect(r.path)}>{r.title}</button></span>)}</div>}
+      <QuickFields {...p} />
       <div className="fp-actions">
+        {canShape && <button className={p.active === note.path ? "on" : ""} onClick={() => { p.onActive(note.path); p.onTool({ kind: line || s?.shape.kind === "line" ? "line-brush" : "brush" }); }}
+          title="Make it the active feature and paint it (B; N for a river or road)">Paint</button>}
         <button onClick={() => p.onOpenNote(note.path)} title="Open the note (Enter)">Open note</button>
         {s && s.space === p.space && <button onClick={() => p.onTool({ kind: "edit-shape", path: note.path })} title="Drag its points (A)">Edit points</button>}
-        {!note.place && <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: line ? "line" : "area" })} title={s ? "Redraw its shape at the edit date (P)" : "Draw its shape (P)"}>{s ? "Redraw" : "Draw"}</button>}
+        {canShape && <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: line ? "line" : "area" })} title={s ? "Redraw its shape at the edit date (P)" : "Draw its shape (P)"}>{s ? "Redraw" : "Draw"}</button>}
         {s && editCursor !== null && <button onClick={() => void newVersion()} title="The shape changes from the edit date (a border change); earlier dates keep the old one">New version from {vault.calendars.format(Math.floor(editCursor))}</button>}
       </div>
     </section>
+  );
+}
+
+/** The type's quick fields (`map.edit.quick`): edit a few properties without opening the note. */
+function QuickFields(p: Props & { note: NoteRecord }) {
+  const { vault, note } = p;
+  const quick = vault.schemas.editRule(note.type).quick;
+  if (!quick.length) return null;
+  const save = (key: string, raw: string) => {
+    const f = vault.schemas.field(note.type, key);
+    const cur = note.data[key];
+    let v: unknown = raw.trim();
+    if (v === "") v = undefined;
+    else if (f?.type === "number") { const x = Number(v); if (!Number.isFinite(x)) { p.onStatus(`${key} should be a number`, "error"); return; } v = x; }
+    else if ((f?.type === "link" || f?.type === "links") && !/^\[\[/.test(String(v))) v = `[[${v}]]`;
+    if (v === cur || (v === undefined && cur === undefined)) return;
+    void p.run(`Set ${key} of ${note.title}`, [v === undefined ? { kind: "deleteProperty", path: note.path, key } : { kind: "setProperty", path: note.path, key, value: v }] as Mutation[]);
+  };
+  return (
+    <div className="fp-quick" data-testid="quick-fields">
+      {quick.map((key) => {
+        const f = vault.schemas.field(note.type, key);
+        const v = note.data[key];
+        const text = v === undefined || v === null ? "" : typeof v === "string" ? v.replace(/^\[\[([^\]|]+).*\]\]$/, "$1") : String(v);
+        return (
+          <label key={`${note.path}|${key}|${text}`}>
+            <span>{key}</span>
+            {f?.type === "enum" && f.values?.length
+              ? <select defaultValue={text} onChange={(e) => save(key, e.target.value)}><option value="">—</option>{f.values.map((x) => <option key={x} value={x}>{x}</option>)}</select>
+              : <input defaultValue={text} placeholder={f?.type === "link" ? "a note's name" : ""} onBlur={(e) => save(key, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />}
+          </label>
+        );
+      })}
+    </div>
   );
 }

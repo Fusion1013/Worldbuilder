@@ -231,21 +231,39 @@ type PCPoly = [number, number][][];
 const toPC = (mp: MultiPoly): PCPoly[] => mp.map((p) => p.map((r) => closeRing(r).map((q) => [q[0], q[1]] as [number, number])));
 const fromPC = (mp: PCPoly[]): MultiPoly => mp.map((p) => p.map((r) => openRing(r as Ring))).filter((p) => p.length && p[0].length >= 3);
 
+/**
+ * Run a boolean operation; polygon-clipping can fail on nearly coincident points (float noise where
+ * two shapes share an edge), so on failure the inputs are snapped to a fine grid and it tries again.
+ */
+function robust(inputs: MultiPoly[], op: (xs: PCPoly[][]) => PCPoly[]): MultiPoly {
+  try { return fromPC(op(inputs.map(toPC))); }
+  catch (e) {
+    let ext = 0;
+    for (const m of inputs) for (const p of m) for (const q of p[0]) ext = Math.max(ext, Math.abs(q[0]), Math.abs(q[1]));
+    for (const rel of [1e-9, 1e-7, 1e-5]) {
+      const step = 10 ** Math.floor(Math.log10(Math.max(ext, 1) * rel));
+      const snap = (v: number) => Math.round(v / step) * step;
+      const xs = inputs.map((m) => m.map((p) => p.map((r) => dedupeRing(r.map((q) => [snap(q[0]), snap(q[1])] as Pt))).filter((r) => r.length >= 3)).filter((p) => p.length));
+      try { return fromPC(op(xs.map(toPC))); } catch { /* coarser */ }
+    }
+    throw e;
+  }
+}
+const dedupeRing = (r: Ring): Ring => r.filter((q, i) => { const l = r[(i + r.length - 1) % r.length]; return i === 0 ? !(q[0] === r.at(-1)![0] && q[1] === r.at(-1)![1]) || r.length === 1 : !(q[0] === l[0] && q[1] === l[1]); });
+
 export function union(parts: MultiPoly[]): MultiPoly {
   const xs = parts.filter((p) => p.length);
   if (!xs.length) return [];
-  if (xs.length === 1) return fromPC(polygonClipping.union(toPC(xs[0]) as any));
-  const [first, ...rest] = xs.map(toPC);
-  return fromPC(polygonClipping.union(first as any, ...(rest as any)));
+  return robust(xs, (pc) => (pc.length === 1 ? polygonClipping.union(pc[0] as any) : polygonClipping.union(pc[0] as any, ...(pc.slice(1) as any))) as any);
 }
 export function difference(a: MultiPoly, b: MultiPoly): MultiPoly {
   if (!a.length) return [];
   if (!b.length) return a;
-  return fromPC(polygonClipping.difference(toPC(a) as any, toPC(b) as any));
+  return robust([a, b], (pc) => polygonClipping.difference(pc[0] as any, pc[1] as any) as any);
 }
 export function intersection(a: MultiPoly, b: MultiPoly): MultiPoly {
   if (!a.length || !b.length) return [];
-  return fromPC(polygonClipping.intersection(toPC(a) as any, toPC(b) as any));
+  return robust([a, b], (pc) => polygonClipping.intersection(pc[0] as any, pc[1] as any) as any);
 }
 
 /** Nice round length for a scale bar: 1, 2 or 5 times a power of ten, at most `max`. */

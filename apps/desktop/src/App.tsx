@@ -190,6 +190,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const [locked, setLocked] = useState<Set<string>>(new Set());
   const [ghost, setGhost] = useState<{ path: string; at: number } | null>(null);
   const [editPanel, setEditPanel] = useState<"features" | "note">("features");
+  /** The feature the paint tools paint into (MAP-EDITOR.md §5.2). */
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const setEditMode = useCallback((on: boolean) => {
     setEditModeRaw(on);
     setTool(on ? { kind: "select" } : { kind: "none" });
@@ -380,8 +382,11 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
     await create(path, name, type, { props: space !== vault.defaultSpace ? { space } : {} });
     if (!vault.get(path)) return false;
     const line = vault.schemas.isA(type, "river") || vault.schemas.isA(type, "route");
-    setTool({ kind: "draw", path, shape: line ? "line" : "area" });
-    setStatus({ text: `Created ${path}. Click its ${line ? "course" : "border"} on the map; double-click or Enter to finish.`, kind: "info" });
+    // paint it next: the brush for an area, the line brush for a river or road (the pen is P)
+    setActiveFeature(path);
+    setSelected(path);
+    setTool({ kind: line ? "line-brush" : "brush" });
+    setStatus({ text: `Created ${path}. ${line ? "Draw its course with the line brush" : "Paint it with the brush, or press G to fill an area"} (P for the pen).`, kind: "info" });
     return true;
   };
 
@@ -525,6 +530,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   layers={layers} selected={selected} onSelect={(p) => (p ? openNote(p) : setSelected(null))} run={run} tool={tool} setTool={setToolMode} viewOnly={previewing} inspectOnly={previewing}
                   editMode={editMode} onEditMode={previewing ? undefined : setEditMode} editCursor={editCursor} editPinned={editPin !== null}
                   onPinEdit={(on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)} locked={locked} ghost={ghost}
+                  active={activeFeature && vault.get(activeFeature) ? activeFeature : null} onActive={setActiveFeature}
                   pin={inspect} highlight={highlight} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
                   ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
                   onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount} />
@@ -563,6 +569,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
               onSelect={(p) => (p ? openNote(p) : setSelected(null))} onShow={(p) => setFocus({ path: p, nonce: Date.now() })}
               onOpenNote={(p) => { openNote(p); setEditPanel("note"); }} layers={layers} onLayers={setLayers} locked={locked} onLocked={setLocked}
               tool={tool} onTool={setTool} run={run} onNew={newFeature} onEditDate={(d) => setEditPin(d)} onGhost={setGhost}
+              active={activeFeature && vault.get(activeFeature) ? activeFeature : null} onActive={setActiveFeature}
               onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
           : selected && previewing
           ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} onClose={() => setSelected(null)} />

@@ -6,3 +6,4 @@ fields:
   island: { type: bool }
 map:
   area: { hidden: true }
+  edit: { layer: land and water, exclusive: true }

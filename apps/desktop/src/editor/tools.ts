@@ -2,6 +2,8 @@ import { dist, formatLength, lineLength, type Pt, type Shape } from "@worldbuild
 import { shapeMutations } from "../shapeedit.ts";
 import { bboxOf, dedupe, hitVertex, moveVertex, ringsOf, rotate, roundShape, scale, translate, withoutVertex, withVertex } from "./geom.ts";
 import { editableShape, markerAt, pickFeature } from "./pick.ts";
+import { snapPoint, snapText } from "./layers.ts";
+import type { SnapSource } from "./tool.ts";
 import type { ToolCtx, ToolImpl, ToolPointer } from "./tool.ts";
 
 const GOLD = "#ffd166", INK = "#1b1f24";
@@ -71,6 +73,21 @@ export const inspectTool: ToolImpl = {
   hint: () => "Click a point to see what is there · drag to pan · Esc clears the pin · I to stop",
 };
 
+// ---------------------------------------------------------------- snapping (MAP-EDITOR.md §7)
+
+/** The pen snaps to the snap sources; a line also to coasts, other lines and places. */
+function penSnap(e: ToolPointer, c: ToolCtx): Pt {
+  const t = c.tool;
+  if (t.kind !== "draw") return e.pt;
+  const extra: SnapSource[] = t.shape === "line" ? ["coast", "lines", "markers"] : [];
+  return snapPoint(c, e.pt, { ctrl: e.ctrl, skip: t.path, extra }).pt;
+}
+
+export function snapDot(c: ToolCtx, d: { dot: (q: Pt, o: any) => void }) {
+  const h = c.session.snapHit;
+  if (h) d.dot(h.pt, { radius: 6, color: "#fff", weight: 2, fillColor: h.kind === "edge" ? "#3fb950" : "#58a6ff", fillOpacity: 1 });
+}
+
 // ---------------------------------------------------------------- pen (click points in order)
 
 async function finishDraw(c: ToolCtx) {
@@ -91,11 +108,11 @@ export const penTool: ToolImpl = {
     // clicking the first point again closes an area
     const d = c.session.draft;
     if (t.shape === "area" && d.length >= 3 && c.pxOf(d[0]).distanceTo(e.px) <= 7) { void finishDraw(c); return true; }
-    c.session.draft = [...d, e.pt];
+    c.session.draft = [...d, penSnap(e, c)];
     c.refresh();
     return true;
   },
-  move(e, c) { c.session.hover = e.pt; c.refresh(); },
+  move(e, c) { c.session.hover = c.tool.kind === "draw" ? penSnap(e, c) : e.pt; c.refresh(); },
   dbl(_e, c) { void finishDraw(c); return true; },
   key(e, c) {
     if (e.key === "Enter") { e.preventDefault(); void finishDraw(c); return true; }
@@ -103,7 +120,7 @@ export const penTool: ToolImpl = {
     if (e.key === "Escape" && c.session.draft.length) { c.session.draft = []; c.refresh(); return true; }
     return false;
   },
-  hint: (c) => c.tool.kind === "draw" ? `Click to add points · click the first point, double-click or Enter to finish the ${c.tool.shape} · Backspace removes the last · Esc cancels` : "",
+  hint: (c) => c.tool.kind === "draw" ? `Click to add points · click the first point, double-click or Enter to finish the ${c.tool.shape} · Backspace removes the last · Esc cancels · Ctrl: no snapping${c.session.snapHit ? " · " + snapText(c.session.snapHit) : ""}` : "",
   overlay(c, d) {
     const t = c.tool;
     const draft = c.session.draft;
@@ -112,6 +129,7 @@ export const penTool: ToolImpl = {
     if (t.shape === "area" && pts.length >= 3) d.area([[pts]], { color: GOLD, weight: 2, fillOpacity: 0.12 });
     else d.line(pts, { color: GOLD, weight: 2 });
     draft.forEach((q, k) => d.dot(q, { radius: k === 0 && t.shape === "area" && draft.length >= 3 ? 6 : 4, color: GOLD, fillColor: INK, fillOpacity: 1, weight: 2 }));
+    snapDot(c, d);
   },
 };
 
@@ -161,19 +179,22 @@ export const directTool: ToolImpl = {
     const dr = c.session.vertexDrag;
     if (!dr) return;
     dr.moved = true;
-    c.session.editShape = moveVertex(dr.orig, dr.ring, dr.index, e.pt);
+    const t = c.tool;
+    const to = snapPoint(c, e.pt, { ctrl: e.ctrl, skip: t.kind === "edit-shape" ? t.path : undefined }).pt;
+    c.session.editShape = moveVertex(dr.orig, dr.ring, dr.index, to);
     c.refresh();
   },
   async up(_e, c) {
     const dr = c.session.vertexDrag;
     c.session.vertexDrag = null;
+    c.session.snapHit = null;
     const t = c.tool;
     if (!dr || !dr.moved || t.kind !== "edit-shape" || !t.path || !c.session.editShape) return;
     await saveShape(c, t.path, c.session.editShape, (x) => `Move a point of ${x}`);
   },
   click: () => true,
   hint: (c) => c.tool.kind === "edit-shape" && c.tool.path
-    ? "Drag a point to move it · drag a small dot to add one · Alt+click deletes a point · click another feature to edit it · Esc when done"
+    ? `Drag a point to move it (it snaps; Ctrl: no snapping) · drag a small dot to add one · Alt+click deletes a point · click another feature to edit it · Esc when done${c.session.snapHit ? " · " + snapText(c.session.snapHit) : ""}`
     : "Click a feature to edit its points",
   overlay(c, d) {
     const s = c.session.editShape;
@@ -187,6 +208,7 @@ export const directTool: ToolImpl = {
         if (k < pts.length - 1 || closed) d.dot([(q[0] + nx[0]) / 2, (q[1] + nx[1]) / 2], { radius: 3, color: GOLD, fillColor: INK, fillOpacity: 0.8, weight: 1 });
       });
     }
+    if (c.session.vertexDrag) snapDot(c, d);
   },
 };
 

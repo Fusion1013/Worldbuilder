@@ -1,5 +1,5 @@
 import type L from "leaflet";
-import type { ArtDoc, Cursor, MapInfo, Mutation, NoteRecord, Pt, RoadStyle, Shape, Vault } from "@worldbuilder/core";
+import type { ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, SnapHit, Vault } from "@worldbuilder/core";
 import type { View } from "../artdraw.ts";
 import type { LayerState } from "../MapView.tsx";
 
@@ -17,10 +17,31 @@ export type Tool =
   | { kind: "inspect" }
   | { kind: "draw"; path: string; shape: "area" | "line" }
   | { kind: "edit-shape"; path?: string }
+  | { kind: PaintToolKind }
   | { kind: "art"; tool: ArtTool };
 
+/** The paint tools (MAP-EDITOR.md §6): they work on the active feature. */
+export type PaintToolKind = "brush" | "eraser" | "lasso" | "fill" | "line-brush";
+export const PAINT_TOOLS: PaintToolKind[] = ["brush", "eraser", "lasso", "fill", "line-brush"];
+
+/** Where a brush may paint: the type's default (`map.edit.clip-to`), or a choice for this session. */
+export type MaskKind = "default" | "none" | "land" | "water" | "parent" | "selection";
+/** Snap sources (MAP-EDITOR.md §7). */
+export type SnapSource = "layer" | "coast" | "lines" | "markers" | "other" | "grid";
+
+export interface PaintOptions {
+  /** Brush diameter in screen pixels. */
+  size: number;
+  shape: "round" | "square" | "cells";
+  edge: "smooth" | "rough";
+  mode: PaintMode;
+  mask: MaskKind;
+  detail: "coarse" | "normal" | "fine";
+  pressure: boolean;
+}
+
 /** A pointer event as tools see it: in space units and screen pixels. */
-export interface ToolPointer { pt: Pt; px: L.Point; alt: boolean; shift: boolean; ctrl: boolean; button: number; pointerId: number; target: EventTarget | null }
+export interface ToolPointer { pt: Pt; px: L.Point; alt: boolean; shift: boolean; ctrl: boolean; button: number; pointerId: number; target: EventTarget | null; pressure: number; pointerType: string }
 
 /** Options and transient state of every tool, kept in one mutable object (see `refresh`). */
 export interface EditSession {
@@ -39,6 +60,19 @@ export interface EditSession {
   inspectDown: L.Point | null;
   // art
   art: ArtState;
+  // paint tools
+  paint: PaintOptions;
+  /** A stroke in progress (brush, eraser, lasso, line brush): points in space units, with pressure. */
+  stroke: null | { pts: Pt[]; pressure: number[]; subtract: boolean; lastPx: L.Point };
+  /** What a stroke will do, recomputed while it is drawn: the area added, and what is taken from whom. */
+  preview: null | { add: MultiPoly; taken: MultiPoly[]; line?: Pt[] };
+  /** The fill face under the pointer, and where it was computed. */
+  fillHover: null | { at: Pt; px: L.Point; face: MultiPoly; leaks: boolean; note?: string };
+  snap: { on: boolean; sources: Set<SnapSource>; tolPx: number };
+  /** The last snap, drawn and named in the hint. */
+  snapHit: SnapHit | null;
+  /** Where the pointer last was (Tab picks the next feature under it). */
+  lastPt: Pt | null;
 }
 
 export interface ArtState {
@@ -58,6 +92,8 @@ export interface ArtState {
 export function newSession(): EditSession {
   return {
     measure: { pts: [], done: false }, draft: [], hover: null, editShape: null, editKey: "", vertexDrag: null, xform: null, inspectDown: null,
+    paint: { size: 40, shape: "round", edge: "smooth", mode: "take", mask: "default", detail: "normal", pressure: true },
+    stroke: null, preview: null, fillHover: null, snap: { on: true, sources: new Set(["layer", "coast"]), tolPx: 8 }, snapHit: null, lastPt: null,
     art: {
       brush: 24, rough: 0.5, terrain: "forest", symbol: "mountain", symbolPx: 22, roadStyle: "road", riverPx: 4, labelPx: 18,
       selItem: null, selImage: null, selPt: null, calib: null, calibDist: "", labelInput: null, promoteName: "", zoneType: "island", stroke: null, drag: null,
@@ -100,6 +136,14 @@ export interface ToolCtx {
   // inspect
   onInspect?: (x: { at: Pt; note?: string } | null) => void;
   pin?: { space: string; at: Pt } | null;
+  // paint
+  /** The vault's version (caches of masks and snap targets go by it). */
+  version: number;
+  /** The feature the paint tools paint into. */
+  active: string | null;
+  setActive: (path: string | null) => void;
+  /** The visible map, in space units. */
+  viewBox: () => [number, number, number, number];
 }
 
 /** Drawing helpers for a tool's overlay (a Leaflet layer group cleared before each draw). */
@@ -107,6 +151,8 @@ export interface Draw {
   line: (pts: Pt[], o: L.PolylineOptions) => void;
   area: (polys: Pt[][][], o: L.PolylineOptions) => void;
   dot: (q: Pt, o: L.CircleMarkerOptions) => void;
+  /** A small text label (grid cell names). */
+  text: (q: Pt, text: string, className?: string) => void;
 }
 
 /** A tool's behaviour. Every handler gets the current context. */

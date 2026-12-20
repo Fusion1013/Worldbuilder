@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FIELD_TYPES, OBSIDIAN_TYPES_PATH, planObsidianTypes, STARTER_SCHEMAS, syncObsidianTypes, type TypesPlan, TYPES_FOLDER, writeSchemaText, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
+import { FIELD_TYPES, OBSIDIAN_TYPES_PATH, planObsidianTypes, STARTER_SCHEMAS, syncObsidianTypes, type TypesPlan, TYPES_FOLDER, writeSchemaText, type ClipTo, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
 import { iconEntries, colorOf } from "./mapstyle.ts";
 import { typeColor, useEscape } from "./util.ts";
 
@@ -17,8 +17,8 @@ const fromCsv = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean)
 
 function draftOf(vault: Vault, type: string): SchemaDraft {
   const s = vault.schemas.byType.get(type);
-  if (!s) return { name: type[0].toUpperCase() + type.slice(1), fields: [], marker: {}, label: {} };
-  return { name: s.name, extends: s.extends, icon: s.icon, color: s.color, template: s.template, fields: s.fields.map((f) => ({ ...f })), marker: { ...s.marker }, label: { ...s.label } };
+  if (!s) return { name: type[0].toUpperCase() + type.slice(1), fields: [], marker: {}, label: {}, edit: {} };
+  return { name: s.name, extends: s.extends, icon: s.icon, color: s.color, template: s.template, fields: s.fields.map((f) => ({ ...f })), marker: { ...s.marker }, label: { ...s.label }, edit: { ...s.edit } };
 }
 
 /** Edit `_worldbuilder/types/*.yaml` with a form. Saving edits the YAML in place (comments survive) and can be undone. */
@@ -174,6 +174,25 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
                 {resolved && resolved.chain.length > 1 && (
                   <div className="muted small">Inherited fields: {resolved.fields.filter((f) => !draft.fields.some((d) => d.name === f.name)).map((f) => f.name).join(", ") || "none"}</div>
                 )}
+              </div>
+              <h4 title="How the map editor paints this type (map.edit)">Editing</h4>
+              <div className="form-grid" data-testid="schema-editing">
+                <label title="The feature layer it paints into; types in one layer share its rules (land and water bodies, say)">Layer
+                  <input value={draft.edit?.layer ?? ""} placeholder={resolved?.edit?.layer ? `(inherited: ${resolved.edit.layer})` : type} onChange={(e) => edit({ edit: { ...draft.edit, layer: e.target.value || undefined } })} /></label>
+                <label title="Exclusive: features in the layer don't overlap, and painting takes from neighbours">Overlap
+                  <select value={draft.edit?.exclusive === undefined ? "" : String(draft.edit.exclusive)} onChange={(e) => edit({ edit: { ...draft.edit, exclusive: e.target.value === "" ? undefined : e.target.value === "siblings" ? "siblings" : e.target.value === "true" } })}>
+                    <option value="">{resolved?.edit?.exclusive !== undefined ? `(inherited: ${String(resolved.edit.exclusive)})` : "May overlap"}</option>
+                    <option value="false">May overlap</option>
+                    <option value="true">Exclusive</option>
+                    <option value="siblings">Exclusive among siblings (same part-of)</option>
+                  </select></label>
+                <label title="The brush's default mask">Paint inside
+                  <select value={draft.edit?.clipTo ?? ""} onChange={(e) => edit({ edit: { ...draft.edit, clipTo: (e.target.value || undefined) as ClipTo | undefined } })}>
+                    <option value="">{resolved?.edit?.clipTo ? `(inherited: ${resolved.edit.clipTo})` : "Anywhere"}</option>
+                    <option value="none">Anywhere</option><option value="land">Land only</option><option value="water">Water only</option><option value="parent">The parent region</option>
+                  </select></label>
+                <label title="Fields shown in the map editor's selection card">Quick fields
+                  <input value={csv(draft.edit?.quick)} placeholder="ruler, biome" onChange={(e) => edit({ edit: { ...draft.edit, quick: fromCsv(e.target.value) } })} /></label>
               </div>
               <datalist id="wb-schema-types">{vault.schemas.types().map((t) => <option key={t} value={t} />)}</datalist>
               {error && <div className="banner error">{error}</div>}

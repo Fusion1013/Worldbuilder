@@ -6,3 +6,4 @@ fields:
   climate: { type: enum, attribute: climate, provides: true }
 map:
   area: { hidden: true }
+  edit: { layer: climate, exclusive: true, quick: [ climate ] }

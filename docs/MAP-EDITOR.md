@@ -613,6 +613,7 @@ gantt
 *Done when:* every existing map test still passes. A user can create *The Old Tower* grounds as a new zone from the Features panel and draw it with the pen without opening the note panel. Clicking Aldor on the map lets them drag its vertices directly.
 
 **8b. Paint mode and snapping.** Brush (add and subtract), eraser, lasso, fill; masks; `map.edit` schema rules with starter defaults; exclusive modes; live stroke preview; the line brush with endpoint snapping; the snapping service and R-tree; the Cells brush on gridded maps.
+*Status: built* (2026-12-20, see [PHASE8B.md](PHASE8B.md)). The geometry worker was deferred: on the sample world, fill runs in about 3 ms on the main thread.
 *Done when:* painting Aldor over part of The Marches with *Take from neighbours* changes both shape files in one undo step, with no overlap and no gap. Filling the Thessan Isles with *Land only* takes one click per island. A river drawn with the line brush ends exactly on the coastline.
 
 **8c. Topology, structure and time.** Shared vertices and edges, Reshape, Weld; merge, split (knife), cut hole, parts, convert, offset, smooth, clip; inline version choice, onion skin, apply to other versions, border-change events; Subdivide and clip to parent; live validation with fixes; region property sync prompts.
