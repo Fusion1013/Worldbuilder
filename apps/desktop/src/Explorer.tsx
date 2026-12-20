@@ -8,6 +8,8 @@ interface Props {
   version: number;
   selected: string | null;
   onOpen: (path: string) => void;
+  /** Double-click: open the note in the Text view. */
+  onOpenText?: (path: string) => void;
   onNewNote: () => void;
   /** The map's current filter, for "only matching notes". */
   match: ((n: NoteRecord) => boolean) | null;
@@ -48,7 +50,7 @@ function VirtualList({ rows, render, label }: { rows: Row[]; render: (r: Row) =>
   );
 }
 
-export function Explorer({ vault, version, selected, onOpen, onNewNote, match, onFilterMap, searchNonce }: Props) {
+export function Explorer({ vault, version, selected, onOpen, onOpenText, onNewNote, match, onFilterMap, searchNonce }: Props) {
   const [tab, setTab] = useState<"files" | "types" | "search">("files");
   const [query, setQuery] = useState("");
   const [onlyMatching, setOnlyMatching] = useState(false);
@@ -146,7 +148,7 @@ export function Explorer({ vault, version, selected, onOpen, onNewNote, match, o
         {r.open ? "▾" : "▸"} {r.color && <span className="dot" style={{ background: r.color }} />}{r.label}{r.count !== undefined && <span className="count">{r.count}</span>}
       </button>
     )
-    : <NoteRow n={r.note} depth={r.depth} sub={r.sub} vault={vault} selected={selected} onOpen={onOpen} />;
+    : <NoteRow n={r.note} depth={r.depth} sub={r.sub} vault={vault} selected={selected} onOpen={onOpen} onOpenText={onOpenText} />;
 
   return (
     <nav className="explorer">
@@ -179,10 +181,11 @@ export function Explorer({ vault, version, selected, onOpen, onNewNote, match, o
   );
 }
 
-function NoteRow({ n, depth, sub, vault, selected, onOpen }: { n: NoteRecord; depth: number; sub?: string; vault: Vault; selected: string | null; onOpen: (p: string) => void }) {
+function NoteRow({ n, depth, sub, vault, selected, onOpen, onOpenText }: { n: NoteRecord; depth: number; sub?: string; vault: Vault; selected: string | null; onOpen: (p: string) => void; onOpenText?: (p: string) => void }) {
   const c = colorOf(vault, n.type);
   return (
-    <button className={"tree-note" + (n.path === selected ? " selected" : "")} onClick={() => onOpen(n.path)} title={n.path + (n.place ? "" : " · drag onto the map to place it")}
+    <button className={"tree-note" + (n.path === selected ? " selected" : "")} onClick={() => onOpen(n.path)} onDoubleClick={onOpenText ? () => onOpenText(n.path) : undefined}
+      title={n.path + (n.place ? "" : " · drag onto the map to place it") + (onOpenText ? " · double-click to write in it" : "")}
       style={{ paddingLeft: 8 + depth * 12 }} draggable
       onDragStart={(e) => { e.dataTransfer.setData(NOTE_DRAG_TYPE, n.path); e.dataTransfer.effectAllowed = "move"; }}>
       <span className="dot" style={{ background: n.place ? c : "transparent", borderColor: c }} />

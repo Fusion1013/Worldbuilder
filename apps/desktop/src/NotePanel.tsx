@@ -52,19 +52,6 @@ export function NotePanel(p: Props) {
   const scenario = vault.scenarioFor(note);
   const secret = vault.isSecret(note);
   const secretWhy = note.data.secret === true ? "secret: true" : `in a secret folder (${vault.config.secretFolders.find((f) => note.path.startsWith(f + "/"))}/)`;
-  // outgoing links, with the relation their schema gives them
-  const seen = new Set<string>();
-  const outgoing = note.links.filter((l) => !l.embed).map((l) => {
-    const key = l.source.startsWith("property:") ? l.source.slice(9) : null;
-    const rel = key ? vault.schemas.field(note.type, key)?.relation ?? key : null;
-    return { l, rel };
-  }).filter(({ l, rel }) => { const k = l.target.toLowerCase() + "|" + rel; if (seen.has(k)) return false; seen.add(k); return true; })
-    .sort((a, b) => (a.rel ? 0 : 1) - (b.rel ? 0 : 1));
-  const backlinks = vault.backlinks(note.path).map((b) => {
-    const rels = b.links.filter((l) => l.source.startsWith("property:") && vault.resolve(l.target) === note.path)
-      .map((l) => vault.schemas.field(b.type, l.source.slice(9))?.relation ?? l.source.slice(9));
-    return { b, rel: [...new Set(rels)].join(", ") };
-  });
   const childSpaces = vault.spacesAnchoredAt(note.path);
   // reveals: a secret becomes known to players from a session on
   const sessions = vault.time.sessions(vault.notes.values());
@@ -224,25 +211,45 @@ export function NotePanel(p: Props) {
           {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
         </section>
       )}
-      <section className="links">
-        <h3>Links</h3>
-        {outgoing.length === 0 && <div className="muted">None</div>}
-        {outgoing.map(({ l, rel }) => {
-          const t = vault.resolve(l.target);
-          const label = <>{rel && <span className="rel">{rel}</span>}{l.target}</>;
-          if (!t && vault.resolveAsset(l.target)) return <span key={l.target + rel} className="link file" title={vault.resolveAsset(l.target)}>{label}</span>;
-          return t
-            ? <button key={l.target + rel} className="link" onClick={() => p.onOpen(t)}>{label}</button>
-            : <span key={l.target + rel} className="link unresolved" title="No note with this name yet">{label}</span>;
-        })}
-        <h3>Backlinks</h3>
-        {backlinks.length === 0 && <div className="muted">None</div>}
-        {backlinks.map(({ b, rel }) => (
-          <button key={b.path} className="link" onClick={() => p.onOpen(b.path)} title={rel ? `${b.title}: ${rel} ${note.title}` : undefined}>
-            {b.title}{rel && <span className="rel after">{rel}</span>}
-          </button>
-        ))}
-      </section>
+      <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />
     </aside>
+  );
+}
+
+/** A note's outgoing links (with the relation their schema gives them) and its backlinks. */
+export function NoteLinks({ vault, note, onOpen }: { vault: Vault; note: NoteRecord; onOpen: (path: string) => void }) {
+  // outgoing links, with the relation their schema gives them
+  const seen = new Set<string>();
+  const outgoing = note.links.filter((l) => !l.embed).map((l) => {
+    const key = l.source.startsWith("property:") ? l.source.slice(9) : null;
+    const rel = key ? vault.schemas.field(note.type, key)?.relation ?? key : null;
+    return { l, rel };
+  }).filter(({ l, rel }) => { const k = l.target.toLowerCase() + "|" + rel; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => (a.rel ? 0 : 1) - (b.rel ? 0 : 1));
+  const backlinks = vault.backlinks(note.path).map((b) => {
+    const rels = b.links.filter((l) => l.source.startsWith("property:") && vault.resolve(l.target) === note.path)
+      .map((l) => vault.schemas.field(b.type, l.source.slice(9))?.relation ?? l.source.slice(9));
+    return { b, rel: [...new Set(rels)].join(", ") };
+  });
+  return (
+    <section className="links">
+      <h3>Links</h3>
+      {outgoing.length === 0 && <div className="muted">None</div>}
+      {outgoing.map(({ l, rel }) => {
+        const t = vault.resolve(l.target);
+        const label = <>{rel && <span className="rel">{rel}</span>}{l.target}</>;
+        if (!t && vault.resolveAsset(l.target)) return <span key={l.target + rel} className="link file" title={vault.resolveAsset(l.target)}>{label}</span>;
+        return t
+          ? <button key={l.target + rel} className="link" onClick={() => onOpen(t)}>{label}</button>
+          : <span key={l.target + rel} className="link unresolved" title="No note with this name yet">{label}</span>;
+      })}
+      <h3>Backlinks</h3>
+      {backlinks.length === 0 && <div className="muted">None</div>}
+      {backlinks.map(({ b, rel }) => (
+        <button key={b.path} className="link" onClick={() => onOpen(b.path)} title={rel ? `${b.title}: ${rel} ${note.title}` : undefined}>
+          {b.title}{rel && <span className="rel after">{rel}</span>}
+        </button>
+      ))}
+    </section>
   );
 }

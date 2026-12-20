@@ -217,3 +217,21 @@ test("reference images: calibrate by a known distance or by two matching points"
   assert.deepEqual(c, [[1000, 500], [1200, 600]]);
   assert.equal(calibrateDistance(b, [1, 1], [1, 1], 5), null);
 });
+
+test("art: the layer under a point, and moving a whole layer", async () => {
+  const { layerAt, translateLayer } = await import("../src/art.ts");
+  let d = newArt();
+  d = paintArea(d, "land", [[[[0, 0], [100, 0], [100, 100], [0, 100]]]], "add");
+  d = addItem(d, "stamps", { kind: "stamp", at: [20, 20], symbol: "mountain", size: 4 });
+  d = addItem(d, "rivers", { kind: "river", line: [[10, 90], [90, 95]], width: [1, 3] });
+  assert.equal(layerAt(d, [20.5, 20], 1)?.id, "stamps", "a symbol before the land under it");
+  assert.equal(layerAt(d, [60, 40], 1)?.id, "land");
+  assert.equal(layerAt(d, [300, 300], 1), null);
+  const m = translateLayer(d, "stamps", 5, -3);
+  assert.deepEqual((m.layers.find((l) => l.id === "stamps")!.items[0] as { at: number[] }).at, [25, 17]);
+  assert.deepEqual(m.layers.find((l) => l.id === "land"), d.layers.find((l) => l.id === "land"), "other layers are untouched");
+  const r = translateLayer(d, "rivers", 1, 1).layers.find((l) => l.id === "rivers")!.items[0] as { line: number[][] };
+  assert.deepEqual(r.line, [[11, 91], [91, 96]]);
+  const land = translateLayer(d, "land", 10, 0).layers.find((l) => l.id === "land")!.items[0] as { polys: number[][][][] };
+  assert.deepEqual(land.polys[0][0][0], [10, 0]);
+});

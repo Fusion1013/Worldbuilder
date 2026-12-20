@@ -31,3 +31,4 @@ export * from "./edit/spacelink.ts";
 export * from "./edit/trace.ts";
 export * from "./edit/sketch.ts";
 export * from "./edit/knockon.ts";
+export * from "./markdown.ts";

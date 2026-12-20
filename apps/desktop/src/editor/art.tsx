@@ -183,7 +183,7 @@ export const artTool: ToolImpl = {
     if (cal) return cal.mode === "match"
       ? ["Click a point on the image", "…now click where it really is", "Click a second point on the image", "…and where it really is"][cal.pts.length]
       : cal.pts.length < 2 ? `Click ${cal.pts.length ? "the second" : "the first"} of two points on the image` : "Enter the distance between them";
-    return "Art is decoration: the inspector never reads it · Hold Space and drag to pan · Delete removes the selected item · Ctrl+Z undoes";
+    return "Art is decoration: the inspector never reads it · Hold Space and drag to pan · Ctrl+Alt+drag moves the whole layer under the pointer · Delete removes the selected item · Ctrl+Z undoes";
   },
 };
 

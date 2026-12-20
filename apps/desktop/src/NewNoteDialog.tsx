@@ -16,11 +16,13 @@ interface Props {
   types: string[];
   exists: (path: string) => boolean;
   templateFor: (type: string) => string | undefined;
+  /** Is the type a map (or a subtype)? A map note gets its own space instead of a pin. */
+  isMap?: (type: string) => boolean;
   onCreate: (path: string, name: string, type: string) => void;
   onCancel: () => void;
 }
 
-export function NewNoteDialog({ request, types, exists, templateFor, onCreate, onCancel }: Props) {
+export function NewNoteDialog({ request, types, exists, templateFor, isMap, onCreate, onCancel }: Props) {
   useEscape(onCancel);
   const placed = request.x !== undefined;
   const [name, setName] = useState("");
@@ -43,7 +45,9 @@ export function NewNoteDialog({ request, types, exists, templateFor, onCreate, o
         <label>Type<input value={type} onChange={(e) => setType(e.target.value)} list="wb-types" /></label>
         <datalist id="wb-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
         <label>Folder<input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="(vault root)" /></label>
-        {placed && <div className="muted">Map space: {request.space}</div>}
+        {isMap?.(type.trim())
+          ? <div className="muted">A map gets its own space and a frame (bounds) that takes the image's size when you pick its image</div>
+          : placed && <div className="muted">Map space: {request.space}</div>}
         {template && <div className="muted">Uses the template {template}</div>}
         {error && <div className="banner error">{error}</div>}
         <div className="modal-buttons">

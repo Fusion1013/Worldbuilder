@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { compileQuery, ENVIRONMENT_PATH, newNoteText, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue } from "@worldbuilder/core";
+import { compileQuery, ENVIRONMENT_PATH, newNoteText, parseBox, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue } from "@worldbuilder/core";
 import { rewrite, shapeIssues } from "./editor/checks.ts";
 import {
   AlignMenu, compareDates, extentMutation, LAYOUTS, MAIN, NO_PANES, OverlayBlend, PaneHeader, othersOf, paneBus, parentPaneOf, useFootprint, usePaneLinks, withLayout,
@@ -31,12 +31,15 @@ import { ReadNote } from "./player/ReadNote.tsx";
 import { TableView } from "./TableView.tsx";
 import { GraphView } from "./GraphView.tsx";
 import { ExportDialog } from "./ExportDialog.tsx";
+import { DEFAULT_TEXT_PREFS, TextView, type TextPrefs } from "./write/TextView.tsx";
+import { WriteSidebar } from "./write/WriteSidebar.tsx";
 import { LocalityPanel } from "./LocalityPanel.tsx";
 import { mapStartCursor } from "./timeui.ts";
 import { isTauri, openVault, type VaultInfo } from "./platform.ts";
 import { useVaultVersion } from "./util.ts";
 
 type Status = { text: string; kind: "info" | "error" } | null;
+type ViewMode = "map" | "timeline" | "split" | "table" | "graph" | "text";
 
 export function App() {
   const [vault, setVault] = useState<Vault | null>(null);
@@ -137,8 +140,13 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const goMap = useCallback((path: string) => { const m = vault.maps().find((x) => x.path === path); if (m) setWhere({ space: m.space, mapPath: m.path }); }, [vault]);
 
   // ---- time: one cursor per sync group, plus a private one for a bar set to "None"
-  const [viewMode, setViewMode] = useState<"map" | "timeline" | "split" | "table" | "graph">(() => store.get(`wb.view:${info.root}`, "map"));
+  const [viewMode, setViewMode] = useState<ViewMode>(() => store.get(`wb.view:${info.root}`, "map"));
   useEffect(() => store.set(`wb.view:${info.root}`, viewMode), [viewMode, info.root]);
+  // the last view that isn't the Text view: Ctrl+Shift+E goes back to it, and the player window keeps showing it
+  const lastOther = useRef<Exclude<ViewMode, "text">>(viewMode === "text" ? "map" : viewMode);
+  if (viewMode !== "text") lastOther.current = viewMode;
+  const [textPrefs, setTextPrefsRaw] = useState<TextPrefs>(() => ({ ...DEFAULT_TEXT_PREFS, ...store.get(`wb.text:${info.root}`, {}) }));
+  const setTextPrefs = (x: TextPrefs) => { setTextPrefsRaw(x); store.set(`wb.text:${info.root}`, x); };
   const initialCursor = (): Cursor => mapStartCursor(vault, mapInfo?.date) ?? vault.present() ?? null;
   const [cursors, setCursors] = useState<{ main: Cursor; map: Cursor; timeline: Cursor }>(() => {
     const saved = store.get<{ main: Cursor; map: Cursor; timeline: Cursor } | null>(`wb.time:${info.root}`, null);
@@ -208,6 +216,13 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
     if (!on) { setEditPin(null); setGhost(null); }
   }, []);
   const editCursor: Cursor = editPin ?? mapCursor;
+  // the Text view (TEXT-EDITOR.md §4.1): edit mode and the inspector end; with nothing selected it reopens the last note written in
+  useEffect(() => {
+    if (viewMode !== "text") return;
+    setEditMode(false);
+    if (!selected) { const last = store.get<string | null>(`wb.textNote:${info.root}`, null); if (last && vault.get(last)) setSelected(last); }
+  }, [viewMode]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (viewMode === "text" && selected) store.set(`wb.textNote:${info.root}`, selected); }, [viewMode, selected, info.root]);
   // nothing can be edited while previewing: only the inspector stays
   useEffect(() => { if (previewing) { setEditModeRaw(false); setTool((t) => (t.kind === "inspect" ? t : { kind: "none" })); } }, [previewing]);
   const [checksOpen, setChecksOpen] = useState(false);
@@ -344,6 +359,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === "o") { e.preventDefault(); setSwitcher(true); return; }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "f") { e.preventDefault(); setSearchNonce(Date.now()); return; }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "e") { e.preventDefault(); setViewMode((v) => (v === "text" ? lastOther.current : "text")); return; }
       if (typing) return;
       if (!(e.ctrlKey || e.metaKey) && !e.altKey && k === "l") { setLinks((l) => ({ ...l, on: !l.on })); return; }
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -385,7 +401,11 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   /** New note: the type's template (if any) plus type, space, coords and any dates from the timeline. */
   const create = async (path: string, name: string, type: string, req: NewNoteRequest = newNote!) => {
     const props: Record<string, unknown> = { type, ...req.props };
-    if (req.x !== undefined) { if (req.space !== vault.defaultSpace) props.space = req.space; props.coords = [req.x, req.y]; }
+    if (vault.schemas.isA(type, "map")) {
+      // a map is its own space with a frame for its image; it isn't a pin where the click was
+      if (typeof props.space !== "string") props.space = newMapSpace(vault, name);
+      if (props.bounds === undefined) props.bounds = MAP_BOUNDS;
+    } else if (req.x !== undefined) { if (req.space !== vault.defaultSpace) props.space = req.space; props.coords = [req.x, req.y]; }
     let body = `# ${name}\n`;
     const tpl = vault.schemas.resolve(type)?.template;
     // the note's own date if it has one (a new session), else the time cursor
@@ -401,6 +421,24 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
     }
     setNewNote(null);
     if (await run(`Create ${name}`, [{ kind: "create", path, text: newNoteText(props, body) }])) setSelected(path);
+  };
+
+  /**
+   * Set a property from the note panel. Choosing a map's image also frames it at the picture's
+   * size in pixels when the map has no usable bounds yet (or still the new-map default).
+   */
+  const setPropertyOf = async (path: string, key: string, value: unknown) => {
+    const ms: Mutation[] = [{ kind: "setProperty", path, key, value }];
+    const n = vault.get(path);
+    if (n && key === "image" && typeof value === "string" && vault.schemas.isA(n.type, "map")) {
+      const b = parseBox(n.data.bounds);
+      const img = vault.resolveAsset(value);
+      if (img && (!b || JSON.stringify(b) === JSON.stringify(MAP_BOUNDS))) {
+        const size = await imageSize(vault.assetUrl(img));
+        if (size) ms.push({ kind: "setProperty", path, key: "bounds", value: [[0, 0], [size.w, size.h]] });
+      }
+    }
+    await run(`Set ${key} of ${title(path)}`, ms);
   };
 
   /** A new feature from the Features panel: a note of the type on this map, then the pen on it. */
@@ -441,8 +479,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
 
   const lensLbl = useMemo(() => lensLabel(gm, players.lens), [gm, gmVersion, players.lens]);   // eslint-disable-line react-hooks/exhaustive-deps
   const currentView: PlayerViewState = {
-    mode: battle ? "battle" : viewMode === "timeline" ? "timeline" : "map", space, mapPath: mapInfo?.path, center: viewport?.center, zoom: viewport?.zoom,
-    cursor: viewMode === "timeline" ? timelineCursor : mapCursor, battle: battle ? { path: battle.path, T: battleT } : undefined, controls: players.controls, lensLabel: lensLbl,
+    mode: battle ? "battle" : (viewMode === "text" ? lastOther.current : viewMode) === "timeline" ? "timeline" : "map", space, mapPath: mapInfo?.path, center: viewport?.center, zoom: viewport?.zoom,
+    cursor: (viewMode === "text" ? lastOther.current : viewMode) === "timeline" ? timelineCursor : mapCursor, battle: battle ? { path: battle.path, T: battleT } : undefined, controls: players.controls, lensLabel: lensLbl,
   };
   const [sentView, setSentView] = useState<PlayerViewState | null>(null);
   useEffect(() => { if (!players.follow) setSentView(currentView); }, [players.follow]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -542,7 +580,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             pin={inspect} highlight={highlight} onInspect={(q) => setInspect(q ? { space: x.space, ...q } : null)}
             ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
             onStatus={paneStatus} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length}
-            paneId={ps.id} focused={isFocused && !floating} others={othersOf(vault, paneInfos, ps.id)} />
+            paneId={ps.id} focused={isFocused && !floating} paneLocked={ps.locked} others={othersOf(vault, paneInfos, ps.id)} />
         </div>
       </div>
     );
@@ -602,6 +640,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
           <button className={viewMode === "split" ? "on" : ""} onClick={() => setViewMode("split")} title="Map above, timeline below">Both</button>
           <button className={viewMode === "table" ? "on" : ""} onClick={() => setViewMode("table")} title="Notes of one type as a table" data-testid="view-table">Table</button>
           <button className={viewMode === "graph" ? "on" : ""} onClick={() => setViewMode("graph")} title="How notes link to each other" data-testid="view-graph">Graph</button>
+          <button className={viewMode === "text" ? "on" : ""} onClick={() => setViewMode("text")} title="Write the selected note: source and preview side by side (Ctrl+Shift+E)" data-testid="view-text">Text</button>
         </div>
         <PlayersMenu gm={gm} version={gmVersion} state={players} onChange={setPlayers} connected={link.connected} onSendView={() => setSentView(currentView)}
           onClosePlayer={link.close} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
@@ -638,7 +677,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
       {timeErrors.length > 0 && <div className="banner warn slim">Time settings: {timeErrors.join("; ")}</div>}
       {drift.length > 0 && <div className="banner warn slim">Calendarium's {drift.map((d) => d.name).join(", ")} changed since it was imported. <button onClick={() => setCalendarEditor(true)}>Review in Calendars</button></div>}
       <main className="panes">
-        <Explorer vault={vault} version={version} selected={selected} onOpen={openNote} onNewNote={() => setNewNote({})}
+        <Explorer vault={vault} version={version} selected={selected} onOpen={openNote} onOpenText={(p) => { openNote(p); setViewMode("text"); }} onNewNote={() => setNewNote({})}
           match={match} onFilterMap={(q) => setFilter({ ...filter, advanced: q })} searchNonce={searchNonce} />
         {battle ? (
           <BattleView key={battle.path + battle.nonce} vault={vault} version={version} path={battle.path} handle={mapHandle} run={run} atWorld={battle.atWorld}
@@ -653,6 +692,11 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             onSpace={(sp) => setWhere({ space: sp, mapPath: firstMapOf(sp) })} />
         ) : <>
         <div className={"center-pane view-" + viewMode}>
+          {viewMode === "text" && (previewing
+            ? <div className="text-view read">{selected ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} /> : <div className="tv-empty"><p>Pick a note in the list.</p></div>}</div>
+            : <TextView vault={vault} version={version} path={selected} onOpen={openNote} onSaveBody={onSaveBody} onNewNote={() => setNewNote({})} onGoTo={() => setSwitcher(true)}
+                onShowOnMap={(pth) => { setViewMode(lastOther.current === "split" ? "split" : "map"); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
+                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} />)}
           {(viewMode === "table" || viewMode === "graph") && (
             <div className="map-col">
               {viewMode === "table"
@@ -687,7 +731,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   onReady={setMapHandle} toolActive={!panes.mainLocked && tool.kind !== "none"} markersInert={!panes.mainLocked && tool.kind === "inspect"} />
                 <MapEditor sketch={sketchSel} vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
                   layers={layers} selected={selected} onSelect={(p) => (p ? openNote(p) : setSelected(null))} run={run} tool={panes.mainLocked && extras.length ? noTool : tool} setTool={setToolMode} viewOnly={previewing} inspectOnly={previewing}
-                  paneId={MAIN} focused={focusedId === MAIN} others={othersOf(vault, paneInfos, MAIN)}
+                  paneId={MAIN} focused={focusedId === MAIN} paneLocked={panes.mainLocked && extras.length > 0} others={othersOf(vault, paneInfos, MAIN)}
                   editMode={editMode} onEditMode={previewing ? undefined : setEditMode} editCursor={editCursor} editPinned={editPin !== null}
                   onPinEdit={(on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)} locked={locked} ghost={ghost}
                   active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
@@ -695,7 +739,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
                   onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash} />
                 <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} player={previewing} onOpenBattle={openBattle} />
-                <div className="map-hint" hidden={tool.kind !== "none" || extras.length > 0}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it</div>
+                <div className="map-hint" hidden={tool.kind !== "none" || extras.length > 0}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it · Ctrl+Alt+drag moves a map-art layer (with Shift: the map's image; from a corner: scales it)</div>
                 {floating && extras[0] && renderExtra(extras[0])}
               </div>
               </div>
@@ -717,7 +761,13 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             </div>
           )}
         </div>
-        {inspect && tool.kind === "inspect" && paneInfos.some((x) => x.space === inspect.space)
+        {viewMode === "text"
+          ? previewing
+            ? <aside className="note-panel"><div className="empty">Previewing what players see. Nothing can be edited while previewing.</div></aside>
+            : <WriteSidebar vault={vault} version={version} path={selected} cursor={mapCursor} run={run} mapSpace={space} onOpen={openNote}
+                onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)} onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
+                ranges={ranges} onRanges={setRanges} />
+          : inspect && tool.kind === "inspect" && paneInfos.some((x) => x.space === inspect.space)
           ? <LocalityPanel vault={vault} version={version} space={inspect.space} at={inspect.at} note={inspect.note} cursor={mapCursor} root={info.root}
               grid={mapInfo ? { kind: mapInfo.grid, size: mapInfo.gridSize } : undefined}
               radius={(() => { const m = mapHandle?.map; if (!m || !(m as any)._mapPane) return 50; const b = m.getBounds(); return Math.max(1e-6, Math.abs(fromLL(b.getSouthEast())[0] - fromLL(b.getNorthWest())[0]) * 0.05); })()}
@@ -743,7 +793,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
               mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges} onPickWhere={(k) => startPick(selected, k)}
               onShowOnMap={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }}
               onOpenSpace={goSpace} onOpenMap={goMap}
-              onSetProperty={(p, k, v) => void run(`Set ${k} of ${title(p)}`, [{ kind: "setProperty", path: p, key: k, value: v }])}
+              onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)}
               onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
               onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
               onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })} />
@@ -758,7 +808,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
         {status && <span className={"status " + status.kind} role="status">{status.text}</span>}
       </footer>
       {newNote && <NewNoteDialog request={newNote} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
-        templateFor={(t) => vault.schemas.resolve(t)?.template} onCreate={create} onCancel={() => setNewNote(null)} />}
+        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} onCreate={create} onCancel={() => setNewNote(null)} />}
       {switcher && <QuickSwitcher vault={vault} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
       {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}
       {exportOpen && mapInfo && <ExportDialog vault={gm} version={gmVersion} map={mapInfo} cursor={mapCursor} lens={players.lens}
@@ -773,3 +823,24 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   );
 }
 
+/** The frame a new map note starts with, until its image gives it a size. */
+const MAP_BOUNDS = [[0, 0], [1000, 1000]];
+
+/** A space name for a new map, from its title, not used by the config or another map. */
+function newMapSpace(vault: Vault, title: string): string {
+  const base = title.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "map";
+  const taken = new Set([...Object.keys(vault.config.spaces), ...vault.maps().map((m) => m.space), vault.defaultSpace]);
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+  return name;
+}
+
+/** An image's size in pixels, or null if it can't be loaded. */
+function imageSize(url: string): Promise<{ w: number; h: number } | null> {
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => resolve(im.naturalWidth && im.naturalHeight ? { w: im.naturalWidth, h: im.naturalHeight } : null);
+    im.onerror = () => resolve(null);
+    im.src = url;
+  });
+}

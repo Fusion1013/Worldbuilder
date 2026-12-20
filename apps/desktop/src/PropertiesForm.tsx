@@ -31,9 +31,27 @@ export function valueToText(v: unknown): string {
   return stringify(v, { collectionStyle: "flow", flowCollectionPadding: false }).trim();
 }
 
-/** Text typed in the form -> YAML value. Text stays text if the property was text, or if it's a [[link]]. */
+/** A [[wiki link]] at the start of the text, not a nested YAML list like `[[0, 0], [328, 328]]`. */
+export function startsWithLink(text: string): boolean {
+  const m = /^\s*\[\[([^[\]]+)\]\]/.exec(text);
+  return !!m && !/^[\s\d.,+-]*$/.test(m[1]);
+}
+
+/** A flow list or map typed as text (`[[0, 0], [10, 10]]`, `{a: 1}`), parsed; else undefined. */
+export function flowCollection(text: string): unknown[] | Record<string, unknown> | undefined {
+  const t = text.trim();
+  if (!/^[[{]/.test(t) || startsWithLink(t)) return undefined;
+  try { const v = parseYaml(t); return v !== null && typeof v === "object" ? v : undefined; } catch { return undefined; }
+}
+
+/**
+ * Text typed in the form -> YAML value. Text stays text if the property was text, or if it's a [[link]],
+ * except that a list or map typed in brackets (`[[0, 0], [328, 328]]`) is always written as one.
+ */
 export function textToValue(text: string, previous: unknown): unknown {
-  if (typeof previous === "string" || /^\s*\[\[/.test(text)) return text;
+  const coll = flowCollection(text);
+  if (coll !== undefined) return coll;
+  if (typeof previous === "string" || startsWithLink(text)) return text;
   if (text.trim() === "") return null;
   try { return parseYaml(text); } catch { return text; }
 }
@@ -391,14 +409,22 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
       }
     }
     if (vault.config.secretProperties.includes(k.split("@")[0])) extras.gm = true;
+    // a list saved as text (in quotes in the file) looks the same in the field but isn't read as a list
+    const raw = note.data[k];
+    if (typeof raw === "string" && flowCollection(raw) !== undefined && f?.type !== "date" && !DATE_KEYS.has(k)) {
+      extras.notes!.push(<span className="bad-text">Saved as text in quotes, so it isn't read as a list.{!disabled && <> <button className="linkish" onClick={() => onSet(k, flowCollection(raw))}>Make it a list</button></>}</span>);
+    }
     if (f?.type === "where" || ((k === FOUND_IN || k === NOT_FOUND_IN) && (!f || f.type === "text"))) {
       return <WhereRow key={k} vault={vault} version={version} note={note} k={k} value={note.data[k]} field={f} disabled={disabled} cursor={cursor} ghost={ghost}
         extra={extras.extra} onSet={onSet} onDelete={onDelete} mapSpace={mapSpace} ranges={ranges} onRanges={onRanges} onPick={onPickWhere ? () => onPickWhere(k) : undefined} />;
     }
-    // enum values from the vocabulary (`values-from: abundance` or an attribute's taxonomy)
-    if (f?.type === "enum" && f.valuesFrom) {
+    // enum values from the vocabulary: `values-from` (abundance or an attribute's taxonomy), or, for a field that
+    // feeds an attribute (`attribute:` / `provides:`) and lists no values of its own, that attribute's taxonomy
+    const from = f?.type !== "enum" ? undefined
+      : f.valuesFrom ?? (!f.values?.length && (f.attribute || f.provides) ? f.attribute ?? f.name : undefined);
+    if (f && from) {
       const voc = vault.environment;
-      f = { ...f, values: f.valuesFrom === "abundance" ? voc.abundance : voc.attributes.get(f.valuesFrom)?.values ?? f.values };
+      f = { ...f, values: from === "abundance" ? voc.abundance : voc.attributes.get(from)?.values ?? f.values };
     }
     return f?.type === "links" ? <LinksRow key={k} {...common} field={f} /> : <TextRow key={k} {...common} field={f} {...extras} />;
   };

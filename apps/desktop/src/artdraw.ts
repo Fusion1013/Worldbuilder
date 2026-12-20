@@ -95,6 +95,8 @@ function pathPolys(g: CanvasRenderingContext2D, v: View, polys: MultiPoly) {
 }
 
 export interface DrawOpts {
+  /** A whole layer being dragged: drawn moved by (dx, dy) until the move is saved. */
+  shift?: { layerId: string; dx: number; dy: number } | null;
   /** The map's extent, filled with water when there is land. */
   extent?: Box;
   /** Show reference images (only while editing). */
@@ -119,7 +121,9 @@ export function drawArt(g: CanvasRenderingContext2D, doc: ArtDoc, v: View, o: Dr
     if (!l.visible) continue;
     g.save();
     g.globalAlpha = l.opacity;
-    l.items.forEach((it, k) => drawItem(g, doc, l.kind, it, v, o, o.selected?.layerId === l.id && o.selected.index === k));
+    // a layer being dragged is drawn shifted (moving the view the other way)
+    const lv = o.shift?.layerId === l.id ? { ...v, ox: v.ox - o.shift.dx, oy: v.oy - o.shift.dy } : v;
+    l.items.forEach((it, k) => drawItem(g, doc, l.kind, it, lv, o, o.selected?.layerId === l.id && o.selected.index === k));
     g.restore();
   }
   if (o.references && !layersOnly) drawImages(g, doc, v, o, imgUrl, "reference");
@@ -225,7 +229,7 @@ function drawItem(g: CanvasRenderingContext2D, doc: ArtDoc, kind: string, it: Ar
 export const ArtLayer = L.Layer.extend({
   initialize(this: any) {
     this._doc = null; this._opts = null; this._raster = null; this._rasterTimer = 0; this._imgs = new Map<string, HTMLImageElement>();
-    this._preview = null;
+    this._preview = null; this._shift = null;
   },
   onAdd(this: any, map: L.Map) {
     this._map = map;
@@ -276,6 +280,8 @@ export const ArtLayer = L.Layer.extend({
   },
   /** A stroke being drawn, shown on top until it is committed. */
   setPreview(this: any, f: ((g: CanvasRenderingContext2D, v: View) => void) | null) { this._preview = f; this._redraw(); },
+  /** A whole layer being dragged (Ctrl+Alt+drag), or null when it is done. */
+  setShift(this: any, s: { layerId: string; dx: number; dy: number } | null) { this._shift = s; this._redraw(); },
   images(this: any): Map<string, HTMLImageElement> { return this._imgs; },
   _view(this: any): { v: View; w: number; h: number; tl: L.Point } {
     const map = this._map as L.Map;
@@ -320,13 +326,13 @@ export const ArtLayer = L.Layer.extend({
     const doc = this._doc as ArtDoc | null, o = this._opts;
     if (doc && o) {
       const r = this._raster;
-      const editing = o.references || o.selected || o.imageSelected;
+      const editing = o.references || o.selected || o.imageSelected || this._shift;
       if (r && v.scale <= r.scale && !editing) {
         // zoomed out: the cached raster
         g.imageSmoothingQuality = "high";
         g.drawImage(r.canvas, sx(v, r.ext[0][0]), sy(v, r.ext[0][1]), (r.ext[1][0] - r.ext[0][0]) * v.scale, (r.ext[1][1] - r.ext[0][1]) * v.scale);
       } else {
-        drawArt(g, doc, v, o, o.imgUrl);
+        drawArt(g, doc, v, this._shift ? { ...o, shift: this._shift } : o, o.imgUrl);
       }
     }
     this._preview?.(g, v);

@@ -17,6 +17,7 @@ import { PAINT_IMPLS } from "./editor/painttools.ts";
 import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
 import { STRUCT_IMPLS } from "./editor/structtools.ts";
 import { duplicateFeature, placeTool, placeTypes, renameMutations, typeName } from "./editor/extras.ts";
+import { layerAt, translateLayer } from "@worldbuilder/core";
 import { EditNotices, ShapeOpOptions, SplitOptions, SubdivideOptions, TimeToggles } from "./editor/StructOptions.tsx";
 import { onionLayers } from "./editor/onion.ts";
 import { AREA_BRUSHES, ART_TOOLS, ArtOptions, ArtPanel, artTool, LabelInput, stampImage } from "./editor/art.tsx";
@@ -74,6 +75,8 @@ interface Props {
   paneId?: string;
   /** Only the focused pane shows the tool rail and options bar and takes keys (default true). */
   focused?: boolean;
+  /** A locked pane (a reference that tools ignore): map art can't be dragged in it either. */
+  paneLocked?: boolean;
   /** Other linked panes in other spaces (cross-pane snapping). */
   others?: OtherPane[];
   /** The selected sketch (MAP-EDITOR.md §8.6), outlined. */
@@ -373,9 +376,131 @@ export function MapEditor(p: Props) {
     let downAt: { x: number; y: number } | null = null;
 
     const myId = () => props.current.paneId ?? "main";
+    // Ctrl+Alt+drag moves the whole map-art layer under the pointer, in any pane and any mode
+    let layerDrag: { layerId: string; name: string; start: Pt; dx: number; dy: number; pointerId: number } | null = null;
+    // Ctrl+Alt+Shift+drag (or Ctrl+Alt+drag where there is no art) moves the map's own background
+    // image, its `bounds`; from a corner it scales the image about the opposite corner
+    type Box2 = [[number, number], [number, number]];
+    let bgDrag: { start: Pt; orig: Box2; next: Box2; corner: 0 | 1 | 2 | 3 | null; title: string; path: string } | null = null;
+    const bgOverlay = (): L.ImageOverlay | null => {
+      let found: L.ImageOverlay | null = null;
+      map.eachLayer((l) => { if (l instanceof L.ImageOverlay && (l.options as { className?: string }).className === "wb-bg") found = l; });
+      return found;
+    };
+    const cornersOf = (b: Box2): Pt[] => [[b[0][0], b[0][1]], [b[1][0], b[0][1]], [b[1][0], b[1][1]], [b[0][0], b[1][1]]];
+    const bgDown = (e: PointerEvent, forced: boolean): boolean => {
+      const q = props.current, c = ctxRef.current, b = q.info?.bounds as Box2 | undefined;
+      if (!c || !q.info?.image || !b) { if (forced) q.onStatus("This map has no background image (image: and bounds: in its note)", "error"); return forced; }
+      const at = ptr(e).pt, px = ptr(e).px;
+      const corner = cornersOf(b).findIndex((k) => c.pxOf(k).distanceTo(px) <= 10);
+      const inside = at[0] >= Math.min(b[0][0], b[1][0]) && at[0] <= Math.max(b[0][0], b[1][0]) && at[1] >= Math.min(b[0][1], b[1][1]) && at[1] <= Math.max(b[0][1], b[1][1]);
+      if (corner < 0 && !inside) { if (forced) q.onStatus("Start the drag on the map's background image", "error"); return forced; }
+      if (q.paneLocked) { q.onStatus("This pane is locked: unlock it (🔒 in its header) to move its map image", "error"); return true; }
+      try { container.setPointerCapture(e.pointerId); } catch { /* not a tracked pointer */ }
+      bgDrag = { start: at, orig: b, next: b, corner: corner < 0 ? null : (corner as 0 | 1 | 2 | 3), title: q.info.title, path: q.info.path };
+      container.classList.add("wb-art-moving");
+      return true;
+    };
+    const bgMove = (e: PointerEvent) => {
+      const d = bgDrag!, c = ctxRef.current!;
+      const at = ptr(e).pt, step = 10 ** Math.floor(Math.log10(0.25 / c.scale()));
+      const rd = (x: number) => Math.round(x / step) * step;
+      const [[x0, y0], [x1, y1]] = d.orig;
+      let text: string;
+      if (d.corner === null) {
+        const dx = rd(at[0] - d.start[0]), dy = rd(at[1] - d.start[1]);
+        d.next = [[x0 + dx, y0 + dy], [x1 + dx, y1 + dy]];
+        const units = props.current.vault.spaceDef(props.current.space).units ?? "";
+        text = `${d.title}: moved ${formatLength(Math.hypot(dx, dy), units)}`;
+      } else {
+        // scale about the opposite corner, keeping the picture's proportions
+        const cs = cornersOf(d.orig), fixed = cs[(d.corner + 2) % 4], from = cs[d.corner];
+        const k0 = Math.hypot(from[0] - fixed[0], from[1] - fixed[1]);
+        const k = Math.max(0.02, Math.hypot(at[0] - fixed[0], at[1] - fixed[1]) / (k0 || 1));
+        const sc = (q: Pt): Pt => [rd(fixed[0] + (q[0] - fixed[0]) * k), rd(fixed[1] + (q[1] - fixed[1]) * k)];
+        d.next = [sc([x0, y0]), sc([x1, y1])];
+        text = `${d.title}: ${k.toFixed(3)}×`;
+      }
+      bgOverlay()?.setBounds(L.latLngBounds(toLL(d.next[0][0], d.next[0][1]), toLL(d.next[1][0], d.next[1][1])));
+      layersRef.current?.art.setPreview((g: CanvasRenderingContext2D, v: View) => {
+        const [[a0, b0], [a1, b1]] = d.next;
+        g.save();
+        g.strokeStyle = "#ffd166"; g.lineWidth = 2; g.setLineDash([6, 4]);
+        g.strokeRect((a0 - v.ox) * v.scale, (b0 - v.oy) * v.scale, (a1 - a0) * v.scale, (b1 - b0) * v.scale); g.setLineDash([]);
+        const tx = (a0 - v.ox) * v.scale + 8, ty = (b0 - v.oy) * v.scale + 20;
+        g.font = "600 12px system-ui, sans-serif"; g.lineWidth = 3; g.strokeStyle = "#1b1f24"; g.fillStyle = "#ffd166";
+        g.strokeText(text, tx, ty); g.fillText(text, tx, ty);
+        g.restore();
+      });
+    };
+    const bgEnd = async (save: boolean) => {
+      const d = bgDrag!;
+      bgDrag = null;
+      container.classList.remove("wb-art-moving");
+      layersRef.current?.art.setPreview(null);
+      const same = JSON.stringify(d.next) === JSON.stringify(d.orig);
+      const r6 = (x: number) => +x.toFixed(6);
+      const ok = save && !same && await props.current.run(d.corner === null ? `Move the image of ${d.title}` : `Scale the image of ${d.title}`,
+        [{ kind: "setProperty", path: d.path, key: "bounds", value: d.next.map((q) => q.map(r6)) }]);
+      if (!ok) { const o = d.orig; bgOverlay()?.setBounds(L.latLngBounds(toLL(o[0][0], o[0][1]), toLL(o[1][0], o[1][1]))); }
+    };
+    const artDown = (e: PointerEvent): boolean => {
+      const q = props.current, c = ctxRef.current;
+      if (!(e.button === 0 && (e.ctrlKey || e.metaKey) && e.altKey) || onUi(e) || !c || q.viewOnly) return false;
+      if (e.shiftKey) return bgDown(e, true);
+      const at = ptr(e).pt;
+      const l = layerAt(c.doc, at, 6 / c.scale());
+      if (!l) return bgDown(e, false);   // no art here: the map's image, if the press is on it
+      if (!q.info?.path) { q.onStatus("Map art belongs to a map note", "error"); return true; }
+      if (q.paneLocked) { q.onStatus("This pane is locked: unlock it (🔒 in its header) to move its art", "error"); return true; }
+      if (l.locked) { q.onStatus(`The ${l.name} art layer is locked`, "error"); return true; }
+      try { container.setPointerCapture(e.pointerId); } catch { /* not a tracked pointer */ }
+      layerDrag = { layerId: l.id, name: l.name, start: at, dx: 0, dy: 0, pointerId: e.pointerId };
+      container.classList.add("wb-art-moving");
+      return true;
+    };
+    const artMove = (e: PointerEvent): boolean => {
+      if (bgDrag) { bgMove(e); return true; }
+      const d = layerDrag, c = ctxRef.current;
+      if (!d || !c) return false;
+      const at = ptr(e).pt, step = 10 ** Math.floor(Math.log10(0.25 / c.scale()));
+      const rd = (x: number) => Math.round(x / step) * step;
+      d.dx = rd(at[0] - d.start[0]); d.dy = rd(at[1] - d.start[1]);
+      const art = layersRef.current?.art;
+      if (!art) return true;
+      art.setShift({ layerId: d.layerId, dx: d.dx, dy: d.dy });
+      const units = props.current.vault.spaceDef(props.current.space).units ?? "";
+      const text = `${d.name}: ${formatLength(Math.hypot(d.dx, d.dy), units)}`;
+      art.setPreview((g: CanvasRenderingContext2D, v: View) => {
+        const x0 = (d.start[0] - v.ox) * v.scale, y0 = (d.start[1] - v.oy) * v.scale, x1 = x0 + d.dx * v.scale, y1 = y0 + d.dy * v.scale;
+        g.save();
+        g.strokeStyle = "#ffd166"; g.lineWidth = 2; g.setLineDash([6, 4]);
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]);
+        g.fillStyle = "#ffd166"; g.beginPath(); g.arc(x1, y1, 4, 0, Math.PI * 2); g.fill();
+        g.font = "600 12px system-ui, sans-serif"; g.lineWidth = 3; g.strokeStyle = "#1b1f24";
+        g.strokeText(text, x1 + 8, y1 - 8); g.fillText(text, x1 + 8, y1 - 8);
+        g.restore();
+      });
+      return true;
+    };
+    const artUp = async (): Promise<boolean> => {
+      if (bgDrag) { await bgEnd(true); return true; }
+      const d = layerDrag, c = ctxRef.current;
+      if (!d) return false;
+      layerDrag = null;
+      container.classList.remove("wb-art-moving");
+      if (c && (d.dx || d.dy)) {
+        const units = props.current.vault.spaceDef(props.current.space).units ?? "";
+        await c.saveArt(translateLayer(c.doc, d.layerId, d.dx, d.dy), `Move the ${d.name} art layer ${formatLength(Math.hypot(d.dx, d.dy), units)}`);
+      }
+      layersRef.current?.art.setShift(null);
+      layersRef.current?.art.setPreview(null);
+      return true;
+    };
     const down = (e: PointerEvent) => {
       pressTaken = false;
       downAt = { x: e.clientX, y: e.clientY };
+      if (artDown(e)) { pressTaken = true; take(e); return; }
       // another pane asked for a point (image calibration, Set extent): this click answers it
       if (e.button === 0 && !onUi(e) && paneBus.wants(props.current.vault, myId(), props.current.space)) { pressTaken = true; take(e); return; }
       const x = cur();
@@ -386,11 +511,13 @@ export function MapEditor(p: Props) {
     const move = (e: PointerEvent) => {
       const el = ring.current;
       if (el) { const r = container.getBoundingClientRect(); el.style.transform = `translate(${e.clientX - r.left}px, ${e.clientY - r.top}px)`; }
+      if (artMove(e)) return;
       const x = cur();
       if (x) x.impl?.move?.(ptr(e), x.c);
     };
     const up = async (e: PointerEvent) => {
       if (container.hasPointerCapture?.(e.pointerId)) container.releasePointerCapture(e.pointerId);
+      if (await artUp()) return;
       const x = cur();
       if (x) await x.impl?.up?.(ptr(e), x.c);
     };
@@ -400,6 +527,7 @@ export function MapEditor(p: Props) {
       if (x.impl?.dbl ? x.impl.dbl(ptr(e), x.c) : true) take(e);
     };
     const click = (e: MouseEvent) => {
+      if (pressTaken && (e.ctrlKey || e.metaKey) && e.altKey) { take(e); return; }   // the end of a Ctrl+Alt layer drag
       if (!onUi(e) && paneBus.wants(props.current.vault, myId(), props.current.space)) {
         const d0 = downAt;
         downAt = null;
@@ -420,6 +548,11 @@ export function MapEditor(p: Props) {
       const tg = e.target as HTMLElement | null;
       if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.tagName === "SELECT" || tg.isContentEditable)) return;
       if (tg?.closest?.(".cm-editor")) return;
+      if (e.type === "keydown" && e.key === "Escape" && (bgDrag || layerDrag)) {
+        if (bgDrag) void bgEnd(false);
+        else { layerDrag = null; container.classList.remove("wb-art-moving"); layersRef.current?.art.setShift(null); layersRef.current?.art.setPreview(null); }
+        e.preventDefault(); e.stopPropagation(); return;
+      }
       if (e.code === "Space" && props.current.focused === false) return;
       if (e.code === "Space") { spaceDown.current = e.type === "keydown"; container.classList.toggle("wb-pan", spaceDown.current); if (e.type === "keydown") e.preventDefault(); return; }
       if (e.type !== "keydown") return;

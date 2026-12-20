@@ -219,6 +219,38 @@ export function hitItem(d: ArtDoc, p: Pt, r: number, areas = false): { layerId: 
   return null;
 }
 
+/**
+ * The art layer under a point, for moving a whole layer: the topmost visible layer with a symbol,
+ * label, river or road near the point, else the topmost with an area containing it. Locked layers
+ * are returned too, so the caller can say why it won't move.
+ */
+export function layerAt(d: ArtDoc, p: Pt, r: number): ArtLayer | null {
+  for (let li = d.layers.length - 1; li >= 0; li--) {
+    const l = d.layers[li];
+    if (l.visible && l.items.some((it) => it.kind !== "area" && itemNear(it, p, r))) return l;
+  }
+  for (let li = d.layers.length - 1; li >= 0; li--) {
+    const l = d.layers[li];
+    if (l.visible && l.items.some((it) => it.kind === "area" && it.polys.some((poly) => inPoly(p, poly)))) return l;
+  }
+  return null;
+}
+
+/** Move everything in one layer by (dx, dy): areas, lines, symbols and labels. */
+export function translateLayer(d: ArtDoc, layerId: string, dx: number, dy: number): ArtDoc {
+  const mv = (q: Pt): Pt => [q[0] + dx, q[1] + dy];
+  return mapLayer(d, layerId, (l) => ({
+    ...l,
+    items: l.items.map((it): ArtItem => {
+      switch (it.kind) {
+        case "area": return { ...it, polys: it.polys.map((poly) => poly.map((ring) => ring.map(mv))) };
+        case "river": case "road": return { ...it, line: it.line.map(mv) };
+        case "stamp": case "label": return { ...it, at: mv(it.at) };
+      }
+    }),
+  }));
+}
+
 /** Eraser: cut areas and remove lines, symbols and labels touched by the brush. */
 export function eraseAt(d: ArtDoc, area: MultiPoly, stroke: Line, radius: number, layerId?: string): ArtDoc {
   return {
