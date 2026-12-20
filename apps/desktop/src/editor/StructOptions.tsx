@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { formatArea, multiArea, type Mutation, type NoteRecord } from "@worldbuilder/core";
+import { formatArea, multiArea, shareText, type Mutation, type NoteRecord } from "@worldbuilder/core";
 import { applyOp, applySplit, applySubdivide, layerOthers, opResult, OP_LABELS, PART_COLORS, subdivideParts } from "./structtools.ts";
 import { versionFiles } from "./topo.ts";
 import { editDateText, resolvePending, versionText } from "./write.ts";
@@ -146,6 +146,7 @@ export function EditNotices({ c, onChecks }: { c: ToolCtx; onChecks: () => void 
       </div>,
     );
   }
+  if (s.envToast) out.push(<EnvToast key="env" c={c} />);
   if (s.liveIssues.length) {
     out.push(
       <div key="i" className="notice warn" data-testid="live-issues">
@@ -203,3 +204,38 @@ function EventOffer({ c }: { c: ToolCtx }) {
   );
 }
 
+
+/**
+ * The knock-on toast (MAP-EDITOR.md §8.7): "Emberwood −320 km²: Emberleaf range −12 %, 1 place moved
+ * from tropical-jungle to forest". Click it for the details.
+ */
+function EnvToast({ c }: { c: ToolCtx }) {
+  const t = c.session.envToast!;
+  const units = c.vault.spaceDef(c.space).units ?? "";
+  const title = (p: string) => c.vault.get(p)?.title ?? p;
+  const feats = t.k.features.map((f) => `${title(f.path)} ${f.after >= f.before ? "+" : "−"}${formatArea(Math.abs(f.after - f.before), units)}`);
+  const ranges = t.k.ranges.map((r) => `${title(r.path)} range ${shareText(r.before, r.after)}`);
+  const moved = new Map<string, number>();
+  for (const p of t.k.places) { const k = `${p.before || "none"} to ${p.after || "none"}`; moved.set(k, (moved.get(k) ?? 0) + 1); }
+  const placeText = [...moved].map(([k, n]) => `${n} place${n === 1 ? "" : "s"} moved from ${k}`);
+  const summary = [...ranges.slice(0, 3), ...(ranges.length > 3 ? [`${ranges.length - 3} more ranges`] : []), ...placeText].join(", ");
+  return (
+    <div className={"notice env-toast" + (t.open ? " open" : "")} data-testid="env-toast">
+      <button className="link" aria-expanded={t.open} title="What this edit changed elsewhere (click for the details)" onClick={() => { t.open = !t.open; c.refresh(); }}>
+        🌿 {feats.join(", ")}{feats.length ? ": " : ""}{summary}
+      </button>
+      <button className="icon" aria-label="Dismiss" onClick={() => { c.session.envToast = null; c.refresh(); }}>×</button>
+      {t.open && (
+        <div className="env-details" data-testid="env-details">
+          {t.k.ranges.map((r) => (
+            <div key={r.path} className="env-row"><b>{title(r.path)}</b><span>{formatArea(r.before, units)} → {formatArea(r.after, units)}</span><span className={r.after < r.before ? "down" : "up"}>{shareText(r.before, r.after)}</span></div>
+          ))}
+          {t.k.places.map((p) => (
+            <div key={p.path + p.attr} className="env-row"><b>{title(p.path)}</b><span>{p.attr}: {p.before || "none"} → {p.after || "none"}</span></div>
+          ))}
+          <div className="muted small">Measured at the edit date in {Math.round(t.ms)} ms.</div>
+        </div>
+      )}
+    </div>
+  );
+}

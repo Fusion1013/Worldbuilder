@@ -47,5 +47,5 @@ export function markerAt(c: ToolCtx, px: L.Point, tolPx = 9): { path: string; at
 export function editableShape(c: ToolCtx, path: string): { s: NoteShape; n: NoteRecord } | null {
   const n = c.vault.get(path);
   const s = n ? c.vault.shapeAt(n, c.editCursor) : undefined;
-  return n && s && s.space === c.space ? { n, s } : null;
+  return n && s && s.space === c.space && !s.derived ? { n, s } : null;
 }

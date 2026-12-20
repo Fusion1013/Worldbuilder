@@ -6,6 +6,7 @@ import { newVersionMutations } from "../shapeedit.ts";
 import { BAD_NAME } from "../util.ts";
 import { worldRange } from "../timeui.ts";
 import type { ShapeOp, Tool } from "./tool.ts";
+import { assignMutations, editSketchMutations, folderFor, SKETCH_ACTIVE } from "./sketches.ts";
 
 interface Props {
   vault: Vault;
@@ -34,6 +35,10 @@ interface Props {
   /** The feature the paint tools paint into. */
   active: string | null;
   onActive: (path: string | null) => void;
+  /** The map note whose sketches are listed (MAP-EDITOR.md §8.6), and the selected sketch. */
+  mapPath?: string;
+  sketch?: string | null;
+  onSketch?: (id: string | null) => void;
 }
 
 /** Types whose notes are drawn as shapes (regions, zones, rivers, routes and what extends them). */
@@ -175,6 +180,7 @@ export function FeaturesPanel(p: Props) {
                   <span className="fp-title">{n.title}</span>
                   {vault.isSecret(n) && <span className="gm" title="GM-only">GM</span>}
                   {vaultDated(vault, n) && <span className="fp-ver" title={`Shape version ${s.key}`}>{versionLabel(vault, n, s.key)}</span>}
+                  {s.derived && <span className="fp-ver derived" title={`shape: children: the union of ${s.derived.from.map((x) => vault.get(x)?.title ?? x).join(", ")}. Edit a part to change it.`}>from {s.derived.from.length} part{s.derived.from.length === 1 ? "" : "s"}</span>}
                   <span className="muted fp-measure">{measure(s)}</span>
                 </div>
               ))}
@@ -191,6 +197,7 @@ export function FeaturesPanel(p: Props) {
             </div>
           );
         })}
+        {p.mapPath && <SketchLayer {...p} mapPath={p.mapPath} types={newTypes} groups={groups} />}
       </div>
       {p.selected && vault.get(p.selected) && <SelectionCard {...p} note={vault.get(p.selected)!} />}
     </aside>
@@ -266,15 +273,18 @@ function SelectionCard(p: Props & { note: NoteRecord }) {
       {versions.length > 0 && keyNow && <div className="muted small">Editing <code>{keyNow}</code>{versions.length > 1 ? `, in force ${fmt(versions.find((v) => v.key === keyNow)?.from ?? -Infinity)} – ${fmt(versions.find((v) => v.key === keyNow)?.to ?? Infinity)}` : ""}</div>}
       {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onSelect(r.path)}>{r.title}</button></span>)}</div>}
       <QuickFields {...p} />
+      {s?.derived ? (
+        <div className="notice small" data-testid="derived-shape">Made from its parts (<code>shape: children</code>): {s.derived.from.map((x, k) => <span key={x}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onSelect(x)}>{vault.get(x)?.title ?? x}</button></span>)}. Edit a part to move this border.</div>
+      ) : <DeriveOffer {...p} />}
       <div className="fp-actions">
-        {canShape && <button className={p.active === note.path ? "on" : ""} onClick={() => { p.onActive(note.path); p.onTool({ kind: line || s?.shape.kind === "line" ? "line-brush" : "brush" }); }}
+        {canShape && !s?.derived && <button className={p.active === note.path ? "on" : ""} onClick={() => { p.onActive(note.path); p.onTool({ kind: line || s?.shape.kind === "line" ? "line-brush" : "brush" }); }}
           title="Make it the active feature and paint it (B; N for a river or road)">Paint</button>}
         <button onClick={() => p.onOpenNote(note.path)} title="Open the note (Enter)">Open note</button>
-        {s && s.space === p.space && <button onClick={() => p.onTool({ kind: "edit-shape", path: note.path })} title="Drag its points (A)">Edit points</button>}
-        {canShape && <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: line ? "line" : "area" })} title={s ? "Redraw its shape at the edit date (P)" : "Draw its shape (P)"}>{s ? "Redraw" : "Draw"}</button>}
-        {s && editCursor !== null && <button onClick={() => void newVersion()} title="The shape changes from the edit date (a border change); earlier dates keep the old one">New version from {vault.calendars.format(Math.floor(editCursor))}</button>}
+        {s && s.space === p.space && !s.derived && <button onClick={() => p.onTool({ kind: "edit-shape", path: note.path })} title="Drag its points (A)">Edit points</button>}
+        {canShape && !s?.derived && <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: line ? "line" : "area" })} title={s ? "Redraw its shape at the edit date (P)" : "Draw its shape (P)"}>{s ? "Redraw" : "Draw"}</button>}
+        {s && !s.derived && editCursor !== null && <button onClick={() => void newVersion()} title="The shape changes from the edit date (a border change); earlier dates keep the old one">New version from {vault.calendars.format(Math.floor(editCursor))}</button>}
       </div>
-      {s && s.space === p.space && <ShapeOps {...p} />}
+      {s && s.space === p.space && !s.derived && <ShapeOps {...p} />}
     </section>
   );
 }
@@ -337,6 +347,112 @@ function ShapeOps(p: Props & { note: NoteRecord }) {
         <option value="">More…</option>
         {ops.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
       </select>
+    </div>
+  );
+}
+
+/**
+ * The Sketches layer (MAP-EDITOR.md §8.6): shapes with no note yet. ✎ makes it the active layer (the
+ * brush, lasso, wand and line brush then sketch); a selected sketch can be renamed, given the type it
+ * is meant to be, assigned to a new or existing note, or deleted.
+ */
+function SketchLayer(p: Props & { mapPath: string; types: string[]; groups: [string, { shaped: { n: NoteRecord; s: NoteShape }[]; empty: NoteRecord[] }][] }) {
+  const { vault, mapPath } = p;
+  const { file, errors } = vault.sketchesFor(mapPath);
+  const [open, setOpen] = useState(true);
+  const [to, setTo] = useState<string>("new");
+  const [name, setName] = useState("");
+  const [type, setType] = useState("");
+  const on = p.active === SKETCH_ACTIVE;
+  const units = vault.spaceDef(p.space).units ?? "";
+  const sel = file.sketches.find((s) => s.id === p.sketch) ?? null;
+  const kind = sel?.shape.kind;
+  const ty = type || sel?.type || p.types.find((t) => kind === "line" ? isLine(vault, t) : !isLine(vault, t)) || p.types[0] || "zone";
+  const targets = p.groups.flatMap(([, g]) => [...g.shaped.map((x) => x.n), ...g.empty])
+    .filter((n) => (kind === "line") === isLine(vault, n.type) && !vault.shapeAt(n, p.editCursor)?.derived).sort((a, b) => a.title.localeCompare(b.title));
+  const measure = (sh: { kind: string }) => (sh.kind === "area" ? formatArea(shapeArea(sh as any), units) : formatLength(shapeLength(sh as any), units));
+  const bad = !!name.trim() && BAD_NAME.test(name.trim());
+  const assign = async () => {
+    if (!sel) return;
+    const target = to === "new" ? { kind: "new" as const, name: name.trim() || sel.label, type: ty, folder: folderFor(vault, ty) } : { kind: "existing" as const, path: to };
+    const r = assignMutations(vault, { mapPath, id: sel.id, space: p.space, cursor: p.editCursor, to: target });
+    if (typeof r === "string") { p.onStatus(r, "error"); return; }
+    if (await p.run(r.label, r.ms)) {
+      p.onSketch?.(null); setName(""); setType("");
+      const made = to === "new" ? `${target.kind === "new" ? target.folder : ""}/${(target as { name: string }).name}.md` : to;
+      if (vault.get(made)) p.onSelect(made);
+    }
+  };
+  const edit = (change: { label?: string; type?: string } | null, label: string) => { if (sel) void p.run(label, editSketchMutations(vault, mapPath, sel.id, change)); };
+  return (
+    <div className={"fp-layer sketches" + (on ? " active" : "")} data-testid="layer-sketches">
+      <div className="fp-layer-row">
+        <button className="icon fp-caret" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "▾" : "▸"}</button>
+        <span className="dot sketch-dot" />
+        <span className="fp-layer-name" title="Shapes with no note yet. GM-only: never shown to players or exported.">Sketches <span className="count">{file.sketches.length}</span> <span className="gm" title="GM-only">GM</span></span>
+        <button className={"icon fp-paint" + (on ? " on" : "")} aria-pressed={on} data-testid="sketch-mode"
+          title={on ? "Sketching: the brush, lasso, wand and line brush make sketches. Click to stop." : "Sketch: draw shapes with no note yet (brush, lasso, wand, line brush)"}
+          onClick={() => { if (on) { p.onActive(null); return; } p.onActive(SKETCH_ACTIVE); if (!["brush", "lasso", "line-brush", "wand"].includes(p.tool.kind)) p.onTool({ kind: "brush" }); }}>✎</button>
+      </div>
+      {errors.length > 0 && <div className="hint warn-text">{errors.join("; ")}</div>}
+      {open && file.sketches.length === 0 && <div className="muted fp-empty-head">{on ? "Draw on the map: each stroke is a sketch" : "None. Click ✎ to sketch without a note."}</div>}
+      {open && file.sketches.map((sk) => (
+        <div key={sk.id} className={"fp-feature sketch" + (sk.id === p.sketch ? " on" : "")} role="button" tabIndex={0} data-testid={`sketch-${sk.label}`}
+          onClick={() => { p.onSketch?.(sk.id === p.sketch ? null : sk.id); setName(""); setType(""); setTo("new"); }}>
+          <span className="fp-title">{sk.label}</span>
+          {sk.type && <span className="muted">{sk.type}</span>}
+          <span className="muted fp-measure">{measure(sk.shape)}</span>
+        </div>
+      ))}
+      {open && sel && (
+        <div className="sketch-card" data-testid="sketch-card">
+          <div className="fp-row">
+            <input defaultValue={sel.label} key={sel.id + sel.label} aria-label="Sketch label" data-testid="sketch-label"
+              onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== sel.label) edit({ label: v }, `Rename sketch ${sel.label} to ${v}`); }}
+              onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+            <button className="linkish" title="Delete the sketch (Ctrl+Z brings it back)" data-testid="sketch-delete" onClick={() => edit(null, `Delete sketch ${sel.label}`)}>Delete</button>
+          </div>
+          <div className="fp-row">
+            <span>Assign to</span>
+            <select value={to} aria-label="Assign the sketch to" data-testid="sketch-assign-to" onChange={(e) => setTo(e.target.value)}>
+              <option value="new">a new note…</option>
+              {targets.map((n) => <option key={n.path} value={n.path}>{n.title}{vault.shapeAt(n, p.editCursor) ? " (add to its shape)" : ""}</option>)}
+            </select>
+          </div>
+          {to === "new" && (
+            <div className="fp-row">
+              <select value={ty} aria-label="Type of the new note" data-testid="sketch-type" onChange={(e) => setType(e.target.value)}>
+                {p.types.map((t) => <option key={t} value={t}>{vault.schemas.resolve(t)?.name ?? t}</option>)}
+              </select>
+              <input value={name} placeholder={sel.label} aria-label="Name of the new note" data-testid="sketch-name" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !bad && void assign()} />
+            </div>
+          )}
+          {bad && <div className="hint">{"Names can't contain \\ / : * ? \" < > | # ^ [ ]"}</div>}
+          <button className="primary" disabled={bad} data-testid="sketch-assign" onClick={() => void assign()}
+            title="One step: the note (and its shape file) is made or changed, and the sketch is removed">Assign{to === "new" ? ` as ${vault.schemas.resolve(ty)?.name ?? ty}` : ""}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Derive from children (MAP-EDITOR.md §8.3): a region whose parts (`part-of`) have shapes can take
+ * their union as its own shape, `shape: children`, from then on. Opt-in; the old file is kept.
+ */
+function DeriveOffer(p: Props & { note: NoteRecord }) {
+  const { vault, note, editCursor } = p;
+  if (!vault.schemas.isA(note.type, "region")) return null;
+  const parts = vault.partsOf(note.path).map((x) => vault.get(x)).filter((x): x is NoteRecord => !!x && !!vault.shapeAt(x, editCursor));
+  if (!parts.length) return null;
+  const dated = (vault.time.noteTime(note).changes.get("shape")?.length ?? 0) > 0 && editCursor !== null;
+  const key = dated ? `shape@${vault.calendars.fc(Math.floor(editCursor!), "day", vault.time.noteTime(note).calendar)}` : "shape";
+  const go = () => void p.run(`Derive ${note.title}'s shape from its ${parts.length} part${parts.length === 1 ? "" : "s"}`, [{ kind: "setProperty", path: note.path, key, value: "children" }]);
+  return (
+    <div className="fp-derive muted small">
+      {parts.length} part{parts.length === 1 ? " has a" : "s have"} shapes.{" "}
+      <button className="linkish" data-testid="derive-children" onClick={go}
+        title={`Set ${key}: children. Its shape becomes the union of ${parts.map((x) => x.title).join(", ")}${dated ? " from the edit date on" : ""}; moving a part's border moves it too. Its own shape file is kept.`}>Derive from parts</button>
     </div>
   );
 }

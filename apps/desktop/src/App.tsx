@@ -17,6 +17,8 @@ import { AssetManager } from "./AssetManager.tsx";
 import { TimeBar, type SyncGroup } from "./TimeBar.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { CalendarEditor } from "./CalendarEditor.tsx";
+import { HistoryMenu } from "./HistoryMenu.tsx";
+import { SKETCH_ACTIVE } from "./editor/sketches.ts";
 import { MapEditor, type Tool } from "./MapEditor.tsx";
 import { FeaturesPanel } from "./editor/FeaturesPanel.tsx";
 import { issueId, loadDismissed, RegionChecks } from "./RegionChecks.tsx";
@@ -197,6 +199,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const [editPanel, setEditPanel] = useState<"features" | "note">("features");
   /** The feature the paint tools paint into (MAP-EDITOR.md §5.2). */
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  /** The selected sketch (MAP-EDITOR.md §8.6), outlined on the map. */
+  const [sketchSel, setSketchSel] = useState<string | null>(null);
   const setEditMode = useCallback((on: boolean) => {
     setEditModeRaw(on);
     setTool(on ? { kind: "select" } : { kind: "none" });
@@ -530,11 +534,11 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             cursor={x.cursor} windowDays={windowDays} onSelect={openNote} onMove={onMove} onCreateAt={(sp, cx, cy) => setNewNote({ space: sp, x: cx, y: cy })}
             onDrill={(sp) => updatePane({ ...ps, space: sp, mapPath: firstMapOf(sp) })} onPlace={onPlace}
             onReady={(h) => setPaneHandle(ps.id, h)} toolActive={toolP.kind !== "none"} markersInert={toolP.kind === "inspect"} />
-          <MapEditor vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} info={x.info} cursor={x.cursor} match={match} filterMode={filter.mode}
+          <MapEditor sketch={sketchSel} vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} info={x.info} cursor={x.cursor} match={match} filterMode={filter.mode}
             layers={lyr} selected={selected} onSelect={(pth) => (pth ? openNote(pth) : setSelected(null))} run={run} tool={toolP} setTool={ps.locked ? () => {} : setToolMode}
             viewOnly={previewing} inspectOnly={previewing} editMode={editMode && !ps.locked} onEditMode={previewing || ps.locked ? undefined : setEditMode}
             editCursor={editCur} editPinned={editPin !== null || ps.own} onPinEdit={ps.own ? undefined : (on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)}
-            locked={locked} ghost={ghost} active={activeFeature && vault.get(activeFeature) ? activeFeature : null} onActive={setActiveFeature}
+            locked={locked} ghost={ghost} active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
             pin={inspect} highlight={highlight} onInspect={(q) => setInspect(q ? { space: x.space, ...q } : null)}
             ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
             onStatus={paneStatus} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length}
@@ -603,6 +607,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
           onClosePlayer={link.close} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
         <button onClick={undo} disabled={!vault.canUndo()} title={vault.canUndo() ? `Undo: ${vault.undoLabel()} (Ctrl+Z)` : "Nothing to undo"}>Undo</button>
         <button onClick={redo} disabled={!vault.canRedo()} title={vault.canRedo() ? `Redo: ${vault.redoLabel()} (Ctrl+Shift+Z)` : "Nothing to redo"}>Redo</button>
+        <HistoryMenu vault={vault} version={version} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
         {isTauri() && <button onClick={onOpenVault}>Open vault…</button>}
       </header>
       <div className="toolbar second">
@@ -640,7 +645,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             map={<MapView vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={links} focus={focus}
               cursor={mapCursor} windowDays={windowDays} onSelect={setSelected} onMove={onMove} onCreateAt={() => {}} onDrill={goSpace} onPlace={onPlace}
               onReady={setMapHandle} toolActive />}
-            overlay={<MapEditor vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
+            overlay={<MapEditor sketch={sketchSel} vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
               layers={layers} selected={selected} onSelect={setSelected} run={run} tool={{ kind: "none" }} setTool={() => {}} viewOnly
               onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={0} />}
             onClose={closeBattle} onOpen={(p) => { closeBattle(); openNote(p); }} onOpenBattle={openBattle}
@@ -680,12 +685,12 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   cursor={mapCursor} windowDays={windowDays}
                   onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace}
                   onReady={setMapHandle} toolActive={!panes.mainLocked && tool.kind !== "none"} markersInert={!panes.mainLocked && tool.kind === "inspect"} />
-                <MapEditor vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
+                <MapEditor sketch={sketchSel} vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
                   layers={layers} selected={selected} onSelect={(p) => (p ? openNote(p) : setSelected(null))} run={run} tool={panes.mainLocked && extras.length ? noTool : tool} setTool={setToolMode} viewOnly={previewing} inspectOnly={previewing}
                   paneId={MAIN} focused={focusedId === MAIN} others={othersOf(vault, paneInfos, MAIN)}
                   editMode={editMode} onEditMode={previewing ? undefined : setEditMode} editCursor={editCursor} editPinned={editPin !== null}
                   onPinEdit={(on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)} locked={locked} ghost={ghost}
-                  active={activeFeature && vault.get(activeFeature) ? activeFeature : null} onActive={setActiveFeature}
+                  active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
                   pin={inspect} highlight={highlight} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
                   ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
                   onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash} />
@@ -728,7 +733,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
               onSelect={(p) => (p ? openNote(p) : setSelected(null))} onShow={(p) => setFocus({ path: p, nonce: Date.now() })}
               onOpenNote={(p) => { openNote(p); setEditPanel("note"); }} layers={layers} onLayers={setLayers} locked={locked} onLocked={setLocked}
               tool={tool} onTool={setTool} run={run} onNew={newFeature} onEditDate={(d) => setEditPin(d)} onGhost={setGhost}
-              active={activeFeature && vault.get(activeFeature) ? activeFeature : null} onActive={setActiveFeature}
+              active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
+              mapPath={focusInfo.info?.path} sketch={sketchSel} onSketch={setSketchSel}
               onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
           : selected && previewing
           ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} onClose={() => setSelected(null)} />

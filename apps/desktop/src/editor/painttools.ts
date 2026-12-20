@@ -12,6 +12,8 @@ import { colorOf } from "../mapstyle.ts";
 import { pickable } from "./pick.ts";
 import { activeIsLine, activeNote, areaOf, layerFeatures, maskArea, neighboursOf, ruleOf, shapesNow, snapPoint, snapText, writePaint } from "./layers.ts";
 import { saveShape } from "./tools.ts";
+import { fillFromArt, wandTool } from "./wand.ts";
+import { addSketch, SKETCH_ACTIVE, sketching } from "./sketches.ts";
 import type { ToolCtx, ToolImpl, ToolPointer } from "./tool.ts";
 
 const GOLD = "#ffd166", TAKE = "#e5484d";
@@ -37,6 +39,7 @@ function strokeShape(c: ToolCtx, pts: Pt[], pressure: number[]): MultiPoly {
 
 /** The active feature for an area tool, or a message why there is none. */
 function activeArea(c: ToolCtx): string | null {
+  if (sketching(c)) return SKETCH_ACTIVE;
   // nothing active yet: the selected feature, if it is an area
   if (!c.active && c.selected) {
     const sel = c.vault.get(c.selected);
@@ -176,6 +179,7 @@ export const brushTool: ToolImpl = {
     c.session.stroke = null;
     if (!st) return;
     try {
+      if (sketching(c)) { if (!st.subtract) await addSketch(c, { kind: "area", polys: strokeShape(c, st.pts, st.pressure) }); return; }
       const r = paintNow(c, strokeShape(c, st.pts, st.pressure), st.subtract);
       if (!r || !r.changed.size) { const m = maskArea(c); c.status(m.area ? `Nothing to paint here: the mask is ${m.label.toLowerCase()}` : "Nothing changed"); return; }
       await writePaint(c, r, st.subtract ? "Subtract from" : "Paint");
@@ -185,6 +189,7 @@ export const brushTool: ToolImpl = {
   key: brushKeys,
   hint: (c) => {
     const n = activeNote(c), m = maskArea(c);
+    if (sketching(c)) return "Sketching: each stroke is a new sketch (no note yet) · assign it to a note later in the Features panel · [ ] size";
     if (!n) return "Select a feature, or click ✎ in the Features panel, to choose what to paint";
     const rule = ruleOf(c, n.type);
     return `Painting ${n.title}${rule.exclusive ? ` (${c.session.paint.mode === "take" ? "takes from neighbours" : c.session.paint.mode === "empty" ? "fills empty only" : "overlaps"})` : ""} · ${m.label}${m.problem ? ` (${m.problem})` : ""} · Alt subtracts · [ ] size · Tab: next feature under the pointer`;
@@ -251,6 +256,7 @@ export const lassoTool: ToolImpl = {
       c.session.snapHit = null;
       const area = lassoArea(loop);
       if (!area.length) return;
+      if (sketching(c)) { if (!st.subtract) await addSketch(c, { kind: "area", polys: area }); return; }
       const r = paintNow(c, area, st.subtract);
       if (r && r.changed.size) await writePaint(c, r, st.subtract ? "Subtract from" : "Lasso into");
       else c.status("Nothing changed");
@@ -275,7 +281,7 @@ function fillAt(c: ToolCtx, at: Pt) {
 
 let fillTimer: ReturnType<typeof setTimeout> | null = null;
 export const fillTool: ToolImpl = {
-  down(_e, c) { if (!activeArea(c)) return true; return false; },   // a drag still pans
+  down(_e, c) { if (sketching(c)) return false; if (!activeArea(c)) return true; return false; },   // a drag still pans
   move(e, c) {
     c.session.lastPt = e.pt;
     const h = c.session.fillHover;
@@ -291,8 +297,11 @@ export const fillTool: ToolImpl = {
     }, 90);
   },
   click(e, c) {
+    if (sketching(c)) { c.status("Fill adds to a feature: sketch with the brush, lasso or wand instead", "error"); return true; }
     const n = activeNote(c);
     if (!n || !activeArea(c)) return true;
+    // Alt: a copy of the art area here (a painted forest) instead of the face between borders
+    if (e.alt) { void fillFromArt(c, e.pt).catch((err) => c.status(`Couldn't fill from art: ${err instanceof Error ? err.message : String(err)}`, "error")).finally(() => { c.session.fillHover = null; c.refresh(); }); return true; }
     let r;
     try { r = fillAt(c, e.pt); } catch (err) { c.status(`Couldn't fill: ${err instanceof Error ? err.message : String(err)}`, "error"); return true; }
     if (!r) return true;
@@ -316,7 +325,7 @@ export const fillTool: ToolImpl = {
     const h = c.session.fillHover, n = activeNote(c);
     if (!n) return "Select a feature, or click ✎ in the Features panel, to choose what to fill";
     const what = h?.leaks ? "not closed: it leaks to the edge of the view" : h?.note ? `takes ${c.vault.get(h.note)?.title}'s area here` : h?.face.length ? "click to fill" : "";
-    return `Fill ${n.title} · ${maskArea(c).label}${what ? " · " + what : ""} · drag to pan`;
+    return `Fill ${n.title} · ${maskArea(c).label}${what ? " · " + what : ""} · Alt+click: copy the art area here (a painted forest) · drag to pan`;
   },
   overlay(c, d) {
     drawActive(c, d);
@@ -332,6 +341,7 @@ const LINE_EXTRA = ["coast", "lines", "markers"] as const;
 
 export const lineBrushTool: ToolImpl = {
   down(e, c) {
+    if (sketching(c)) { startStroke(e, c, false); c.refresh(); return true; }
     if (!c.active && c.selected) c.setActive(c.selected);
     const n = c.active ? c.vault.get(c.active) : undefined;
     if (!n) { c.status("Choose a river or route to draw: select one, or click ✎ in the Features panel", "error"); return true; }
@@ -355,6 +365,11 @@ export const lineBrushTool: ToolImpl = {
   async up(e, c) {
     const st = c.session.stroke;
     c.session.stroke = null;
+    if (st && sketching(c)) {
+      try { if (st.pts.length >= 2) await addSketch(c, { kind: "line", lines: [simplify(smoothLine(st.pts, 2), DETAIL_PX[c.session.paint.detail] / c.scale())] }); }
+      finally { c.session.preview = null; c.refresh(); }
+      return;
+    }
     const n = activeNote(c);
     if (!st || !n) return;
     try {
@@ -389,5 +404,5 @@ export const lineBrushTool: ToolImpl = {
   overlay(c, d) { drawActive(c, d); drawPreview(c, d); drawSnap(c, d); },
 };
 
-export const PAINT_IMPLS: Record<string, ToolImpl> = { brush: brushTool, eraser: eraserTool, lasso: lassoTool, fill: fillTool, "line-brush": lineBrushTool };
+export const PAINT_IMPLS: Record<string, ToolImpl> = { brush: brushTool, eraser: eraserTool, lasso: lassoTool, fill: fillTool, "line-brush": lineBrushTool, wand: wandTool };
 export { drawSnap };

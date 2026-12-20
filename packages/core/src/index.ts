@@ -28,3 +28,6 @@ export * from "./edit/topology.ts";
 export * from "./edit/ops.ts";
 export * from "./edit/validate.ts";
 export * from "./edit/spacelink.ts";
+export * from "./edit/trace.ts";
+export * from "./edit/sketch.ts";
+export * from "./edit/knockon.ts";

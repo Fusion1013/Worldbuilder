@@ -1,5 +1,5 @@
 import type L from "leaflet";
-import type { Affine, ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, ShapeIssue, SnapHit, Vault, VertexRef } from "@worldbuilder/core";
+import type { Affine, KnockOn, ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, ShapeIssue, SnapHit, Vault, VertexRef } from "@worldbuilder/core";
 import type { View } from "../artdraw.ts";
 import type { LayerState } from "../MapView.tsx";
 
@@ -22,11 +22,13 @@ export type Tool =
   | { kind: "reshape" }
   | { kind: "subdivide"; path: string }
   | { kind: "shape-op"; path: string; op: ShapeOp }
+  /** Rapid placement (§8.4): click to make numbered markers of one type. */
+  | { kind: "place"; type: string }
   | { kind: "art"; tool: ArtTool };
 
 /** The paint tools (MAP-EDITOR.md §6): they work on the active feature. */
-export type PaintToolKind = "brush" | "eraser" | "lasso" | "fill" | "line-brush";
-export const PAINT_TOOLS: PaintToolKind[] = ["brush", "eraser", "lasso", "fill", "line-brush"];
+export type PaintToolKind = "brush" | "eraser" | "lasso" | "fill" | "line-brush" | "wand";
+export const PAINT_TOOLS: PaintToolKind[] = ["brush", "eraser", "lasso", "fill", "line-brush", "wand"];
 
 /** Structural operations with options and a preview (MAP-EDITOR.md §5.4), run on one feature. */
 export type ShapeOp = "weld" | "merge" | "offset" | "smooth" | "simplify" | "roughen" | "clip-land" | "clip-parent" | "convert";
@@ -119,6 +121,17 @@ export interface EditSession {
   opPreview: null | { key: string; shapes: Map<string, Shape>; moves?: { from: Pt; to: Pt }[]; text: string; error?: string };
   /** A place on the map to show (a check's location). */
   flash: null | { at: Pt; area?: MultiPoly; until: number };
+  // ---- tracing, sketches and extras (8e)
+  /** The magic wand: its options, and what it would trace under the pointer. */
+  wand: { tolerance: number; contiguous: boolean; intoLines: boolean; hover: import("./wand.ts").WandHover | null };
+  /** Knock-on effects of the last edit on ranges and places (MAP-EDITOR.md §8.7), and whether the details are open. */
+  envToast: null | { k: KnockOn; at: number; open: boolean; ms: number };
+  /** Numeric entry (§8.9): a length typed while the pen or measure is on, for the next segment. */
+  numeric: string;
+  /** Rapid placement: the base of the numbered names ("Village" → Village 1, Village 2…). */
+  placeBase: string;
+  /** F2: renaming the selected note, inline. */
+  renaming: null | { path: string; name: string };
 }
 
 export interface ArtState {
@@ -141,6 +154,7 @@ export function newSession(): EditSession {
     paint: { size: 40, shape: "round", edge: "smooth", mode: "take", mask: "default", detail: "normal", pressure: true },
     stroke: null, preview: null, fillHover: null, snap: { on: true, sources: new Set(["layer", "coast"]), tolPx: 8 }, snapHit: null, lastPt: null,
     shared: null, otherVersions: false, versionChoice: new Map(), choiceAt: undefined, pending: null, eventOffer: null, regionOffer: null, liveIssues: [],
+    wand: { tolerance: 24, contiguous: false, intoLines: true, hover: null }, envToast: null, numeric: "", placeBase: "", renaming: null,
     onion: false, split: null, seeds: [], op: { strength: 2, distance: "", width: "", mergeWith: "", mergeKeep: "drop", convertTo: "outline" }, opPreview: null, flash: null,
     art: {
       brush: 24, rough: 0.5, terrain: "forest", symbol: "mountain", symbolPx: 22, roadStyle: "road", riverPx: 4, labelPx: 18,

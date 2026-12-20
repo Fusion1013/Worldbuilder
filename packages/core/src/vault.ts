@@ -9,7 +9,8 @@ import { Calendar, CALENDARS_FOLDER, parseCalendarYaml, type CalendarDef } from 
 import { CalendarSet, TimeEngine, type Cursor } from "./time.ts";
 import { parseArt, type ArtDoc } from "./art.ts";
 import { compileScenario, parseScenario, scenarioLinks, unitAt, type Compiled, type Scenario } from "./scenario.ts";
-import { inShape, labelPoint, parseShapeFile, shapeArea, type Pt, type Shape, type ShapeFile } from "./geometry.ts";
+import { inShape, labelPoint, parseShapeFile, shapeArea, union, type MultiPoly, type Pt, type Shape, type ShapeFile } from "./geometry.ts";
+import { parseSketches, SKETCH_KEY, type SketchFile } from "./edit/sketch.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import type { Place } from "./types.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
@@ -34,7 +35,14 @@ export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.j
 export const isTextFile = (p: VaultPath) => isWorldFile(p) || isSidecarPath(p);
 
 /** A note's shape at a time: the file in force, parsed. */
-export interface NoteShape { path: VaultPath; key: string; shape: Shape; space: string; file: ShapeFile }
+export interface NoteShape {
+  path: VaultPath; key: string; shape: Shape; space: string; file: ShapeFile;
+  /** `shape: children`: the union of the note's parts (`part-of`) at that time; there is no file to edit. */
+  derived?: { from: VaultPath[] };
+}
+
+/** The `shape` value that makes a region's shape the union of its parts (MAP-EDITOR.md §8.3). */
+export const DERIVED_SHAPE = "children";
 
 /** A note's scenario: parsed, compiled, and the space it plays in. */
 export interface ScenarioInfo {
@@ -512,12 +520,81 @@ export class Vault {
     const key = this.shapeKeyAt(n, t);
     const v = key ? n.data[key] : undefined;
     if (typeof v !== "string" || !v.trim()) return undefined;
+    if (v.trim() === DERIVED_SHAPE) return this.derivedShape(n, key!, t);
     const path = this.resolveAsset(v);
     if (!path) return undefined;
     const { file } = this.shapeFile(path);
     if (!file) return undefined;
     const space = file.space ?? n.place?.space ?? (typeof n.data.space === "string" ? n.data.space : this.defaultSpace);
     return { path, key: key!, shape: file.shape, space, file };
+  }
+
+  // ---------- derived shapes (`shape: children`) ----------
+
+  private partsIndex: { version: number; parts: Map<VaultPath, VaultPath[]> } | null = null;
+  private derivedCache = new Map<string, NoteShape | null>();
+  private deriving = new Set<VaultPath>();
+
+  /** Notes that are, or ever were, `part-of` each note (any date). */
+  partsOf(parent: VaultPath): VaultPath[] {
+    if (!this.partsIndex || this.partsIndex.version !== this.version) {
+      const parts = new Map<VaultPath, VaultPath[]>();
+      for (const n of this.notes.values()) {
+        const vals = Object.entries(n.data).filter(([k]) => k === "part-of" || k.startsWith("part-of@")).flatMap(([, v]) => (Array.isArray(v) ? v : [v]));
+        for (const x of vals) {
+          if (typeof x !== "string") continue;
+          const m = /\[\[([^\]|#]+)/.exec(x);
+          const p = m ? this.resolve(m[1].trim()) : undefined;
+          if (p && !(parts.get(p) ?? []).includes(n.path)) { if (!parts.has(p)) parts.set(p, []); parts.get(p)!.push(n.path); }
+        }
+      }
+      this.partsIndex = { version: this.version, parts };
+      this.derivedCache.clear();
+    }
+    return this.partsIndex.parts.get(parent) ?? [];
+  }
+
+  /** The union of the parts' shapes in force at t (cached by the parts' shape files). */
+  private derivedShape(n: NoteRecord, key: string, t: Cursor): NoteShape | undefined {
+    if (this.deriving.has(n.path)) return undefined;   // a cycle of part-of
+    this.deriving.add(n.path);
+    try {
+      const parts: { p: NoteRecord; s: NoteShape }[] = [];
+      for (const cp of this.partsOf(n.path)) {
+        const c = this.notes.get(cp);
+        if (!c || (t !== null && !this.time.exists(c, t))) continue;
+        // still part of this note at t
+        const now = this.time.valueAt(c, "part-of", t);
+        const vals = (Array.isArray(now) ? now : [now]).filter((x): x is string => typeof x === "string");
+        if (!vals.some((x) => { const m = /\[\[([^\]|#]+)/.exec(x); return !!m && this.resolve(m[1].trim()) === n.path; })) continue;
+        const s = this.shapeAt(c, t);
+        if (s && s.shape.kind === "area") parts.push({ p: c, s });
+      }
+      if (!parts.length) return undefined;
+      const space = parts[0].s.space;
+      const same = parts.filter((x) => x.s.space === space);
+      const sig = `${n.path}\u0000${key}\u0000` + same.map((x) => `${x.p.path}=${x.s.derived ? "d:" + x.s.derived.from.join(",") + ":" + (x.s.shape as any).polys.length : x.s.path + "#" + (this.files.get(x.s.path)?.hash ?? "")}`).join("|");
+      if (this.derivedCache.has(sig)) return this.derivedCache.get(sig) ?? undefined;
+      const polys: MultiPoly = union(same.map((x) => (x.s.shape as { polys: MultiPoly }).polys));
+      const out: NoteShape | null = polys.length ? {
+        path: "", key, space, shape: { kind: "area", polys }, file: { shape: { kind: "area", polys }, space, props: {} }, derived: { from: same.map((x) => x.p.path) },
+      } : null;
+      if (this.derivedCache.size > 500) this.derivedCache.clear();
+      this.derivedCache.set(sig, out);
+      return out ?? undefined;
+    } finally { this.deriving.delete(n.path); }
+  }
+
+  // ---------- sketches (MAP-EDITOR.md §8.6) ----------
+
+  /** A map note's sketch sidecar: its path (existing or not) and its sketches. */
+  sketchesFor(mapPath: VaultPath): { path?: VaultPath; file: SketchFile; errors: string[] } {
+    const n = this.notes.get(mapPath);
+    const v = n?.data[SKETCH_KEY];
+    const path = typeof v === "string" && v.trim() ? this.resolveAsset(v) : undefined;
+    if (!path) return { file: { sketches: [] }, errors: typeof v === "string" && v.trim() ? [`${SKETCH_KEY}: no file ${v}`] : [] };
+    const r = parseSketches(this.fileText(path));
+    return { path, ...r };
   }
 
   /** Problems with a note's shape (missing file, bad GeoJSON), for hints. */
@@ -527,6 +604,7 @@ export class Vault {
       if (k !== "shape" && !k.startsWith("shape@")) continue;
       const v = n.data[k];
       if (typeof v !== "string") { out.push(`${k} should be a link to a .geojson file`); continue; }
+      if (v.trim() === DERIVED_SHAPE) { if (!this.partsOf(n.path).length) out.push(`${k}: children, but nothing is part-of ${n.title}`); continue; }
       const path = this.resolveAsset(v);
       if (!path) { out.push(`${k}: no file ${v}`); continue; }
       const r = this.shapeFile(path);
@@ -976,6 +1054,11 @@ export class Vault {
   canUndo() { return this.undoStack.length > 0; }
   canRedo() { return this.redoStack.length > 0; }
   undoLabel() { return this.undoStack.at(-1)?.label; }
+  /** The undo and redo steps by label, oldest first (the edit history panel). */
+  history(): { undo: { label: string; files: number }[]; redo: { label: string; files: number }[] } {
+    const one = (e: UndoEntry) => ({ label: e.label, files: e.changes.length });
+    return { undo: this.undoStack.map(one), redo: [...this.redoStack].reverse().map(one) };
+  }
   redoLabel() { return this.redoStack.at(-1)?.label; }
 
   undo(): Promise<ApplyResult> { return this.step(this.undoStack, this.redoStack, true); }

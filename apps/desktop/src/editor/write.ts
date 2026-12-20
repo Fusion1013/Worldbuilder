@@ -5,7 +5,7 @@
  * offers to link new versions to an event, offers region fixes for places the edit moved into
  * another region, and runs the checks on what changed.
  */
-import { difference, inShape, union, type MultiPoly, type Mutation, type NoteRecord, type Pt, type Shape } from "@worldbuilder/core";
+import { affectsEnvironment, changedGround, difference, distributionNotes, envSnapshot, inShape, knockOn, union, watchedAttrs, type MultiPoly, type Mutation, type NoteRecord, type Pt, type Shape } from "@worldbuilder/core";
 import { newVersionMutations, shapeMutations } from "../shapeedit.ts";
 import { shapeIssueId, shapeIssues } from "./checks.ts";
 import type { ToolCtx, VersionChoice } from "./tool.ts";
@@ -59,6 +59,11 @@ export interface WriteOpts {
  * written (including when the version choice is still to be made: the edit waits for it).
  */
 export async function writeShapes(c: ToolCtx, shapes: Map<string, Shape>, label: string, o: WriteOpts = {}): Promise<boolean> {
+  // a derived shape (shape: children) has no file: it changes when its parts do (MAP-EDITOR.md §8.3)
+  for (const p of shapes.keys()) {
+    const n = c.vault.get(p);
+    if (n && c.vault.shapeAt(n, c.editCursor)?.derived) { c.status(`${n.title}'s shape is made from its parts (shape: children): edit one of them instead`, "error"); return false; }
+  }
   const need = [...shapes.keys()].filter((p) => { const n = c.vault.get(p); return !!n && needsChoice(c, n) && !choiceOf(c, p); });
   if (need.length) {
     c.session.pending = { label, shapes, extra: o.extra ?? [], extraLabel: o.extraLabel, need };
@@ -87,8 +92,16 @@ export async function writeShapes(c: ToolCtx, shapes: Map<string, Shape>, label:
   const prior = new Set(shapeIssues(c.vault, c.space, c.editCursor, only).map(shapeIssueId));
   const date = editDateText(c);
   const full = label + (o.extra?.length && o.extraLabel ? ` ${o.extraLabel}` : "") + (created.length ? ` · new version${created.length > 1 ? "s" : ""} from ${date}` : "");
+  // knock-on effects (§8.7): ranges and places before and after, when the edit moves zones
+  const env = envBefore(c, shapes, before);
   const ok = await c.run(full, ms);
   if (!ok) return false;
+  if (env) {
+    const t0 = performance.now();
+    const k = knockOn(env.snap, envSnapshot(c.vault, c.space, c.editCursor, env.o));
+    if (k.ranges.length || k.places.length) c.session.envToast = { k, at: Date.now(), open: false, ms: env.ms + performance.now() - t0 };
+    else c.session.envToast = null;
+  }
   // once made, the new version is the one in force: further edits change it
   if (created.length) { setChoice(c, created, "change"); c.session.eventOffer = { paths: created, date }; }
   c.session.regionOffer = regionOffer(c, shapes, before, created.length > 0);
@@ -128,4 +141,15 @@ function regionOffer(c: ToolCtx, shapes: Map<string, Shape>, before: Map<string,
     .filter((i) => i.inside && where.has(i.note.path) && inShape(where.get(i.note.path)!, shape))
     .map((i) => ({ path: i.note.path, key: dated ? `region@${editDateKey(c, i.note)}` : i.key, region: i.inside! }));
   return items.length ? { items } : null;
+}
+
+/** The environment snapshot before an edit, if it moves zones and something has a range. */
+function envBefore(c: ToolCtx, shapes: Map<string, Shape>, before: Map<string, Shape | null>) {
+  const paths = [...shapes.keys()];
+  if (!distributionNotes(c.vault).length || !affectsEnvironment(c.vault, paths, c.editCursor)) return null;
+  const t0 = performance.now();
+  const ground = changedGround(paths.map((p) => ({ before: areaOf(before.get(p)), after: areaOf(shapes.get(p)) })));
+  if (!ground.length) return null;
+  const o = { area: ground, attrs: watchedAttrs(c.vault, paths), edited: paths };
+  try { return { o, snap: envSnapshot(c.vault, c.space, c.editCursor, o), ms: performance.now() - t0 }; } catch { return null; }
 }

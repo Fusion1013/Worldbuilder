@@ -768,3 +768,31 @@ button.linkish:hover { text-decoration: underline; }
 .mismatch-row span { flex: 1; }
 .pane-header select[data-testid=pane-map] { max-width: 170px; }
 .panes-area:not(.layout-single) .map-tools { left: 52px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* ---- Phase 8e: tracing, sketches and extras (MAP-EDITOR.md §8.4–8.9) ---- */
+.env-toast { flex-wrap: wrap; max-width: 640px; }
+.env-toast > button.link { background: none; border: none; color: inherit; text-align: left; padding: 0; cursor: pointer; font: inherit; }
+.env-toast > button.link:hover { text-decoration: underline; }
+.env-details { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 12px; }
+.env-row { display: flex; gap: 8px; align-items: baseline; }
+.env-row b { min-width: 120px; }
+.env-row .down { color: #ff9b94; }
+.env-row .up { color: #7ee787; }
+.history-menu { position: relative; display: inline-block; }
+.history-pop { position: absolute; right: 0; top: 100%; z-index: 2000; display: flex; flex-direction: column; min-width: 320px; max-height: 420px; overflow: auto; padding: 4px; background: #1b1f24; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #000b; }
+.history-head { font-size: 11px; color: var(--muted, #8b949e); padding: 4px 6px 2px; }
+.history-row { display: flex; justify-content: space-between; gap: 10px; text-align: left; background: none; border: none; border-radius: 5px; padding: 4px 6px; font-size: 12px; color: inherit; cursor: pointer; }
+.history-row:hover:not(:disabled) { background: #2a3038; }
+.history-row.current { color: #ffe2a8; font-weight: 600; }
+.history-row.undone { color: #8b949e; font-style: italic; }
+.history-row:disabled { cursor: default; }
+.fp-layer.sketches.active .fp-layer-row { background: #2b2a1d; }
+.sketch-dot { background: repeating-linear-gradient(45deg, #aab2bd 0 2px, transparent 2px 4px); border: 1px solid #aab2bd; }
+.fp-feature.sketch .fp-title { font-style: italic; }
+.sketch-card { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px 18px; padding: 6px; border: 1px dashed #aab2bd; border-radius: 6px; }
+.sketch-card .fp-row { display: flex; gap: 6px; align-items: center; }
+.sketch-card input { flex: 1; min-width: 0; }
+.wb-area-label.sketch-label { color: #d0d7de; font-style: italic; }
+.fp-ver.derived { background: #1d2b3a; color: #9cc7ff; }
+.fp-derive { margin: 4px 0; }
+.rename-box { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 1100; display: flex; gap: 6px; align-items: center; padding: 6px 8px; background: #1b1f24; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #000b; }

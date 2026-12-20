@@ -19,6 +19,50 @@ export async function saveShape(c: ToolCtx, path: string, shape: Shape, label: (
 /** A rounding step for coordinates written after a drag: well under a pixel at this zoom. */
 const stepFor = (c: ToolCtx) => 10 ** Math.floor(Math.log10(0.25 / c.scale()));
 
+// ---------------------------------------------------------------- numeric entry (MAP-EDITOR.md §8.9)
+
+/**
+ * Typing a number while the pen or measure is on sets the length of the next segment, in space
+ * units: "120" then Enter adds a point 120 away from the last one, toward the pointer.
+ */
+function numericKey(e: KeyboardEvent, c: ToolCtx, last: Pt | undefined, add: (p: Pt) => void): boolean {
+  const s = c.session;
+  if (!last || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (/^[0-9]$/.test(e.key) || (e.key === "." && !s.numeric.includes("."))) { s.numeric += e.key; c.refresh(); return true; }
+  if (!s.numeric) return false;
+  if (e.key === "Backspace") { e.preventDefault(); s.numeric = s.numeric.slice(0, -1); c.refresh(); return true; }
+  if (e.key === "Escape") { s.numeric = ""; c.refresh(); return true; }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const p = numericPoint(c, last);
+    s.numeric = "";
+    if (p) add(p); else c.status("Type a length greater than 0", "error");
+    c.refresh();
+    return true;
+  }
+  return false;
+}
+/** Where the typed length puts the next point: toward the pointer from the last point (east if the pointer is on it). */
+export function numericPoint(c: ToolCtx, last: Pt): Pt | null {
+  const len = Number(c.session.numeric);
+  if (!(len > 0)) return null;
+  const to = c.tool.kind === "measure" ? c.session.measure.hover : c.session.hover;
+  let dx = to ? to[0] - last[0] : 1, dy = to ? to[1] - last[1] : 0;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-9) { dx = 1; dy = 0; } else { dx /= d; dy /= d; }
+  return [last[0] + dx * len, last[1] + dy * len];
+}
+const numericText = (c: ToolCtx) => {
+  const units = c.vault.spaceDef(c.space).units ?? "";
+  return c.session.numeric ? `Next segment: ${c.session.numeric}${units ? " " + units : ""} toward the pointer (Enter adds it, Esc clears)` : "type a length for the next segment";
+};
+function numericDot(c: ToolCtx, last: Pt | undefined, d: { line: (p: Pt[], o: any) => void; dot: (q: Pt, o: any) => void }) {
+  const p = last && c.session.numeric ? numericPoint(c, last) : null;
+  if (!p || !last) return;
+  d.line([last, p], { color: "#58a6ff", weight: 3, dashArray: "2 4" });
+  d.dot(p, { radius: 5, color: "#fff", weight: 2, fillColor: "#58a6ff", fillOpacity: 1 });
+}
+
 // ---------------------------------------------------------------- measure
 
 export const measureTool: ToolImpl = {
@@ -32,11 +76,12 @@ export const measureTool: ToolImpl = {
   dbl(_e, c) { const m = c.session.measure; c.session.measure = { ...m, done: true, hover: undefined, pts: dedupe(m.pts, 3 / c.scale()) }; c.refresh(); return true; },
   key(e, c) {
     const m = c.session.measure;
+    if (!m.done && numericKey(e, c, m.pts.at(-1), (p) => { c.session.measure = { ...m, pts: [...m.pts, p] }; })) return true;
     if (e.key === "Escape" && m.pts.length) { c.session.measure = { pts: [], done: false }; c.refresh(); return true; }
     if (e.key === "Enter") { c.session.measure = { ...m, done: true, hover: undefined }; c.refresh(); return true; }
     return false;
   },
-  hint: () => "Click to measure · double-click or Enter to finish · Esc clears · M to stop",
+  hint: (c) => `Click to measure · ${c.session.measure.pts.length && !c.session.measure.done ? numericText(c) + " · " : ""}double-click or Enter to finish · Esc clears · M to stop`,
   overlay(c, d) {
     const m = c.session.measure;
     if (!m.pts.length) return;
@@ -45,6 +90,7 @@ export const measureTool: ToolImpl = {
     d.line(pts, { color: "#111", weight: 5, opacity: 0.7 });
     d.line(pts, { color: "#fff", weight: 2.5, dashArray: "8 6" });
     for (const q of m.pts) d.dot(q, { radius: 4, color: "#fff", fillColor: "#111", fillOpacity: 1, weight: 2 });
+    if (!m.done) numericDot(c, m.pts.at(-1), d);
   },
 };
 
@@ -116,12 +162,13 @@ export const penTool: ToolImpl = {
   move(e, c) { c.session.hover = c.tool.kind === "draw" ? penSnap(e, c) : e.pt; c.refresh(); },
   dbl(_e, c) { void finishDraw(c); return true; },
   key(e, c) {
+    if (c.tool.kind === "draw" && numericKey(e, c, c.session.draft.at(-1), (p) => { c.session.draft = [...c.session.draft, p]; })) return true;
     if (e.key === "Enter") { e.preventDefault(); void finishDraw(c); return true; }
     if (e.key === "Backspace") { e.preventDefault(); c.session.draft = c.session.draft.slice(0, -1); c.refresh(); return true; }
     if (e.key === "Escape" && c.session.draft.length) { c.session.draft = []; c.refresh(); return true; }
     return false;
   },
-  hint: (c) => c.tool.kind === "draw" ? `Click to add points · click the first point, double-click or Enter to finish the ${c.tool.shape} · Backspace removes the last · Esc cancels · Ctrl: no snapping${c.session.snapHit ? " · " + snapText(c.session.snapHit) : ""}` : "",
+  hint: (c) => c.tool.kind === "draw" ? `Click to add points · ${c.session.draft.length ? numericText(c) + " · " : ""}click the first point, double-click or Enter to finish the ${c.tool.shape} · Backspace removes the last · Esc cancels · Ctrl: no snapping${c.session.snapHit ? " · " + snapText(c.session.snapHit) : ""}` : "",
   overlay(c, d) {
     const t = c.tool;
     const draft = c.session.draft;
@@ -131,6 +178,7 @@ export const penTool: ToolImpl = {
     else d.line(pts, { color: GOLD, weight: 2 });
     draft.forEach((q, k) => d.dot(q, { radius: k === 0 && t.shape === "area" && draft.length >= 3 ? 6 : 4, color: GOLD, fillColor: INK, fillOpacity: 1, weight: 2 }));
     snapDot(c, d);
+    numericDot(c, draft.at(-1), d);
   },
 };
 

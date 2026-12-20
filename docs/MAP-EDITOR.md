@@ -627,6 +627,7 @@ gantt
 
 **8e. Tracing, sketches and extras.** Magic wand on reference images; Fill from art; sketches and Assign; Derive from children (`shape: children`); live environment feedback toasts; edit history panel; numeric entry; rapid placement; Duplicate.
 *Done when:* one click per region traces Aldor and The Marches from a calibrated colour-coded reference image to within 5 km of the hand-made borders. A sketch drawn without a note can be assigned to a new biome. Shrinking Emberwood shows the Emberleaf range change in the toast.
+*Status: built* (2026-12-20, see [PHASE8E.md](PHASE8E.md)). The wand runs on the main thread (about 30–50 ms a trace), and F2 renames only notes with no links to them.
 
 ---
 
@@ -681,7 +682,7 @@ gantt
 | # | Question | Options |
 |---|---|---|
 | 1 | Should exclusive regions be exclusive among all regions, or only among siblings (`part-of`)? | Siblings is the proposed default ([§6.4](#64-layer-rules-in-schemas)); a world-level setting could make it global. |
-| 2 | Should the magic wand also work on map art rasters (for imported Wonderdraft or Inkarnate backgrounds), not only reference images? | Background images too: likely yes, since they are pixels with no meaning. |
+| 2 | Should the magic wand also work on map art rasters (for imported Wonderdraft or Inkarnate backgrounds), not only reference images? | **Answered in 8e:** yes. The wand traces the art's reference images and the map's own background image. |
 | 3 | Is `changes: [[…]]` the right relation name for border-change events, or should it reuse an existing history relation? | **Answered in 8c:** reuse the treaty type's `affects` field (relation *changes*). |
 | 4 | Should pane layouts be saveable as named workspaces ("Varn alignment") in `config.yaml`, so they sync between devices? | Local only (proposed), or named workspaces in config. |
 | 5 | Do we need rotation between spaces (a city map drawn north-up in a world drawn at an angle)? | Not in this phase (D-E7); revisit if users ask. |

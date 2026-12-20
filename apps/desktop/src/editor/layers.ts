@@ -46,7 +46,8 @@ export function neighboursOf(c: ToolCtx, n: NoteRecord): PaintFeature[] {
   const parent = rule.exclusive === "siblings" ? parentOf(c, n) : null;
   const out: PaintFeature[] = [];
   for (const { n: m, s } of shapesNow(c)) {
-    if (m.path === n.path || s.shape.kind !== "area" || c.locked.has(m.type)) continue;
+    // a derived shape (shape: children) follows its parts: it is never taken from
+    if (m.path === n.path || s.shape.kind !== "area" || c.locked.has(m.type) || s.derived) continue;
     if (ruleOf(c, m.type).layer !== rule.layer) continue;
     if (rule.exclusive === "siblings" && parentOf(c, m) !== parent) continue;
     out.push({ id: m.path, shape: s.shape.polys });

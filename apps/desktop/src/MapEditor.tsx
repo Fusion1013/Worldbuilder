@@ -16,6 +16,7 @@ import { measureText, syncEditShape, TOOL_IMPLS } from "./editor/tools.ts";
 import { PAINT_IMPLS } from "./editor/painttools.ts";
 import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
 import { STRUCT_IMPLS } from "./editor/structtools.ts";
+import { duplicateFeature, placeTool, placeTypes, renameMutations, typeName } from "./editor/extras.ts";
 import { EditNotices, ShapeOpOptions, SplitOptions, SubdivideOptions, TimeToggles } from "./editor/StructOptions.tsx";
 import { onionLayers } from "./editor/onion.ts";
 import { AREA_BRUSHES, ART_TOOLS, ArtOptions, ArtPanel, artTool, LabelInput, stampImage } from "./editor/art.tsx";
@@ -75,13 +76,15 @@ interface Props {
   focused?: boolean;
   /** Other linked panes in other spaces (cross-pane snapping). */
   others?: OtherPane[];
+  /** The selected sketch (MAP-EDITOR.md §8.6), outlined. */
+  sketch?: string | null;
 }
 
 const NO_LOCKS = new Set<string>();
 const GOLD = "#ffd166";
 
 /** The tool rail: feature tools first, art below a divider. */
-const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | PaintToolKind; icon: string; key: string; title: string }[] = [
+const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | "place" | PaintToolKind; icon: string; key: string; title: string }[] = [
   { tool: "select", icon: "↖", key: "V", title: "Select: pick a feature, move, rotate or scale it" },
   { tool: "edit-shape", icon: "⬚", key: "A", title: "Direct select: drag the points of a feature" },
   { tool: "draw", icon: "✎", key: "P", title: "Pen: click the points of the selected feature's shape" },
@@ -90,8 +93,10 @@ const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "
   { tool: "lasso", icon: "➰", key: "L", title: "Lasso: drag around an area to add it to the active feature (Alt subtracts)" },
   { tool: "eraser", icon: "⌫", key: "X", title: "Eraser: remove area from every unlocked feature under the brush" },
   { tool: "line-brush", icon: "〰", key: "N", title: "Line brush: draw a river or road freehand; its ends snap to coasts, rivers and places" },
+  { tool: "wand", icon: "🪄", key: "W", title: "Magic wand: click a colour region of a reference image to trace it into the active feature" },
   { tool: "reshape", icon: "⟲", key: "R", title: "Reshape: draw from a border out and back; the stretch between is replaced (shared borders change on both sides)" },
   { tool: "knife", icon: "✂", key: "K", title: "Knife: draw across a feature to split it into parts" },
+  { tool: "place", icon: "📍", key: "T", title: "Place markers: click, click, click to make numbered notes of one type" },
   { tool: "measure", icon: "📏", key: "M", title: "Measure distances" },
   { tool: "inspect", icon: "🔍", key: "I", title: "Inspect: what is at a point" },
 ];
@@ -161,7 +166,7 @@ export function MapEditor(p: Props) {
   const busHint = bus.req && handle && bus.wants(vault, p.paneId ?? "main", space) ? `Click to pick: ${bus.req.label}` : "";
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
-  const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : TOOL_IMPLS[t.kind] ?? PAINT_IMPLS[t.kind] ?? STRUCT_IMPLS[t.kind] ?? null);
+  const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : t.kind === "place" ? placeTool : TOOL_IMPLS[t.kind] ?? PAINT_IMPLS[t.kind] ?? STRUCT_IMPLS[t.kind] ?? null);
   const impl = implOf(tool);
 
   // direct select edits a working copy of the shape in force at the edit date
@@ -173,7 +178,7 @@ export function MapEditor(p: Props) {
     lastTool.current = toolKey;
     session.draft = []; session.hover = null; session.vertexDrag = null; session.xform = null; session.art.calib = null; session.art.stroke = null;
     session.stroke = null; session.preview = null; session.fillHover = null; session.snapHit = null;
-    session.split = null; session.opPreview = null; session.shared = null; session.part = null;
+    session.split = null; session.opPreview = null; session.shared = null; session.part = null; session.numeric = ""; session.wand.hover = null;
     if (tool.kind !== "subdivide") session.seeds = [];
     if (tool.kind !== "measure") session.measure = { pts: [], done: false };
   }
@@ -204,11 +209,11 @@ export function MapEditor(p: Props) {
   useEffect(() => {
     const ls = layersRef.current;
     if (!ls) return;
-    const hasArt = !!artInfo.doc || artOn;
+    const hasArt = !!artInfo.doc || artOn || tool.kind === "wand";
     const changed = lastDoc.current !== doc;
     lastDoc.current = doc;
     ls.art.setArt(hasArt ? doc : null, {
-      extent, references: artOn, images: new Map(), selected: artOn ? a.selItem : null, imageSelected: tool.kind === "art" && tool.tool === "image" ? a.selImage : null,
+      extent, references: artOn || tool.kind === "wand", images: new Map(), selected: artOn ? a.selItem : null, imageSelected: tool.kind === "art" && tool.tool === "image" ? a.selImage : null,
       stamps: (s: string) => stampImage(vault, s, () => ls.art._redraw()),
       imgUrl: (src: string) => { const x = vault.resolveAsset(src); return x ? vault.assetUrl(x) : undefined; },
     }, changed);
@@ -259,7 +264,18 @@ export function MapEditor(p: Props) {
         }
       }
     }
-  }, [vault, p.version, space, cursor, p.match, p.filterMode, p.layers, p.selected, handle, tool.kind, editing, zoomTick(handle), p.editMode, p.locked]);   // eslint-disable-line react-hooks/exhaustive-deps
+    // sketches: GM-only shapes with no note yet, dashed grey (never in the player preview)
+    if (mapPath && !p.viewOnly && !p.inspectOnly) {
+      for (const sk of vault.sketchesFor(mapPath).file.sketches) {
+        const sel = sk.id === p.sketch, color = sel ? GOLD : "#aab2bd";
+        const o = { renderer: handle.renderer, color, weight: sel ? 3 : 2, opacity: 0.95, dashArray: "2 6", interactive: false, lineCap: "round" as const };
+        if (sk.shape.kind === "area") L.polygon(sk.shape.polys.map((pp) => pp.map((r) => r.map((q) => toLL(q[0], q[1])))), { ...o, fillColor: color, fillOpacity: sel ? 0.18 : 0.08 }).addTo(ls.features);
+        else L.polyline(sk.shape.lines.map((l) => l.map((q) => toLL(q[0], q[1]))), o).addTo(ls.features);
+        const lp = labelPoint(sk.shape);
+        if (lp) L.marker(toLL(lp[0], lp[1]), { pane: "wbAreaLabels", interactive: false, icon: L.divIcon({ className: "wb-area-label sketch-label", html: "✎ " + escapeHtml(sk.label), iconSize: undefined as any }) }).addTo(ls.labels);
+      }
+    }
+  }, [vault, p.version, space, cursor, p.match, p.filterMode, p.layers, p.selected, handle, tool.kind, editing, zoomTick(handle), p.editMode, p.locked, mapPath, p.sketch]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- temporary drawings: the tool's overlay, the inspector's pin and highlight, a ghost version
   useEffect(() => {
@@ -412,6 +428,9 @@ export function MapEditor(p: Props) {
       const q = props.current, t = q.tool, c = ctxRef.current;
       if (!c || q.viewOnly && !q.inspectOnly) return;
       if (c && implOf(t)?.key?.(e, c)) return;
+      // Ctrl+D duplicates the selected feature; F2 renames the selected note (§8.4)
+      if (q.editMode && !q.inspectOnly && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); if (q.selected) void duplicateFeature(c, q.selected); else c.status("Select a feature to duplicate (Ctrl+D)", "error"); return; }
+      if (q.editMode && !q.inspectOnly && e.key === "F2") { e.preventDefault(); const n = q.selected ? c.vault.get(q.selected) : undefined; if (n) { session.renaming = { path: n.path, name: n.title }; refresh(); } else c.status("Select a note to rename (F2)", "error"); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
       const rest: Tool = q.editMode ? { kind: "select" } : { kind: "none" };
@@ -425,7 +444,8 @@ export function MapEditor(p: Props) {
         if (k === "p") { startPen(c); return; }
         if (k === "k") { q.setTool({ kind: "knife" }); return; }
         if (k === "r") { q.setTool({ kind: "reshape" }); return; }
-        const paintKey: Record<string, PaintToolKind> = { b: "brush", g: "fill", l: "lasso", x: "eraser", n: "line-brush" };
+        if (k === "t") { startPlace(c); return; }
+        const paintKey: Record<string, PaintToolKind> = { b: "brush", g: "fill", l: "lasso", x: "eraser", n: "line-brush", w: "wand" };
         if (paintKey[k]) { startPaint(c, paintKey[k]); return; }
       }
       if (e.key === "Escape" && t.kind !== "none" && !(q.editMode && t.kind === "select")) q.setTool(rest);
@@ -487,6 +507,7 @@ export function MapEditor(p: Props) {
     if (!ctx) return;
     if (t === "draw") startPen(ctx);
     else if ((PAINT_TOOLS as string[]).includes(t)) startPaint(ctx, t as PaintToolKind);
+    else if (t === "place") startPlace(ctx);
     else if (t === "edit-shape") p.setTool({ kind: "edit-shape", path: p.selected && vault.get(p.selected) ? p.selected : undefined });
     else if (t === "inspect" && !p.onInspect) return;
     else p.setTool(tool.kind === t && t !== "select" ? { kind: "select" } : { kind: t } as Tool);
@@ -538,6 +559,7 @@ export function MapEditor(p: Props) {
       {!brushTool && paintRing > 0 && <div ref={ring} className={"map-editor-ui brush-ring" + (tool.kind === "eraser" ? " erase" : "") + (session.paint.shape === "square" ? " square" : "")}
         style={{ width: paintRing, height: paintRing, marginLeft: -paintRing / 2, marginTop: -paintRing / 2 }} />}
       {ctx && <LabelInput c={ctx} />}
+      {ctx && session.renaming && <RenameInput c={ctx} />}
       {(hint || mText) && <div className="map-editor-ui tool-hint">{mText && <b>{mText}</b>}{mText && hint ? " · " : ""}{hint}</div>}
       {readoutEl}
     </>
@@ -551,6 +573,15 @@ function startPen(c: ToolCtx) {
   const line = ["river", "route"].some((t) => c.vault.schemas.isA(n.type, t));
   c.setTool({ kind: "draw", path: n.path, shape: line ? "line" : "area" });
   if (c.vault.shapeAt(n, c.editCursor)) c.status(`The pen redraws ${n.title}'s shape at the edit date (Ctrl+Z undoes it)`);
+}
+
+/** The Place tool, with the type of the selected marker (or the last type used, or village). */
+function startPlace(c: ToolCtx) {
+  const types = placeTypes(c.vault);
+  if (!types.length) { c.status("No marker types (types that extend place) to place", "error"); return; }
+  const sel = c.selected ? c.vault.get(c.selected) : undefined;
+  const type = sel && types.includes(sel.type) ? sel.type : c.tool.kind === "place" ? c.tool.type : types.includes("village") ? "village" : types[0];
+  c.setTool({ kind: "place", type });
 }
 
 /** Start a paint tool; the selected feature becomes the active one if nothing is active yet. */
@@ -596,9 +627,48 @@ function ToolOptions({ c }: { c: ToolCtx }) {
       {c.vault.shapeAt(f, c.editCursor) ? <button onClick={() => c.setTool({ kind: "edit-shape", path: f.path })} title="Drag its points (A)">Edit points</button> : <button onClick={() => startPen(c)} title="Draw its shape (P)">Draw shape</button>}</>
       : <span className="muted">Select a feature on the map or in the Features panel</span>;
   }
+  if (t.kind === "place") {
+    const types = placeTypes(c.vault);
+    return (
+      <>
+        <label className="opt">Place
+          <select value={t.type} data-testid="place-type" onChange={(e) => { c.session.placeBase = ""; c.setTool({ kind: "place", type: e.target.value }); }}>
+            {types.map((x) => <option key={x} value={x}>{typeName(c.vault, x)}</option>)}
+          </select>
+        </label>
+        <label className="opt" title="Names are this and a number: Village 1, Village 2…">Named
+          <input value={c.session.placeBase} placeholder={typeName(c.vault, t.type)} aria-label="Base name" data-testid="place-base" onChange={(e) => { c.session.placeBase = e.target.value; c.refresh(); }} /> 1, 2, 3…
+        </label>
+      </>
+    );
+  }
   if (t.kind === "measure") return <span className="muted">Measure</span>;
   if (t.kind === "inspect") return <span className="muted">Inspect</span>;
   return null;
+}
+
+/** F2: rename the selected note inline (only notes nothing links to yet). */
+function RenameInput({ c }: { c: ToolCtx }) {
+  const r = c.session.renaming!;
+  const n = c.vault.get(r.path);
+  if (!n) return null;
+  const close = () => { c.session.renaming = null; c.refresh(); };
+  const save = async () => {
+    const ms = renameMutations(c.vault, n, r.name);
+    if (typeof ms === "string") { c.status(ms, "error"); return; }
+    if (!ms.length) { close(); return; }
+    const to = (n.path.includes("/") ? n.path.slice(0, n.path.lastIndexOf("/") + 1) : "") + r.name.trim() + ".md";
+    if (await c.run(`Rename ${n.title} to ${r.name.trim()}`, ms)) { close(); c.select(to); }
+  };
+  return (
+    <div className="map-editor-ui rename-box" data-testid="rename">
+      <span>Rename</span>
+      <input autoFocus value={r.name} aria-label="New name" data-testid="rename-input" onChange={(e) => { r.name = e.target.value; c.refresh(); }}
+        onKeyDown={(e) => { if (e.key === "Enter") void save(); if (e.key === "Escape") close(); e.stopPropagation(); }} />
+      <button className="primary" onClick={() => void save()}>Rename</button>
+      <button onClick={close}>Cancel</button>
+    </div>
+  );
 }
 
 // ---------- helpers ----------

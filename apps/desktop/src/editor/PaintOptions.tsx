@@ -2,6 +2,7 @@ import { PAINT_MODES, type PaintMode } from "@worldbuilder/core";
 import { colorOf } from "../mapstyle.ts";
 import { MASK_LABELS, activeNote, maskArea, ruleOf, shapesNow } from "./layers.ts";
 import type { MaskKind, PaintOptions, SnapSource, ToolCtx } from "./tool.ts";
+import { imageAt, imagesOf } from "./wand.ts";
 
 const SNAP_SOURCES: [SnapSource, string, string][] = [
   ["layer", "Layer", "Points and edges of features in the active feature's layer"],
@@ -73,7 +74,7 @@ export function PaintOptionsBar({ c }: { c: ToolCtx }) {
           <button className={o.edge === "rough" ? "on" : ""} onClick={() => set("edge", "rough")} title="A natural, ragged edge">Rough</button>
         </div>
       )}
-      {rule?.exclusive && (t === "brush" || t === "lasso" || t === "fill") && (
+      {rule?.exclusive && (t === "brush" || t === "lasso" || t === "fill" || t === "wand") && (
         <label className="opt">Mode
           <select value={o.mode} data-testid="paint-mode" onChange={(e) => set("mode", e.target.value as PaintMode)}>
             {PAINT_MODES.map((m) => <option key={m.id} value={m.id} title={m.title}>{m.label}</option>)}
@@ -89,7 +90,8 @@ export function PaintOptionsBar({ c }: { c: ToolCtx }) {
           {mask.problem && <span className="warn-text" title={mask.problem}>⚠</span>}
         </label>
       )}
-      {t !== "fill" && (
+      {t === "wand" && <WandOptions c={c} />}
+      {t !== "fill" && t !== "wand" && (
         <label className="opt" title="How many points a stroke keeps">Detail
           <select value={o.detail} onChange={(e) => set("detail", e.target.value as PaintOptions["detail"])}>
             <option value="coarse">Coarse</option><option value="normal">Normal</option><option value="fine">Fine</option>
@@ -97,7 +99,7 @@ export function PaintOptionsBar({ c }: { c: ToolCtx }) {
         </label>
       )}
       {brushy && <label className="opt" title="With a pen tablet, pressure changes the size"><input type="checkbox" checked={o.pressure} onChange={(e) => set("pressure", e.target.checked)} /> Pressure</label>}
-      {t !== "eraser" && <SnapToggles c={c} />}
+      {t !== "eraser" && t !== "wand" && <SnapToggles c={c} />}
     </>
   );
 }
@@ -113,5 +115,26 @@ export function SnapToggles({ c }: { c: ToolCtx }) {
         <button key={s} className={"chip" + (sn.sources.has(s) ? " on" : "")} aria-pressed={sn.sources.has(s)} title={title} onClick={() => toggle(s)}>{label}</button>
       ))}
     </span>
+  );
+}
+
+/** The magic wand's options: how alike colours must be, and what it selects. */
+function WandOptions({ c }: { c: ToolCtx }) {
+  const w = c.session.wand;
+  const set = (x: Partial<typeof w>) => { Object.assign(w, x, { hover: null }); c.refresh(); };
+  const im = c.session.lastPt ? imageAt(c, c.session.lastPt) : imagesOf(c)[0] ?? null;
+  return (
+    <>
+      <label className="opt" title="How far a colour may be from the clicked one ([ and ])">
+        Tolerance <input type="range" min={0} max={128} value={w.tolerance} data-testid="wand-tolerance" onChange={(e) => set({ tolerance: Number(e.target.value) })} /> <span className="num">{w.tolerance}</span>
+      </label>
+      <label className="opt" title="Only the region connected to the click; off: every part of that colour (a nation's islands too)">
+        <input type="checkbox" checked={w.contiguous} data-testid="wand-contiguous" onChange={(e) => set({ contiguous: e.target.checked })} /> Contiguous
+      </label>
+      <label className="opt" title="Grow into thin dark border lines, so the outline runs along the middle of a drawn border">
+        <input type="checkbox" checked={w.intoLines} onChange={(e) => set({ intoLines: e.target.checked })} /> Into border lines
+      </label>
+      <span className="muted" data-testid="wand-image">{im ? `${im.role === "reference" ? "Reference" : "Image"}: ${im.name}` : "No image on this map: add a reference image in Map art"}</span>
+    </>
   );
 }

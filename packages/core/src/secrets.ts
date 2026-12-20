@@ -109,7 +109,8 @@ export class Redactor {
 
   /** Properties of this note players don't see. */
   secretKeys(n: NoteRecord): Set<string> {
-    const out = new Set<string>(["secret", "revealed-in"]);
+    // sketches (MAP-EDITOR.md §8.6) are GM-only
+    const out = new Set<string>(["secret", "revealed-in", "sketches"]);
     const reveal = this.revealedBy(n.data["revealed-in"]);
     // values of secret environment attributes (magic) are GM-only everywhere, revealed or not
     const envSecret = new Set(providedKeys(this.vault, n).filter((p) => this.vault.environment.attributes.get(p.attr)?.secret).map((p) => p.key));
@@ -343,7 +344,7 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
     if (path === ENVIRONMENT_PATH) { files.set(path, r.redactEnvironment(c.text)); continue; }
     if (isWorldFile(path)) { files.set(path, c.text); continue; }
     if (isSidecarPath(path)) {
-      if (!owners.has(path) || r.secretAsset(path)) continue;
+      if (!owners.has(path) || r.secretAsset(path) || /\.sketch\.geojson$/i.test(path)) continue;
       const out = /\.art\.json$/i.test(path) ? r.redactArt(c.text) : /\.scenario\.json$/i.test(path) ? r.redactScenario(path, c.text, owners.get(path)) : c.text;
       if (out !== null) { files.set(path, out); if (/\.art\.json$/i.test(path)) for (const m of out.matchAll(/"src":\s*"([^"]+)"/g)) refs.add(m[1]); }
     }
