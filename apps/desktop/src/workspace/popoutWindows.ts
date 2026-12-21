@@ -26,6 +26,25 @@ export async function getScreens(): Promise<Box[]> {
   }
 }
 
+/**
+ * A pop-out's box as it may be asked of the webview. WebView2 hands a new window's left and top to
+ * Tauri as unsigned numbers, so a negative one (a screen left of or above the main one, or a tab let go
+ * past the top-left corner) wraps to about 4.29 billion and Tauri's window placement aborts the app
+ * (tao `position_on_monitor`, an add overflow). In Tauri the window opens at 0 or more and is moved
+ * to the wanted place afterwards (`moveWindow`).
+ */
+export const openableBox = (b: Box): Box => (isTauri() ? { ...b, left: Math.max(0, b.left), top: Math.max(0, b.top) } : b);
+
+/** Move a pop-out's window so its frame's top left is at a point on the screen (CSS pixels). Tauri only. */
+export async function moveWindow(w: Window, left: number, top: number) {
+  const label = labelOf(w);
+  if (!isTauri() || !label?.startsWith("main-created")) return;
+  try {
+    const [{ getAllWebviewWindows }, { LogicalPosition }] = await Promise.all([import("@tauri-apps/api/webviewWindow"), import("@tauri-apps/api/dpi")]);
+    await (await getAllWebviewWindows()).find((x) => x.label === label)?.setPosition(new LogicalPosition(left, top));
+  } catch { /* gone, or not allowed: it stays where it opened */ }
+}
+
 /** The Tauri label of a pop-out's window, from the script Tauri puts in every webview it makes. */
 const labelOf = (w: Window): string | undefined => {
   try { return (w as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label; } catch { return undefined; }

@@ -1319,3 +1319,49 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .checks-panel .modal-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .history-panel { overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 1px; background: var(--panel); }
 .history-panel .empty { color: var(--muted); padding: 12px; text-align: center; }
+
+/* relation boards (RELATIONS.md §5) */
+.bv-body { flex: 1; min-height: 0; display: flex; }
+.bv-body > .graph-wrap { flex: 1; min-width: 0; }
+.bv-side { width: 210px; flex: none; overflow: auto; padding: 8px 10px; border-right: 1px solid var(--line); background: var(--panel); font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
+.bv-side h4 { margin: 10px 0 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.bv-side label.chk { display: flex; gap: 6px; align-items: center; }
+.bv-side .bv-scope { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; }
+.bv-side .bv-scope input { width: 100%; }
+.bv-cat-name { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; margin-top: 4px; }
+.bv-cat label.chk { padding-left: 14px; }
+.bv-error { color: #e5a663; font-size: 11.5px; }
+.bv-help { margin-top: 10px; }
+.bv-modes { display: inline-flex; }
+.bv-modes button { border-radius: 0; margin-left: -1px; }
+.bv-modes button:first-child { border-radius: 6px 0 0 6px; }
+.bv-modes button:last-child { border-radius: 0 6px 6px 0; }
+.bv-modes button.on { background: var(--accent, #e0b25c); color: #1b1f24; }
+.bv-svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; }
+.bv-svg:active { cursor: grabbing; }
+.bv-node { cursor: pointer; }
+.bv-node .bv-card { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+.bv-node:hover .bv-card, .bv-node.selected .bv-card { stroke: #e0b25c; stroke-width: 2; }
+.bv-node.placeholder .bv-card { stroke-dasharray: 5 4; fill: var(--bg); }
+.bv-node.placeholder .bv-title { font-style: italic; }
+.bv-node.absent { opacity: .35; }
+.bv-node.dim, .bv-edge.dim { opacity: .15; }
+.bv-node .bv-hit { fill: transparent; }
+.bv-title { fill: var(--text); font-size: 13px; font-weight: 600; }
+.bv-sub { fill: var(--muted); font-size: 11px; }
+.bv-line { fill: var(--text); font-size: 11px; }
+.bv-key { fill: var(--muted); }
+.bv-compact-title { fill: var(--text); font-size: 11px; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.bv-node.selected .bv-compact-title { fill: #e0b25c; }
+.bv-gm { fill: #1b1f24; font-size: 8.5px; font-weight: 700; }
+.bv-gm-bg { fill: #ff8fa3; }
+.bv-pin { font-size: 10px; }
+.bv-outside rect { fill: #2b3138; stroke: var(--line); }
+.bv-outside text { fill: var(--muted); font-size: 10px; }
+.bv-outside:hover rect { stroke: #e0b25c; }
+.bv-edge-label { font-size: 11px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; pointer-events: none; }
+.bv-edge { cursor: default; }
+.bv-edge.secret path { opacity: .85; }
+.bv-tip { max-width: 340px; pointer-events: none; font-size: 12.5px; }
+.bv-empty { position: absolute; top: 40%; left: 0; right: 0; text-align: center; pointer-events: none; }
+.bv-name { margin-right: 4px; }

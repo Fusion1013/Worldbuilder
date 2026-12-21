@@ -116,7 +116,7 @@ The test runs added keys to the native app's storage; they were removed afterwar
 
 ## Gaps
 
-- No dragging of tabs between windows (decision 1).
+- ~~No dragging of tabs between windows (decision 1).~~ Since added: a tab let go outside its window docks in the window under the pointer, or pops out (DOCKING.md §6.1, `dragOut.ts`).
 - Dialogs (prompts, confirmations, the quick switcher) still open in the main window.
 - Not run on macOS or from a packaged build. The packaged origins are in `onNewWindow`, untested.
 - In the web build a popup blocker may stop pop-outs from coming back at start. The status bar says so when dockview reports the failure.

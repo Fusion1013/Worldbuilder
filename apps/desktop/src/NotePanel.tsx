@@ -42,6 +42,8 @@ interface Props {
   onBack?: () => void;
   /** Only the sections that aren't text (battle, reveals, timeline, shape), for the Text view's sidebar. */
   sectionsOnly?: boolean;
+  /** Open a board note in a Graph panel (RELATIONS.md §5). */
+  onOpenBoard?: (path: string) => void;
   /** Open the population calculator on this note (POPULATION.md §11). */
   onOpenCalc?: (path: string) => void;
   /** Show the settlement's hinterland rings on the map. */
@@ -115,6 +117,7 @@ export function NotePanel(p: Props) {
         </div>
         <div className="note-actions">
           {isMap && <button onClick={() => p.onOpenMap(note.path)}>Open map</button>}
+          {vault.schemas.isA(note.type, "board") && p.onOpenBoard && <button onClick={() => p.onOpenBoard!(note.path)} data-testid="open-board">Open board</button>}
           {childSpaces.map((s) => (
             <button key={s.name} onClick={() => p.onOpenSpace(s.name)} title={`Open the ${s.name} map (${s.units ?? "no units"})`}>
               Open {vault.maps(s.name)[0]?.title ?? s.name}

@@ -6,11 +6,12 @@ import { createPortal } from "react-dom";
 import { DockviewReact, themeDark, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanel, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { applyBuiltin, applyConstraints, ensureRequired, reveal, rememberPlace, syncMapPanels } from "./dock.ts";
+import { watchDragOut } from "./dragOut.ts";
 import { arrangementKey, clampPopouts, DEFAULT_LAYOUT, fromOldView, validateDock, type Box, type SavedDock } from "./layouts.ts";
 import { MenuList } from "./Menu.tsx";
 import { closePanel, tabMenu, toggleMaximize } from "./menus.ts";
 import { kindOf, PANELS } from "./panels.ts";
-import { closeAllPopoutWindows, closeWindow, frameOffset, getScreens, onMainWindowCloseRequested } from "./popoutWindows.ts";
+import { closeAllPopoutWindows, closeWindow, frameOffset, getScreens, onMainWindowCloseRequested, openableBox } from "./popoutWindows.ts";
 import { store } from "./prefs.ts";
 import { useWorkspaceStore, useWs } from "./store.ts";
 import { addAppWindow, removeAppWindow, winOff, winOn } from "./windows.ts";
@@ -30,7 +31,11 @@ function PanelHost({ kind, props }: { kind: string; props: IDockviewPanelProps }
   const [params, setParamsState] = useState<Record<string, unknown>>(() => ({ ...(props.params ?? {}) }));
   useEffect(() => { const d = api.onDidParametersChange((p) => setParamsState({ ...(p as Record<string, unknown>) })); return () => d.dispose(); }, [api]);
   const setParams = useMemo(() => (p: Record<string, unknown>) => api.updateParameters(p), [api]);
-  const setTitle = useMemo(() => (t: string) => { if (api.title !== t) api.setTitle(t); }, [api]);
+  // a panel opened with addPanel renders before addPanel applies the kind's title: set ours again after
+  const setTitle = useMemo(() => {
+    let want = "";
+    return (t: string) => { want = t; if (api.title !== t) api.setTitle(t); setTimeout(() => { if (api.title !== want) api.setTitle(want); }, 0); };
+  }, [api]);
   return (
     <div className="wb-dock-panel" data-wb-panel={kind} data-wb-id={api.id}>
       {previewing && k.gmOnly && kind !== "calculators"
@@ -43,17 +48,27 @@ const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = Objec
   Object.keys(PANELS).map((kind) => [kind, memo(function DockPanel(props: IDockviewPanelProps) { return <PanelHost kind={kind} props={props} />; })]),
 );
 
-/** The app's own tab: icon, title, close; right-click for the tab menu, double-click to maximize. */
+/** The app's own tab: icon, title, close; right-click for the tab menu, double-click to maximize, middle-click to close. */
 function Tab(props: IDockviewPanelHeaderProps) {
   const ws = useWorkspaceStore();
   const [menu, setMenu] = useState<MenuAt | null>(null);
+  // a panel may name itself after it opens (a board, a locked Inspector): show the new title
+  const [, retitled] = useState(0);
+  useEffect(() => {
+    const d = props.api.onDidTitleChange(() => retitled((x) => x + 1));
+    retitled((x) => x + 1);   // it may have changed between this tab's render and now
+    return () => d.dispose();
+  }, [props.api]);
   const id = props.api.id, kind = kindOf(id);
   const panel = () => props.containerApi.getPanel(id);
   const k = PANELS[kind];
   return (
     <div className="wb-tab" data-testid={"tab-" + id} title={props.api.title ?? k?.title}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, doc: e.currentTarget.ownerDocument }); }}
-      onDoubleClick={() => { const p = panel(); if (p) toggleMaximize(p); }}>
+      onDoubleClick={() => { const p = panel(); if (p) toggleMaximize(p); }}
+      // the middle button: no autoscroll, and dockview doesn't take it for a drag
+      onPointerDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+      onAuxClick={(e) => { if (e.button !== 1) return; e.preventDefault(); e.stopPropagation(); const p = panel(); if (p && kind !== "explorer") closePanel(ws.getState(), p); }}>
       <span className="wb-tab-icon" aria-hidden>{k?.icon}</span>
       <span className="wb-tab-title">{props.api.title ?? k?.title ?? kind}</span>
       {kind !== "explorer" && (
@@ -118,7 +133,8 @@ function restore(api: DockviewApi, ws: Ws, screens: Box[]): string | null {
     const v = saved.version === 1 ? validateDock(saved.dock, KNOWN) : { dock: null, dropped: [] };
     if (v.dock) {
       try {
-        api.fromJSON(clampPopouts(v.dock, screens));
+        // a pop-out saved on a screen left of or above the main one opens at its edge: a negative place would crash (openableBox)
+        api.fromJSON(clampPopouts(v.dock, screens, openableBox));
         ws.closedPlaces.current = saved.closed ?? {};
         // before 11c the built-in chosen was kept with the dock
         if (!ws.chosen && saved.workspace) ws.setChosen({ kind: "builtin", id: saved.workspace, key: arrangementKey(v.dock) });
@@ -254,6 +270,8 @@ export const DockLayout = memo(function DockLayout() {
     };
     unloading.current = () => void leaving();
     const stopClosing = onMainWindowCloseRequested(leaving);
+    // a tab or group let go outside its window: docked in another window, or popped out (§6.1)
+    subs.push({ dispose: watchDragOut(api, () => get().closedPlaces.current) });
     const flush = () => { clearTimeout(saveTimer); save(); };
     addEventListener("pagehide", flush);
     return () => { unloading.current = null; subs.forEach((s) => s.dispose()); stopClosing(); removeEventListener("pagehide", flush); flush(); };
@@ -312,7 +330,10 @@ export const DockLayout = memo(function DockLayout() {
   return (
     <main className="panes wb-dock-host">
       <DockviewReact className="wb-dock" theme={themeDark} components={COMPONENTS} defaultTabComponent={Tab} rightHeaderActionsComponent={GroupActions}
-        onReady={onReady} disableFloatingGroups popoutUrl="/popout.html" />
+        onReady={onReady} disableFloatingGroups popoutUrl="/popout.html"
+        // pointer events, not HTML5 drag-and-drop: Tauri's file-drop handler swallows HTML5 drags in WebView2,
+        // and the pointer stays heard outside the window, so a tab let go there can pop out (dragOut.ts)
+        dndStrategy="pointer" />
       {api && popouts.map((w, i) => <PopoutChrome key={i} win={w} api={api} />)}
     </main>
   );

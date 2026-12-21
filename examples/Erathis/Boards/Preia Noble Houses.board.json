@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "pins": {
+    "Factions/Preia/House Dorofei.md": [
+      -44.4,
+      51.2
+    ],
+    "Factions/Preia/House Gerasim.md": [
+      -430.2,
+      80.8
+    ],
+    "Factions/Preia/House Matfey.md": [
+      198.6,
+      -102.8
+    ],
+    "Factions/Preia/House Oxana.md": [
+      -184.8,
+      298.4
+    ],
+    "Factions/Preia/House Terenti.md": [
+      215.9,
+      252.1
+    ],
+    "Factions/Preia/House Vikentiv.md": [
+      -179.2,
+      -235.3
+    ]
+  }
+}

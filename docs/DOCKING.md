@@ -225,6 +225,8 @@ The 18 `setViewMode(...)` calls become `reveal(...)`. The View switch in the top
   - outside every window: pop out at the pointer.
 - **Escape** cancels. Dragging a group's empty header area drags the whole group.
 - A group's last tab can be dragged; the empty group disappears.
+- Middle-clicking a tab closes it, as its × does.
+- Drags use pointer events (dockview's `dndStrategy: "pointer"`), not HTML5 drag-and-drop, which Tauri's file-drop handler blocks in WebView2. Letting go outside the window is handled in `workspace/dragOut.ts`: over another window of the app, the panel docks into the group under the pointer (over the main window but no group: where it would open); outside every window, it pops out under the pointer.
 
 ### 6.2 Splitters
 

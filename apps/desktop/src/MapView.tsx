@@ -227,7 +227,7 @@ const LabelLayer = L.Layer.extend({
     const c: HTMLCanvasElement = this._canvas;
     c.width = size.x * dpr; c.height = size.y * dpr;
     c.style.width = size.x + "px"; c.style.height = size.y + "px";
-    c.style.visibility = "visible";
+    c.style.visibility = "";   // inherit, not "visible": a hidden map tab must hide its labels too
     L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]));
     const ctx = c.getContext("2d")!;
     ctx.scale(dpr, dpr);

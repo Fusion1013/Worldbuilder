@@ -1,0 +1,329 @@
+/**
+ * Boards (RELATIONS.md §5): saved relationship views. A board is a note of type `board` whose
+ * properties say what it shows (scope, kinds, layout, cards); its pinned positions and viewport
+ * live in a sidecar `<board>.board.json`, linked from the note as `board-file`. The sidecar holds
+ * no facts: deleting it only resets the layout.
+ */
+import type { NoteRecord, VaultPath } from "../types.ts";
+import type { Cursor } from "../time.ts";
+import type { Vault } from "../vault.ts";
+import { compileQuery } from "../query.ts";
+import type { Relation, RelationNode } from "./graph.ts";
+import { LAYOUTS, type LayoutGraph, type LayoutName, type Positions } from "./layout.ts";
+
+export const BOARD_FILE_KEY = "board-file";
+export const isBoardFile = (p: string) => /\.board\.json$/i.test(p);
+
+export const CARDS = ["auto", "card", "compact"] as const;
+export type CardStyle = (typeof CARDS)[number];
+export const BOARD_MODES = ["auto", "map", "matrix", "timeline", "free"] as const;
+export type BoardMode = (typeof BOARD_MODES)[number];
+
+export interface BoardSettings {
+  /** A query in the shared language; empty: every note. */
+  scope: string;
+  /** Relation kinds to show; empty: all. */
+  kinds: string[];
+  /** Kinds to leave out (applied after `kinds`). */
+  hideKinds: string[];
+  layout: LayoutName;
+  mode: BoardMode;
+  /** A fixed date (frozen board); undefined follows the time cursor. */
+  time?: string;
+  card: CardStyle;
+  /** Properties listed on cards (`ideals`, `power`). */
+  cardFields: string[];
+  labels: boolean;
+  /** Also draw plain mentions in the text, as thin grey links. */
+  mentions: boolean;
+  /** Notes that don't exist at the date stay as faded ghosts instead of leaving. */
+  ghosts: boolean;
+  /** Show placeholders and links to missing notes. */
+  placeholders: boolean;
+  /** Notes with no relation on the board. */
+  isolated: boolean;
+  /** Network: allies closer, enemies apart. */
+  valencePull: boolean;
+  errors: string[];
+}
+
+export const DEFAULT_BOARD: BoardSettings = {
+  scope: "", kinds: [], hideKinds: [], layout: "auto", mode: "auto", card: "auto", cardFields: [],
+  labels: true, mentions: false, ghosts: false, placeholders: true, isolated: false, valencePull: true, errors: [],
+};
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+const list = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : String(v).split(","))
+  .map((x) => str(x)).filter(Boolean);
+const bool = (v: unknown, d: boolean) => (v === true ? true : v === false ? false : d);
+
+/** A board's settings from its note's properties. Anything missing takes the default; mistakes are listed. */
+export function boardSettings(n: NoteRecord | Record<string, unknown>): BoardSettings {
+  const d = "data" in n && typeof (n as NoteRecord).path === "string" ? (n as NoteRecord).data : n as Record<string, unknown>;
+  const s: BoardSettings = { ...DEFAULT_BOARD, errors: [] };
+  s.scope = str(d.scope);
+  s.kinds = list(d.kinds);
+  s.hideKinds = list(d["hide-kinds"]);
+  const pick = <T extends string>(key: string, values: readonly T[], def: T): T => {
+    const v = str(d[key]);
+    if (!v) return def;
+    if ((values as readonly string[]).includes(v)) return v as T;
+    s.errors.push(`${key}: "${v}" isn't one of ${values.join(", ")}`);
+    return def;
+  };
+  s.layout = pick("layout", LAYOUTS, "auto");
+  s.mode = pick("mode", BOARD_MODES, "auto");
+  s.card = pick("card", CARDS, "auto");
+  s.time = str(d.time) || undefined;
+  s.cardFields = list(d["card-fields"]);
+  s.labels = bool(d.labels, true);
+  s.mentions = bool(d.mentions, false);
+  s.ghosts = bool(d.ghosts, false);
+  s.placeholders = bool(d.placeholders, true);
+  s.isolated = bool(d.isolated, false);
+  s.valencePull = bool(d["valence-pull"], true);
+  return s;
+}
+
+// ---------------------------------------------------------------- the sidecar
+
+export interface BoardFile {
+  /** Pinned node centres, by node id (a note path or a placeholder id). */
+  pins: Positions;
+  viewport?: { x: number; y: number; k: number };
+}
+
+export function parseBoardFile(text: string | null): { file: BoardFile; errors: string[] } {
+  const file: BoardFile = { pins: {} };
+  if (!text || !text.trim()) return { file, errors: [] };
+  let raw: any;
+  try { raw = JSON.parse(text); } catch (e) { return { file, errors: ["the board file can't be read: " + (e instanceof Error ? e.message : String(e))] }; }
+  const errors: string[] = [];
+  if (raw?.pins && typeof raw.pins === "object") {
+    for (const [id, p] of Object.entries<any>(raw.pins)) {
+      if (Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === "number" && Number.isFinite(x))) file.pins[id] = { x: p[0], y: p[1] };
+      else errors.push(`pin ${id} should be [x, y]`);
+    }
+  }
+  const v = raw?.viewport;
+  if (v && [v.x, v.y, v.k].every((x) => typeof x === "number" && Number.isFinite(x)) && v.k > 0) file.viewport = { x: v.x, y: v.y, k: v.k };
+  return { file, errors };
+}
+
+const r1 = (x: number) => Math.round(x * 10) / 10;
+
+export function writeBoardFile(f: BoardFile): string {
+  const pins = Object.fromEntries(Object.entries(f.pins).sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, [r1(p.x), r1(p.y)]]));
+  const out: Record<string, unknown> = { version: 1, pins };
+  if (f.viewport) out.viewport = { x: r1(f.viewport.x), y: r1(f.viewport.y), k: Math.round(f.viewport.k * 1000) / 1000 };
+  return JSON.stringify(out, null, 2) + "\n";
+}
+
+/** A board note's sidecar: its path (if it has one) and contents. */
+export function boardFileFor(vault: Vault, boardPath: VaultPath): { path?: VaultPath; file: BoardFile; errors: string[] } {
+  const v = vault.get(boardPath)?.data[BOARD_FILE_KEY];
+  const path = typeof v === "string" && v.trim() ? vault.resolveAsset(v) : undefined;
+  if (!path) return { file: { pins: {} }, errors: typeof v === "string" && v.trim() ? [`${BOARD_FILE_KEY}: no file ${v}`] : [] };
+  return { path, ...parseBoardFile(vault.fileText(path)) };
+}
+
+// ---------------------------------------------------------------- what a board draws
+
+export interface BoardNode {
+  id: string;
+  title: string;
+  path?: VaultPath;
+  type?: string;
+  placeholder?: boolean;
+  missing?: boolean;
+  /** Not there at the board's date (drawn faded, with `ghosts`). */
+  absent?: boolean;
+  secret?: boolean;
+  /** Second line: life span or founding dates, and the type. */
+  subtitle?: string;
+  /** Card lines from `card-fields`. */
+  lines: { key: string; text: string }[];
+  /** Relations to notes outside the board. */
+  outside: number;
+  w: number;
+  h: number;
+}
+
+export interface BoardEdge {
+  id: string;
+  from: string;
+  to: string;
+  kind: string;
+  label: string;
+  /** The `to` end's words, for hover ("child of"). */
+  labelTo: string;
+  directed: boolean;
+  category: string;
+  color?: string;
+  dash?: boolean;
+  width?: number;
+  valence?: number;
+  reasons: string[];
+  secret: boolean;
+  derived: boolean;
+  mention?: boolean;
+  role: "descent" | "hierarchy" | "union" | "cluster" | "none";
+  rel?: Relation;
+}
+
+export interface BoardData {
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  /** Kinds on the board before the kind filter, with counts (for the filter list). */
+  kindCounts: Map<string, number>;
+  /** Too many notes: the best connected were kept. */
+  capped: boolean;
+  /** The query didn't compile. */
+  scopeError?: string;
+  at: Cursor;
+}
+
+export const MAX_BOARD_NODES = 700;
+const NOT_ON_BOARDS = new Set(["map", "calendar", "board"]);
+
+const textOf = (v: unknown): string => {
+  if (Array.isArray(v)) return v.map(textOf).filter(Boolean).join(", ");
+  if (typeof v === "string") return v.replace(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, a: string, b?: string) => b || a);
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  return "";
+};
+
+/** Rough text width for card sizing (the layout needs sizes before anything is drawn). */
+export const textWidth = (s: string, px = 12) => s.length * px * 0.58;
+
+/**
+ * What a board shows at a time: the notes in scope, the relations between them of the kinds asked
+ * for, placeholders they lead to, and (optionally) mentions in text. Cards are sized here, so the
+ * layout can run before anything is drawn.
+ */
+export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra: string[] = [], match?: ((n: NoteRecord) => boolean) | null): BoardData {
+  const t = s.time ? ((): Cursor => { const r = vault.calendars.parse(s.time!); return "error" in r ? cursor : r.from; })() : cursor;
+  const g = vault.relationGraph(t);
+  let scopeError: string | undefined;
+  let test: (n: NoteRecord) => boolean = () => true;
+  if (s.scope) {
+    const q = compileQuery(s.scope, vault.queryContext(t));
+    if (q.ok) test = q.test as (n: NoteRecord) => boolean; else scopeError = q.error;
+  }
+  const extraSet = new Set(extra);
+  const inScope = new Set<string>();
+  for (const n of vault.notes.values()) {
+    if (NOT_ON_BOARDS.has(n.type) || vault.schemas.isA(n.type, "relationship")) continue;
+    if (!extraSet.has(n.path) && (!test(n) || (match && !match(n)))) continue;
+    inScope.add(n.path);
+  }
+  const want = (kind: string) => (!s.kinds.length || s.kinds.includes(kind)) && !s.hideKinds.includes(kind);
+  const kindCounts = new Map<string, number>();
+  const edges: BoardEdge[] = [];
+  const outside = new Map<string, number>();
+  const placeholders = new Map<string, RelationNode>();
+  const onBoard = (n: RelationNode | undefined) => !!n && (n.path ? inScope.has(n.path) : s.placeholders);
+  for (const e of g.edges) {
+    const a = g.nodes.get(e.from), b = g.nodes.get(e.to);
+    const ina = onBoard(a), inb = onBoard(b);
+    // placeholders and missing notes count only when they hang off a note in scope
+    const aNote = !!a?.path, bNote = !!b?.path;
+    if (!ina && !inb) continue;
+    if ((!aNote && !inb) || (!bNote && !ina) || (!aNote && !bNote)) continue;
+    if (!ina || !inb) {
+      if (want(e.kind) && e.category !== "link") { const inside = ina ? e.from : e.to; outside.set(inside, (outside.get(inside) ?? 0) + 1); }
+      continue;
+    }
+    if (e.category === "link" && !s.mentions) continue;   // plain property links count as mentions
+    kindCounts.set(e.kind, (kindCounts.get(e.kind) ?? 0) + 1);
+    if (!want(e.kind)) continue;
+    if (!aNote) placeholders.set(a!.id, a!);
+    if (!bNote) placeholders.set(b!.id, b!);
+    const k = g.kind(e.kind);
+    const cat = vault.relations.categories.get(e.category);
+    edges.push({
+      id: e.id, from: e.from, to: e.to, kind: e.kind, label: e.labelFrom, labelTo: e.labelTo, directed: !e.symmetric,
+      category: e.category, color: k?.style.color ?? cat?.color, dash: k?.style.dash, width: k?.style.width,
+      valence: e.valence, reasons: e.reasons, secret: e.secret, derived: e.derived, role: (k?.layout ?? "none") as BoardEdge["role"], rel: e,
+    });
+  }
+  if (s.mentions) {
+    const seen = new Set(edges.map((e) => (e.from < e.to ? `${e.from}\n${e.to}` : `${e.to}\n${e.from}`)));
+    for (const path of inScope) {
+      const n = vault.get(path)!;
+      for (const l of n.links) {
+        if (l.source !== "body" || l.embed) continue;
+        const to = vault.resolve(l.target);
+        if (!to || to === path || !inScope.has(to)) continue;
+        const key = path < to ? `${path}\n${to}` : `${to}\n${path}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        kindCounts.set("mentions", (kindCounts.get("mentions") ?? 0) + 1);
+        if (!want("mentions")) continue;
+        edges.push({ id: `mentions|${key}`, from: path, to, kind: "mentions", label: "mentions", labelTo: "mentioned by", directed: true, category: "link", color: "#8b949e", dash: true, width: 0.8, reasons: [], secret: false, derived: false, mention: true, role: "none" });
+      }
+    }
+  }
+  // the nodes: notes in scope that exist (or ghosts), joined to something unless isolated ones are wanted
+  const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+  const nodes: BoardNode[] = [];
+  const cardStyle = s.card === "auto" ? (inScope.size > 60 ? "compact" : "card") : s.card;
+  const make = (base: Omit<BoardNode, "w" | "h" | "lines" | "outside"> & { lines?: BoardNode["lines"] }): BoardNode => {
+    const lines = base.lines ?? [];
+    if (cardStyle === "compact") {
+      const w = Math.max(28, textWidth(base.title, 11) + 8);
+      return { ...base, lines, outside: outside.get(base.id) ?? 0, w, h: 34 };
+    }
+    const widest = Math.max(textWidth(base.title, 13), textWidth(base.subtitle ?? "", 11), ...lines.map((l) => textWidth(`${l.key}: ${l.text}`, 11)));
+    return { ...base, lines, outside: outside.get(base.id) ?? 0, w: Math.min(260, Math.max(120, widest + 24)), h: 38 + (base.subtitle ? 14 : 0) + lines.length * 15 };
+  };
+  for (const path of inScope) {
+    const n = vault.get(path)!;
+    // a ghost (not there at the date) stays if it has relations at some other time
+    const ghost = s.ghosts && t !== null && !vault.time.exists(n, t) && vault.relationGraph(null).of(path).some((r) => want(r.rel.kind) && r.rel.category !== "link");
+    if (!linked.has(path) && !s.isolated && !ghost) continue;
+    const absent = t !== null && !vault.time.exists(n, t);
+    if (absent && !s.ghosts) continue;
+    const span = spanText(vault, n);
+    const lines = cardStyle === "card" ? s.cardFields.filter((k) => n.data[k] !== undefined).map((k) => ({ key: k, text: clip(textOf(vault.time.valueAt(n, k, t)), 48) })).filter((l) => l.text) : [];
+    nodes.push(make({ id: path, title: n.title, path, type: n.type, absent, secret: vault.isSecret(n), subtitle: [span, n.type].filter(Boolean).join(" · "), lines }));
+  }
+  const present = new Set(nodes.map((n) => n.id));
+  for (const p of placeholders.values()) {
+    nodes.push(make({ id: p.id, title: p.title, placeholder: p.placeholder, missing: p.missing, subtitle: p.placeholder ? "no note yet" : "missing note" }));
+    present.add(p.id);
+  }
+  let kept = edges.filter((e) => present.has(e.from) && present.has(e.to));
+  let capped = false;
+  let finalNodes = nodes;
+  if (nodes.length > MAX_BOARD_NODES) {
+    const deg = new Map<string, number>();
+    for (const e of kept) { deg.set(e.from, (deg.get(e.from) ?? 0) + 1); deg.set(e.to, (deg.get(e.to) ?? 0) + 1); }
+    finalNodes = [...nodes].sort((a, b) => (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0)).slice(0, MAX_BOARD_NODES);
+    const keep = new Set(finalNodes.map((n) => n.id));
+    kept = kept.filter((e) => keep.has(e.from) && keep.has(e.to));
+    capped = true;
+  }
+  finalNodes.sort((a, b) => a.id.localeCompare(b.id));
+  return { nodes: finalNodes, edges: kept, kindCounts, capped, scopeError, at: t };
+}
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+/** "1319–1355", "from 562", or "" for undated notes. */
+function spanText(vault: Vault, n: NoteRecord): string {
+  const nt = vault.time.noteTime(n);
+  const y = (d: number) => vault.calendars.format(d, "year");
+  if (nt.start && nt.end) return `${y(nt.start.from)}–${y(nt.end.from)}`;
+  if (nt.start) return nt.history ? y(nt.start.from) : `from ${y(nt.start.from)}`;
+  if (nt.end) return `until ${y(nt.end.from)}`;
+  return "";
+}
+
+/** The board as a layout graph (sizes and edges only). */
+export function layoutGraphOf(d: BoardData): LayoutGraph {
+  return {
+    nodes: d.nodes.map((n) => ({ id: n.id, w: n.w, h: n.h })),
+    edges: d.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, role: e.role, directed: e.directed, valence: e.valence })),
+  };
+}

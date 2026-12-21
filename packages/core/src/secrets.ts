@@ -131,6 +131,20 @@ export class Redactor {
     return out;
   }
 
+  /** A board's sidecar without the pins of notes players can't see (their paths would name them). */
+  redactBoard(text: string): string {
+    let raw: any;
+    try { raw = JSON.parse(text); } catch { return text; }
+    if (raw?.pins && typeof raw.pins === "object") {
+      for (const id of Object.keys(raw.pins)) {
+        // placeholders are "?<owner>#<text>": hidden with their owner
+        const path = id.startsWith("?") ? id.slice(1, id.lastIndexOf("#") > 0 ? id.lastIndexOf("#") : undefined) : id;
+        if (this.isHiddenPath(path)) delete raw.pins[id];
+      }
+    }
+    return JSON.stringify(raw, null, 2) + "\n";
+  }
+
   /** What a link to a hidden note becomes. */
   placeholder(p: VaultPath | undefined): string {
     const n = p ? this.vault.get(p) : undefined;
@@ -345,7 +359,7 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
     if (isWorldFile(path)) { files.set(path, c.text); continue; }
     if (isSidecarPath(path)) {
       if (!owners.has(path) || r.secretAsset(path) || /\.sketch\.geojson$/i.test(path)) continue;
-      const out = /\.art\.json$/i.test(path) ? r.redactArt(c.text) : /\.scenario\.json$/i.test(path) ? r.redactScenario(path, c.text, owners.get(path)) : c.text;
+      const out = /\.art\.json$/i.test(path) ? r.redactArt(c.text) : /\.scenario\.json$/i.test(path) ? r.redactScenario(path, c.text, owners.get(path)) : /\.board\.json$/i.test(path) ? r.redactBoard(c.text) : c.text;
       if (out !== null) { files.set(path, out); if (/\.art\.json$/i.test(path)) for (const m of out.matchAll(/"src":\s*"([^"]+)"/g)) refs.add(m[1]); }
     }
   }

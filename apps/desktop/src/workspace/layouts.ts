@@ -303,9 +303,9 @@ export function clampBox(b: Box, screens: Box[]): Box {
 }
 
 /** Every pop-out of a dock clamped to the screens. */
-export function clampPopouts(dock: SerializedDockview, screens: Box[]): SerializedDockview {
+export function clampPopouts(dock: SerializedDockview, screens: Box[], fit: (b: Box) => Box = (b) => b): SerializedDockview {
   if (!dock.popoutGroups?.length) return dock;
-  return { ...dock, popoutGroups: dock.popoutGroups.map((pg) => (pg.position ? { ...pg, position: clampBox(pg.position, screens) } : pg)) };
+  return { ...dock, popoutGroups: dock.popoutGroups.map((pg) => (pg.position ? { ...pg, position: fit(clampBox(pg.position, screens)) } : pg)) };
 }
 
 /** The panels each pop-out of a dock holds, for a layout applied by moves (`dockToBuiltin` covers the grid). */

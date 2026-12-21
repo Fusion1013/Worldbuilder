@@ -32,8 +32,8 @@ export const isNotePath = (p: VaultPath) => /\.md$/i.test(p) && !p.startsWith(WB
 /** Settings files the vault keeps as text: config, schemas, calendars... */
 export const isWorldFile = (p: VaultPath) => p.startsWith(WB_FOLDER + "/") && /\.(ya?ml|json)$/i.test(p) && !p.startsWith(WB_FOLDER + "/assets/");
 
-/** Shapes and map art: text files next to the notes that own them (`*.geojson`, `*.art.json`). */
-export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
+/** Shapes, map art, scenarios and boards: text files next to the notes that own them (`*.geojson`, `*.art.json`, `*.board.json`). */
+export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json|board\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
 /** Files the vault keeps as text besides notes: world settings and sidecars. Edits to them are undoable. */
 export const isTextFile = (p: VaultPath) => isWorldFile(p) || isSidecarPath(p);
 

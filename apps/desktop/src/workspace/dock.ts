@@ -1,7 +1,8 @@
 // Docking operations over dockview's API: applying a built-in, Reveal, closing with a remembered place.
 // A panel's id is its kind for the first one and `kind:instance` for the others (`kindOf`).
-import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import { POPOUT_URL, type Box, type Builtin, type ClosedPlaces, type Dir } from "./layouts.ts";
+import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
+import { clampBox, POPOUT_URL, type Box, type Builtin, type ClosedPlaces, type Dir } from "./layouts.ts";
+import { getScreens, moveWindow, openableBox } from "./popoutWindows.ts";
 import { kindOf, PANELS, type Placement } from "./panels.ts";
 import type { PaneLayout, PanesState } from "../MapPanes.tsx";
 
@@ -153,16 +154,31 @@ export function ensureRequired(api: DockviewApi, closed: ClosedPlaces) {
 
 // ---- pop-out windows (§8)
 
-/** Open a panel in a window of its own; resolves false if the window couldn't open. */
-export function popOut(api: DockviewApi, p: IDockviewPanel, position?: Box): Promise<boolean> {
+/**
+ * Open a panel, or a whole group, in a window of its own; resolves false if the window couldn't open.
+ * `at` is a box on the screen, or a point (where a dragged tab was let go) for the window's top centre.
+ */
+export async function popOut(api: DockviewApi, item: IDockviewPanel | DockviewGroupPanel, at?: Box | { x: number; y: number }): Promise<boolean> {
   if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+  let position = at && "width" in at ? at : undefined;
+  const point = at && "x" in at ? at : undefined;
   if (!position) {
-    // over where it was, but big enough to work in
-    const r = p.group.element.getBoundingClientRect(), w = p.group.element.ownerDocument.defaultView ?? window;
+    // as big as it was, but big enough to work in: over where it was, or under the pointer
+    const el = "panels" in item ? item.element : item.group.element;
+    const r = el.getBoundingClientRect(), w = el.ownerDocument.defaultView ?? window;
     const width = Math.max(640, Math.round(r.width)), height = Math.max(480, Math.round(r.height));
-    position = { left: Math.round(w.screenX + r.left + Math.min(0, r.width - width) / 2), top: Math.round(w.screenY + r.top), width, height };
+    position = point
+      ? { left: Math.round(point.x - width / 2), top: Math.round(point.y - 12), width, height }
+      : { left: Math.round(w.screenX + r.left + Math.min(0, r.width - width) / 2), top: Math.round(w.screenY + r.top), width, height };
   }
-  return api.addPopoutGroup(p, { popoutUrl: POPOUT_URL, position });
+  // on a screen that's there, and at a place the webview can open a window at (see openableBox)
+  const want = clampBox(position, await getScreens());
+  const open = openableBox(want);
+  const first = "panels" in item ? item.panels[0] : item;
+  const ok = await api.addPopoutGroup(item, { popoutUrl: POPOUT_URL, position: open });
+  const w = first?.group.element.ownerDocument.defaultView;
+  if (ok && w && w !== window && (open.left !== want.left || open.top !== want.top)) await moveWindow(w, want.left, want.top);
+  return ok;
 }
 
 /** Move a panel from a pop-out back into the main window, where it would open. */

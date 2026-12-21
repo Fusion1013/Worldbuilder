@@ -512,6 +512,22 @@ fields:
   partners: { type: links, target: [ character ], relation: "partner" }
   children: { type: links, target: [ character ], relation: "child" }
 `,
+  board: `name: Board
+icon: link
+color: "#5c677d"
+fields:
+  scope: { type: text }
+  layout: { type: enum, values: [ auto, network, layered, circle ] }
+  mode: { type: enum, values: [ auto, map, matrix, timeline, free ] }
+  card: { type: enum, values: [ auto, card, compact ] }
+  time: { type: date }
+  labels: { type: bool }
+  mentions: { type: bool }
+  ghosts: { type: bool }
+  placeholders: { type: bool }
+  isolated: { type: bool }
+  valence-pull: { type: bool }
+`,
   alliance: `name: Alliance
 extends: relationship
 icon: link
