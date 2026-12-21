@@ -1235,3 +1235,55 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .wb-card .wb-card-head { display: flex; gap: 8px; align-items: baseline; }
 .wb-card .wb-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px 12px; font-size: 12px; margin-top: 4px; }
 .wb-card .wb-card-grid b { display: block; font-size: 14px; }
+
+/* ---- the dock (DOCKING.md, Phase 11b): dockview, in the app's colours */
+.app > main.panes.wb-dock-host { display: block; position: relative; min-height: 0; min-width: 0; }
+.wb-dock { position: absolute; inset: 0; }
+.wb-dock.dockview-theme-dark {
+  --dv-group-view-background-color: var(--panel);
+  --dv-tabs-and-actions-container-background-color: var(--bg);
+  --dv-tabs-and-actions-container-height: 28px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--panel);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--panel);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--bg);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--bg);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-separator-border: var(--line);
+  --dv-tab-divider-color: var(--line);
+  --dv-active-sash-color: var(--accent);
+  --dv-drag-over-background-color: #e0b25c26;
+  --dv-drag-over-border-color: var(--accent);
+  --dv-icon-hover-background-color: var(--panel-2);
+  --dv-border-radius: 0;
+  font: inherit;
+}
+.wb-dock .dv-tabs-and-actions-container { border-bottom: 1px solid var(--line); }
+/* the focused group: an accent line under its strip */
+.wb-dock .dv-groupview.dv-active-group > .dv-tabs-and-actions-container { box-shadow: inset 0 -2px 0 var(--accent); }
+.wb-dock-panel { height: 100%; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.wb-dock-panel > * { flex: 1 1 auto; min-height: 0; min-width: 0; }
+.wb-dock-panel > .explorer, .wb-dock-panel > .note-panel { border: 0; }
+.wb-dock-panel > .center { display: flex; align-items: center; justify-content: center; }
+.wb-tab { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px 0 10px; cursor: pointer; user-select: none; white-space: nowrap; }
+.wb-tab-icon { font-size: 11px; opacity: .75; }
+.wb-tab-close { border: 0; background: transparent; color: var(--muted); padding: 0 5px; font-size: 14px; line-height: 1; visibility: hidden; }
+.wb-tab-close:hover { color: var(--text); background: var(--panel-2); }
+.dv-tab:hover .wb-tab-close, .dv-tab.dv-active-tab .wb-tab-close { visibility: visible; }
+.wb-group-actions { display: flex; align-items: center; height: 100%; padding: 0 4px; }
+.wb-group-actions .icon { border: 0; background: transparent; color: var(--muted); padding: 0 6px; }
+.wb-group-actions .icon:hover { color: var(--text); }
+/* menus: the Window and Layout menus, a tab's menu */
+.wb-menu { position: fixed; z-index: 3000; min-width: 200px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 28px #000a; display: flex; flex-direction: column; }
+.wb-menu button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; text-align: left; padding: 4px 8px; border-radius: 5px; }
+.wb-menu button:hover:not(:disabled) { background: var(--panel-2); }
+.wb-menu button:disabled { color: var(--muted); cursor: default; }
+.wb-menu-row { position: relative; }
+.wb-menu-check { width: 12px; color: var(--accent); }
+.wb-menu-label { flex: 1; }
+.wb-menu-hint { color: var(--muted); font-size: 11px; }
+.wb-menu-sep { height: 1px; background: var(--line); margin: 4px 2px; }
+.wb-submenu { position: absolute; left: calc(100% + 2px); top: -4px; }

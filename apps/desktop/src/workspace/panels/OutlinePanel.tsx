@@ -6,7 +6,7 @@ import { WriteSidebar } from "../../write/WriteSidebar.tsx";
 import { useWs } from "../store.ts";
 
 export const OutlinePanel = memo(function OutlinePanel() {
-  const { allMaps, editorRef, filter, goMap, goSpace, info, insertLink, lastOther, layers, mapCursor, mapInfo, match, onSaveBody, openBattle, openNote, players, previewing, ranges, run, selected, setFocus, setMapCursor, setPlayers, setPropertyOf, setRanges, setStatus, setTextPrefs, setToolMode, setViewMode, setWhere, showOnTimeline, showRings, space, spaces, tabs, textPrefs, title, tool, trash, vault, version, windowDays, writing } = useWs();
+  const { allMaps, editorRef, filter, goMap, goSpace, info, insertLink, layers, mapCursor, mapInfo, match, onSaveBody, openBattle, openNote, players, previewing, ranges, reveal, run, selected, setFocus, setMapCursor, setPlayers, setPropertyOf, setRanges, setStatus, setTextPrefs, setToolMode, setWhere, showOnTimeline, showRings, space, spaces, tabs, textPrefs, title, tool, trash, vault, version, windowDays, writing } = useWs();
   return (
     previewing
     ? <aside className="note-panel"><div className="empty">Previewing what players see. Nothing can be edited while previewing.</div></aside>
@@ -17,18 +17,18 @@ export const OutlinePanel = memo(function OutlinePanel() {
         folds={textPrefs.folds} onFolds={(f) => setTextPrefs({ ...textPrefs, folds: f })}
         sections={selected && <NotePanel sectionsOnly vault={vault} version={version} path={selected} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run} onShowOnTimeline={showOnTimeline}
           mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges}
-          onShowOnMap={(pth) => { setViewMode(lastOther.current === "split" ? "split" : "map"); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
-          onOpenSpace={(sp) => { setViewMode(lastOther.current === "split" ? "split" : "map"); goSpace(sp); }} onOpenMap={(m) => { setViewMode(lastOther.current === "split" ? "split" : "map"); goMap(m); }}
+          onShowOnMap={(pth) => { reveal("map", { focus: true }); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
+          onOpenSpace={(sp) => { reveal("map", { focus: true }); goSpace(sp); }} onOpenMap={(m) => { reveal("map", { focus: true }); goMap(m); }}
           onSetProperty={(pth, k, v) => void setPropertyOf(pth, k, v)}
           onDeleteProperty={(pth, k) => void run(`Remove ${k} from ${title(pth)}`, [{ kind: "deleteProperty", path: pth, key: k }])}
           onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
           onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
-          onOpenCalc={(pth) => { openNote(pth); setViewMode("calc"); }} onShowRings={showRings} />}
+          onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} onShowRings={showRings} />}
         minimap={<Minimap vault={vault} version={version} space={space} info={mapInfo} maps={allMaps} spaces={spaces}
           onMap={(v) => { if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }} onDrill={goSpace}
           cursor={mapCursor} onCursor={setMapCursor} windowDays={windowDays} layers={layers} match={match} filterMode={filter.mode}
           path={selected} text={selected ? writing.text : null} pulse={writing.link} onOpen={openNote} onInsertLink={insertLink} onOpenTab={tabs.openTab}
-          onExpand={() => { setViewMode(lastOther.current === "split" ? "split" : "map"); if (selected) setFocus({ path: selected, nonce: Date.now() }); }}
+          onExpand={() => { reveal("map", { focus: true }); if (selected) setFocus({ path: selected, nonce: Date.now() }); }}
           run={run} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })}
           follow={textPrefs.follow} onFollow={(f) => {
             setTextPrefs({ ...textPrefs, follow: f });

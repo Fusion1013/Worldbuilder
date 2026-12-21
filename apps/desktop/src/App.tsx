@@ -4,7 +4,7 @@ import { openVault, type VaultInfo } from "./platform.ts";
 import { useVaultVersion } from "./util.ts";
 import { useWorkspaceModel, type Status, type WorkspaceProps } from "./workspace/model.ts";
 import { createWorkspaceStore, useWs, WorkspaceContext } from "./workspace/store.ts";
-import { FixedLayout } from "./workspace/FixedLayout.tsx";
+import { DockLayout } from "./workspace/DockLayout.tsx";
 import { TopBar } from "./workspace/panels/TopBar.tsx";
 import { StatusBar } from "./workspace/panels/StatusBar.tsx";
 import { Dialogs } from "./workspace/panels/Dialogs.tsx";
@@ -64,11 +64,11 @@ function Workspace(props: WorkspaceProps) {
 }
 
 const Shell = memo(function Shell() {
-  const focusMode = useWs((w) => w.focusMode && w.viewMode === "text");
+  const focusMode = useWs((w) => w.focusMode && w.textShown);
   return (
     <div className={"app" + (focusMode ? " focus-mode" : "")}>
       <TopBar />
-      <FixedLayout />
+      <DockLayout />
       <StatusBar />
       <Dialogs />
     </div>

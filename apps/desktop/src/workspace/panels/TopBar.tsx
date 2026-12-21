@@ -7,10 +7,22 @@ import { LayersPanel, LinksPanel, RangesPanel } from "../../LayersPanel.tsx";
 import { PlayersMenu } from "../../player/gm.tsx";
 import { Timeline } from "../../Timeline.tsx";
 import { isTauri } from "../../platform.ts";
-import { useWs } from "../store.ts";
+import { useWorkspaceStore, useWs } from "../store.ts";
+import { MenuButton } from "../Menu.tsx";
+import { layoutMenu, windowMenu } from "../menus.ts";
+
+/** The workspace switch: built-in arrangements (DOCKING.md §5.4, §7.2). Table and Graph are in the Window menu. */
+const WORKSPACES: [string, string, string, string][] = [
+  ["map", "Map", "Explorer, Map and Inspector", "view-map"],
+  ["timeline", "Timeline", "Explorer, Timeline and Inspector", "view-timeline"],
+  ["both", "Both", "Map above, timeline below", "view-split"],
+  ["calc", "Calc", "Calculators: population, farmland and hinterland", "view-calc"],
+  ["write", "Text", "Write the selected note: source and preview side by side, with its outline (Ctrl+Shift+E opens the Text panel)", "view-text"],
+];
 
 export const TopBar = memo(function TopBar() {
-  const { allMaps, battle, chain, compare, configErrors, currentView, drift, filter, gm, gmVersion, goMap, goSpace, hinterland, info, layers, layout, lensLbl, link, links, mapCursor, mapInfo, mapsShown, onOpenVault, panes, placedHere, players, previewing, pv, queryError, ranges, redo, selected, setAssets, setCalendarEditor, setExportOpen, setFilter, setLayers, setLinks, setPanes, setPlayers, setRanges, setSchemaEditor, setSentView, setStatus, setSwitcher, setViewMode, setWhere, space, spaces, switcher, timeErrors, title, typeCounts, undo, vault, version, viewMode } = useWs();
+  const { allMaps, applyWorkspace, battle, chain, compare, configErrors, currentView, drift, filter, gm, gmVersion, goMap, goSpace, hinterland, info, layers, layout, lensLbl, link, links, mapCursor, mapInfo, mapsShown, onOpenVault, panes, placedHere, players, previewing, pv, queryError, ranges, redo, selected, setAssets, setCalendarEditor, setExportOpen, setFilter, setLayers, setLinks, setPanes, setPlayers, setRanges, setSchemaEditor, setSentView, setStatus, setSwitcher, setWhere, space, spaces, switcher, timeErrors, title, typeCounts, undo, vault, version, workspace } = useWs();
+  const snapshot = useWorkspaceStore().getState;
   return (
     <>
       <header className="toolbar">
@@ -53,15 +65,13 @@ export const TopBar = memo(function TopBar() {
         <button onClick={() => setSchemaEditor(selected ? vault.get(selected)?.type ?? "" : "")} title="Type schemas">Types</button>
         <button onClick={() => setAssets(true)} title="Marker icons for this world">Icons</button>
         <button onClick={() => setCalendarEditor(true)} title="Calendars of this world">Calendars</button>
-        <div className="seg" role="group" aria-label="View">
-          <button className={viewMode === "map" ? "on" : ""} onClick={() => setViewMode("map")}>Map</button>
-          <button className={viewMode === "timeline" ? "on" : ""} onClick={() => setViewMode("timeline")}>Timeline</button>
-          <button className={viewMode === "split" ? "on" : ""} onClick={() => setViewMode("split")} title="Map above, timeline below">Both</button>
-          <button className={viewMode === "table" ? "on" : ""} onClick={() => setViewMode("table")} title="Notes of one type as a table" data-testid="view-table">Table</button>
-          <button className={viewMode === "graph" ? "on" : ""} onClick={() => setViewMode("graph")} title="How notes link to each other" data-testid="view-graph">Graph</button>
-          <button className={viewMode === "calc" ? "on" : ""} onClick={() => setViewMode("calc")} title="Calculators: population, farmland and hinterland" data-testid="view-calc">Calc</button>
-          <button className={viewMode === "text" ? "on" : ""} onClick={() => setViewMode("text")} title="Write the selected note: source and preview side by side (Ctrl+Shift+E)" data-testid="view-text">Text</button>
+        <div className="seg" role="group" aria-label="Workspace">
+          {WORKSPACES.map(([id, label, tip, testid]) => (
+            <button key={id} className={workspace === id ? "on" : ""} onClick={() => applyWorkspace(id)} title={tip} data-testid={testid}>{label}</button>
+          ))}
         </div>
+        <MenuButton label="Window ▾" title="Open or bring forward any panel" testid="window-menu" items={() => windowMenu(snapshot())} />
+        <MenuButton label="Layout ▾" title="The arrangement of the panels" testid="layout-menu" items={() => layoutMenu(snapshot())} />
         <PlayersMenu gm={gm} version={gmVersion} state={players} onChange={setPlayers} connected={link.connected} onSendView={() => setSentView(currentView)}
           onClosePlayer={link.close} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
         <button onClick={undo} disabled={!vault.canUndo()} title={vault.canUndo() ? `Undo: ${vault.undoLabel()} (Ctrl+Z)` : "Nothing to undo"}>Undo</button>

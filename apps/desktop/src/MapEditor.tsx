@@ -77,6 +77,8 @@ interface Props {
   paneId?: string;
   /** Only the focused pane shows the tool rail and options bar and takes keys (default true). */
   focused?: boolean;
+  /** False while another dock panel has the keyboard (DOCKING.md §5.5): no shortcuts, the rail stays. */
+  keys?: boolean;
   /** A locked pane (a reference that tools ignore): map art can't be dragged in it either. */
   paneLocked?: boolean;
   /** Other linked panes in other spaces (cross-pane snapping). */
@@ -550,6 +552,7 @@ export function MapEditor(p: Props) {
       const tg = e.target as HTMLElement | null;
       if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.tagName === "SELECT" || tg.isContentEditable)) return;
       if (tg?.closest?.(".cm-editor")) return;
+      if (props.current.keys === false && e.type === "keydown") return;
       if (e.type === "keydown" && e.key === "Escape" && (bgDrag || layerDrag)) {
         if (bgDrag) void bgEnd(false);
         else { layerDrag = null; container.classList.remove("wb-art-moving"); layersRef.current?.art.setShift(null); layersRef.current?.art.setPreview(null); }
