@@ -38,6 +38,8 @@ export const BUILTIN_ICONS: Record<string, string> = {
   tent: S(`<path d="M3 20L12 4l9 16z"/><path d="M12 20l-3-6h6z"/>`),
   cave: S(`<path d="M2 20c2-9 6-14 10-14s8 5 10 14z"/><path d="M9 20c0-4 1.5-6 3-6s3 2 3 6"/>`),
   dot: S(`<circle cx="12" cy="12" r="3" fill="#fff"/>`),
+  link: S(`<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>`),
+  rings: S(`<circle cx="9" cy="14" r="5"/><circle cx="15" cy="10" r="5"/>`),
 };
 
 export const BUILTIN_ICON_NAMES = Object.keys(BUILTIN_ICONS).sort();

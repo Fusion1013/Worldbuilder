@@ -17,6 +17,10 @@ export interface FieldDef {
   values?: string[];          // enum
   target?: string[];          // link(s): allowed note types (and their subtypes)
   relation?: string;          // label for link lines and backlinks ("ruled by")
+  /** The relation kind (RELATIONS.md §3.3) these links are: `parent`, `ally`... */
+  kind?: string;
+  /** The links point the other way: `parents` on a child is the `parent` kind from each parent to the child. */
+  inverse?: boolean;
   symmetric?: boolean;
   secret?: boolean;
   temporal?: "step" | "linear";
@@ -99,6 +103,8 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
         if (f.values !== undefined) d.values = strList(f.values);
         if (f.target !== undefined) d.target = strList(f.target);
         d.relation = str(f.relation);
+        d.kind = str(f.kind);
+        if (f.inverse === true) d.inverse = true;
         if (f.symmetric === true) d.symmetric = true;
         if (f.secret === true) d.secret = true;
         if (f.temporal === "step" || f.temporal === "linear") d.temporal = f.temporal;
@@ -301,6 +307,8 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
     set([...base, "values"], f.type === "enum" ? f.values : undefined);
     set([...base, "target"], f.type === "link" || f.type === "links" ? f.target : undefined);
     set([...base, "relation"], f.type === "link" || f.type === "links" ? f.relation : undefined);
+    set([...base, "kind"], f.type === "link" || f.type === "links" ? f.kind : undefined);
+    set([...base, "inverse"], (f.type === "link" || f.type === "links") && f.inverse ? true : undefined);
     set([...base, "symmetric"], f.symmetric || undefined);
     set([...base, "secret"], f.secret || undefined);
     set([...base, "temporal"], f.temporal);
@@ -468,16 +476,51 @@ icon: person
 color: "#3d8bd9"
 dates: { start: Born, end: Died }
 fields:
-  faction: { type: link, target: [ faction ], relation: "member of" }
+  faction: { type: link, target: [ faction ], relation: "member of", kind: member, temporal: step }
   home: { type: link, target: [ place ], relation: "lives in" }
+  parents: { type: links, target: [ character ], relation: "child of", kind: parent, inverse: true }
+  spouse: { type: links, target: [ character ], relation: "married to", kind: spouse, temporal: step }
+  lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
 `,
   faction: `name: Faction
 icon: banner
 color: "#b56576"
 dates: { start: Founded, end: Dissolved }
 fields:
-  leader: { type: link, target: [ character ], relation: "led by" }
-  enemies: { type: links, target: [ faction ], relation: "at war with", symmetric: true, line: { color: "#e63946", dash: true } }
+  leader: { type: link, target: [ character ], relation: "led by", kind: leads, inverse: true, temporal: step }
+  enemies: { type: links, target: [ faction ], relation: "at war with", kind: enemy, symmetric: true, line: { color: "#e63946", dash: true }, temporal: step }
+  allies: { type: links, target: [ faction ], relation: "allied with", kind: ally, temporal: step }
+  rivals: { type: links, target: [ faction ], relation: "rival of", kind: rival, temporal: step }
+  liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }
+`,
+  relationship: `name: Relationship
+icon: link
+color: "#6d597a"
+dates: { start: Began, end: Ended }
+fields:
+  kind: { type: text }
+  between: { type: links, relation: "between" }
+  valence: { type: number }
+`,
+  union: `name: Union
+extends: relationship
+icon: rings
+color: "#e07a9b"
+dates: { start: Married, end: Ended }
+fields:
+  kind: { type: enum, values: [ marriage, betrothal, affair ] }
+  partners: { type: links, target: [ character ], relation: "partner" }
+  children: { type: links, target: [ character ], relation: "child" }
+`,
+  alliance: `name: Alliance
+extends: relationship
+icon: link
+color: "#2a9d8f"
+`,
+  rivalry: `name: Rivalry
+extends: relationship
+icon: swords
+color: "#f4a261"
 `,
   army: `name: Army
 icon: shield

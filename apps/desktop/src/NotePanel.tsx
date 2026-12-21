@@ -6,6 +6,7 @@ import { spanLabel } from "./timeui.ts";
 import { renderDataview } from "./DataviewView.ts";
 import type { Tool } from "./MapEditor.tsx";
 import { newVersionMutations } from "./shapeedit.ts";
+import { NoteRelations } from "./NoteRelations.tsx";
 
 interface Props {
   vault: Vault;
@@ -223,6 +224,7 @@ export function NotePanel(p: Props) {
           {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
         </section>
       )}
+      {!only && <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} />}
       {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />}
     </Box>
   );
@@ -275,17 +277,28 @@ function ServicesLine({ vault, note, cursor, onOpen }: { vault: Vault; note: Not
 /** Link syntax as it reads: [[A|b]] → b, [[A#h]] → A > h, and **, *, ` marks dropped. */
 const plainLinks = (t: string) => t.replace(/!?\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]/g, (_, a: string, b?: string) => b || a.replace("#", " > ")).replace(/(\*\*|__|==|~~|`)/g, "");
 
-/** Outgoing links and backlinks. With `context` (the Text view), each backlink shows the lines that link here. */
+/** A property link that is a relation (a link field of the note's schema), listed under Relations instead. */
+const isRelationLink = (vault: Vault, n: NoteRecord, source: string) => {
+  if (!source.startsWith("property:")) return false;
+  const key = source.slice(9).split("@")[0];
+  const t = vault.schemas.field(n.type, key)?.type;
+  return t === "link" || t === "links";
+};
+
+/**
+ * Outgoing links and backlinks. With `context` (the Text view), each backlink shows the lines that link here.
+ * Links that are relations (link fields of the schema) are left to the Relations section.
+ */
 export function NoteLinks({ vault, note, onOpen, context }: { vault: Vault; note: NoteRecord; onOpen: (path: string) => void; context?: boolean }) {
   // outgoing links, with the relation their schema gives them
   const seen = new Set<string>();
-  const outgoing = note.links.filter((l) => !l.embed).map((l) => {
+  const outgoing = note.links.filter((l) => !l.embed && !isRelationLink(vault, note, l.source)).map((l) => {
     const key = l.source.startsWith("property:") ? l.source.slice(9) : null;
     const rel = key ? vault.schemas.field(note.type, key)?.relation ?? key : null;
     return { l, rel };
   }).filter(({ l, rel }) => { const k = l.target.toLowerCase() + "|" + rel; if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((a, b) => (a.rel ? 0 : 1) - (b.rel ? 0 : 1));
-  const backlinks = vault.backlinks(note.path).map((b) => {
+  const backlinks = vault.backlinks(note.path).filter((b) => b.links.some((l) => vault.resolve(l.target) === note.path && !isRelationLink(vault, b, l.source))).map((b) => {
     const rels = b.links.filter((l) => l.source.startsWith("property:") && vault.resolve(l.target) === note.path)
       .map((l) => vault.schemas.field(b.type, l.source.slice(9))?.relation ?? l.source.slice(9));
     return { b, rel: [...new Set(rels)].join(", ") };

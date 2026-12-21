@@ -1,0 +1,8 @@
+name: Relationship
+icon: link
+color: "#6d597a"
+dates: { start: Began, end: Ended }
+fields:
+  kind: { type: text }
+  between: { type: links, relation: "between" }
+  valence: { type: number }

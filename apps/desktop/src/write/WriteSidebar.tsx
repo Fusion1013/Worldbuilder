@@ -13,6 +13,7 @@ import {
 } from "@worldbuilder/core";
 import { PropertiesForm } from "../PropertiesForm.tsx";
 import { NoteLinks } from "../NotePanel.tsx";
+import { NoteRelations } from "../NoteRelations.tsx";
 
 interface Props {
   vault: Vault;
@@ -40,7 +41,7 @@ interface Props {
   onFolds?: (f: Record<string, boolean>) => void;
 }
 
-const DEFAULT_FOLDS: Record<string, boolean> = { properties: false, outline: false, links: false, mentions: true, sections: true };
+const DEFAULT_FOLDS: Record<string, boolean> = { properties: false, outline: false, relations: false, links: false, mentions: true, sections: true };
 
 export function WriteSidebar(p: Props) {
   const note = p.path ? p.vault.get(p.path) : undefined;
@@ -62,6 +63,7 @@ export function WriteSidebar(p: Props) {
         <PropertiesForm vault={p.vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onOpen={p.onOpen}
           onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />)}
       {fold("outline", "Outline", <Outline text={text} line={p.line ?? 1} editor={p.editor} />)}
+      {fold("relations", "Relations", <NoteRelations vault={p.vault} note={note} cursor={p.cursor} onOpen={p.onOpen} />)}
       {fold("links", "Links", <NoteLinks vault={p.vault} note={note} onOpen={p.onOpen} context />)}
       {fold("mentions", "Unlinked mentions", <Mentions vault={p.vault} version={p.version} path={note.path} run={p.run} onOpen={p.onOpen} />)}
       {p.sections && fold("sections", "Timeline, shape and players", p.sections)}

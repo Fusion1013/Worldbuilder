@@ -14,6 +14,8 @@ import { parseSketches, SKETCH_KEY, type SketchFile } from "./edit/sketch.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import type { Place } from "./types.ts";
 import { POPULATION_PATH, parsePopulationProfile, type PopulationProfile } from "./population/profile.ts";
+import { parseRelations, RELATIONS_PATH, type RelationRegistry } from "./relations/registry.ts";
+import { buildRelationGraph, type RelationGraph } from "./relations/graph.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
 import { compileWhere, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, splitClause } from "./where.ts";
@@ -119,6 +121,9 @@ export class Vault {
   environment: Vocabulary = parseEnvironment(null);
   /** The population calculator's profile (`_worldbuilder/calc/population.yaml`, or the starter one). */
   population: PopulationProfile = parsePopulationProfile(null);
+  /** Relation kinds (`_worldbuilder/relations.yaml` over the built-in ones, RELATIONS.md §3.3). */
+  relations: RelationRegistry = parseRelations(null);
+  private relationCache: { version: number; graphs: Map<string, RelationGraph> } = { version: -1, graphs: new Map() };
   time!: TimeEngine;
   /** Calendarium's settings file, read when the vault opens (dot-folders aren't watched). */
   calendarium: { path: string; text: string } | null = null;
@@ -320,6 +325,7 @@ export class Vault {
     this.calendars = new CalendarSet(defs, this.config.defaultCalendar, calErrors);
     this.environment = parseEnvironment(this.files.get(ENVIRONMENT_PATH)?.text ?? null);
     this.population = parsePopulationProfile(this.files.get(POPULATION_PATH)?.text ?? null);
+    this.relations = parseRelations(this.files.get(RELATIONS_PATH)?.text ?? null);
     this.time = this.makeTime();
     if (reparse && prevDefault !== this.defaultSpace) for (const n of [...this.notes.values()]) this.setRecord(n.path, n);
   }
@@ -944,6 +950,39 @@ export class Vault {
   resolveAsset(ref: string): VaultPath | undefined {
     const t = ref.replace(/^!?\[\[/, "").replace(/\]\]$/, "").split("|")[0].trim().replace(/^\/+/, "").toLowerCase();
     return this.assets.get(t) ?? this.assets.get("name:" + t.split("/").pop());
+  }
+
+  // ---------- relations (RELATIONS.md) ----------
+
+  /** Every typed relation as of t (null: timeless). Cached per vault version; the last few times are kept. */
+  relationGraph(t: Cursor = null): RelationGraph {
+    if (this.relationCache.version !== this.version) this.relationCache = { version: this.version, graphs: new Map() };
+    const key = String(t);
+    const graphs = this.relationCache.graphs;
+    let g = graphs.get(key);
+    if (!g) {
+      g = buildRelationGraph(this, t);
+      graphs.set(key, g);
+      if (graphs.size > 8) graphs.delete(graphs.keys().next().value!);
+    }
+    return g;
+  }
+
+  /** Problems with relation settings: relations.yaml, and schema fields naming a kind it doesn't have. */
+  relationErrors(): string[] {
+    const out = [...this.relations.errors];
+    for (const type of this.schemas.types()) {
+      for (const f of this.schemas.byType.get(type)!.fields) {
+        if (f.kind && !this.relations.kinds.has(f.kind)) out.push(`types/${type}.yaml: field ${f.name}: no relation kind "${f.kind}"`);
+      }
+    }
+    return out;
+  }
+
+  /** Is this property of a note GM-only because of the relation kind its schema field gives it? */
+  secretByKind(type: string, key: string): boolean {
+    const k = this.schemas.field(type, key)?.kind;
+    return !!k && this.relations.kinds.get(k)?.secret === true;
   }
 
   backlinks(path: VaultPath): NoteRecord[] {

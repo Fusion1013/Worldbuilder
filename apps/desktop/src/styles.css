@@ -292,6 +292,16 @@ button.linkish:disabled { color: var(--muted); text-decoration: none; cursor: de
 .note-time h3 { margin: 4px 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .time-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 1px 0; }
 .time-row .link { padding: 0 6px; }
+.note-relations .rel-group h4 { margin: 6px 0 2px; font-size: 11px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.note-relations .rel-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.note-relations .rel-row .rel { margin-right: 0; }
+.note-relations .rel-row .rel::after { content: ""; }
+.note-relations .rel-row.derived .rel { font-style: italic; }
+.note-relations .rel-row > .muted { font-size: 11px; }
+.note-relations .link.placeholder { font-style: italic; }
+.note-relations .rel-note { font-size: 11px; }
+.note-relations .rel-when { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.write-sidebar .note-relations { border-top: 0; padding-top: 0; }
 
 .cm-dv { margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--panel-2); border-radius: 4px; font-size: 12.5px; cursor: default; white-space: normal; }
 .cm-dv table { border-collapse: collapse; width: 100%; }

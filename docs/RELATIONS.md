@@ -793,7 +793,7 @@ Phases sized like the existing PHASE docs. Each phase is usable on its own.
 
 | Phase | Scope | Result |
 |---|---|---|
-| **R1. Relation model** | Registry and `relations.yaml`, `kind` on schema fields, property and relationship-note extractors, RelationGraph at T, placeholders, Relations section in the note panel | Relations exist as a first-class model; nothing new to look at yet except the note panel |
+| **R1. Relation model** *(built: [PHASER1.md](PHASER1.md))* | Registry and `relations.yaml`, `kind` on schema fields, property and relationship-note extractors, RelationGraph at T, placeholders, Relations section in the note panel | Relations exist as a first-class model; nothing new to look at yet except the note panel |
 | **R2. Boards and auto layout** | Board notes and `.board.json`, BoardView, elkjs worker, network, layered and circle layouts, scoring, pins, stable re-layout, cards, replace `GraphView` | The house connections canvas can be rebuilt as a live board |
 | **R3. Family layout** | Union nodes, generations and time axis, house clusters, birth order, orthogonal routing, linked copies, collapse, derived siblings and in-laws, quick actions and keyboard entry | The noble houses canvas can be rebuilt and kept up to date easily |
 | **R4. Map anchored mode** | Anchor rules, Unplaced tray, aggregation and stacks, arcs and bundling, choropleth, Relations layer on maps, editing on the map | Relations visible on the world map at any date |

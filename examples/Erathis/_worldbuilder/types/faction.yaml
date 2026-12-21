@@ -3,5 +3,8 @@ icon: banner
 color: "#b56576"
 dates: { start: Founded, end: Dissolved }
 fields:
-  leader: { type: link, target: [ character ], relation: "led by" }
-  enemies: { type: links, target: [ faction ], relation: "at war with", symmetric: true, line: { color: "#e63946", dash: true } }
+  leader: { type: link, target: [ character ], relation: "led by", kind: leads, inverse: true, temporal: step }
+  enemies: { type: links, target: [ faction ], relation: "at war with", kind: enemy, symmetric: true, line: { color: "#e63946", dash: true }, temporal: step }
+  allies: { type: links, target: [ faction ], relation: "allied with", kind: ally, temporal: step }
+  rivals: { type: links, target: [ faction ], relation: "rival of", kind: rival, temporal: step }
+  liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }

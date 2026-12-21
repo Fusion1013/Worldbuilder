@@ -1,0 +1,4 @@
+name: Alliance
+extends: relationship
+icon: link
+color: "#2a9d8f"

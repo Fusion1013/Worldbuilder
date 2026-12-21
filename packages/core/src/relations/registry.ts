@@ -1,0 +1,176 @@
+/**
+ * The relation registry (RELATIONS.md §3.3): the kinds of relation a world knows (`parent`, `spouse`,
+ * `ally`, `vassal`…) and their categories. Built-in kinds work with no setup; the world's
+ * `_worldbuilder/relations.yaml` adds kinds or changes built-in ones key by key.
+ */
+import { parse as parseYaml } from "yaml";
+import { WB_FOLDER } from "../world.ts";
+
+export const RELATIONS_PATH = `${WB_FOLDER}/relations.yaml`;
+
+/** How layouts treat a kind (RELATIONS.md §6): a generation step, a union node, a group, a hierarchy. */
+export const LAYOUT_ROLES = ["descent", "union", "cluster", "hierarchy", "none"] as const;
+export type LayoutRole = (typeof LAYOUT_ROLES)[number];
+
+export interface RelationCategory { id: string; label: string; color?: string }
+
+export interface EdgeStyle { color?: string; dash?: boolean; width?: number }
+
+export interface RelationKind {
+  id: string;
+  /** Read from the first end: "parent of". */
+  label: string;
+  /** Read from the second end: "child of". None for symmetric kinds. */
+  inverse?: string;
+  symmetric: boolean;
+  category: string;
+  /** -3 (war) to 3 (sworn alliance). */
+  valence?: number;
+  layout: LayoutRole;
+  style: EdgeStyle;
+  /** A badge on the first end's card while the relation holds (`crown`). */
+  badge?: string;
+  /** For `union` kinds: the word a union note's `kind:` uses for it (marriage, affair). */
+  unionKind?: string;
+  /** Holds for good once both ends exist (a parent stays a parent after death). Otherwise it holds while both exist. */
+  lasting: boolean;
+  /** GM-only wherever it is written. */
+  secret: boolean;
+  /** Variants a relation of this kind can have (biological, adoptive…). */
+  variants: string[];
+  /** Only computed, never written (siblings). */
+  derived: boolean;
+  /** Made up from a schema field with no `kind` (its key and `relation` label). */
+  auto?: boolean;
+}
+
+export interface RelationRegistry {
+  categories: Map<string, RelationCategory>;
+  kinds: Map<string, RelationKind>;
+  /** Suggestions for `reasons` on relationship notes. */
+  reasons: string[];
+  /** Relationship note type → the kind its notes are when they don't say (`union` → spouse). */
+  noteKinds: Map<string, string>;
+  errors: string[];
+}
+
+/** The built-in kinds, as a world's relations.yaml would write them. */
+export const STARTER_RELATIONS = `# Relation kinds (RELATIONS.md §3.3). Change a built-in kind key by key, or add your own.
+categories:
+  kinship: { label: Kinship, color: "#8d99ae" }
+  romance: { label: Romance, color: "#e07a9b" }
+  membership: { label: Membership, color: "#6c757d" }
+  political: { label: Political, color: "#457b9d" }
+  economic: { label: Economic, color: "#e9c46a" }
+  military: { label: Military, color: "#e63946" }
+  other: { label: Other, color: "#adb5bd" }
+
+kinds:
+  parent: { label: "parent of", inverse: "child of", category: kinship, layout: descent, lasting: true, variants: [ biological, adoptive, foster, claimed ] }
+  sibling: { label: "sibling of", symmetric: true, category: kinship, lasting: true, derived: true }
+  spouse: { label: "married to", symmetric: true, category: kinship, layout: union, union-kind: marriage }
+  betrothed: { label: "betrothed to", symmetric: true, category: kinship, layout: union, union-kind: betrothal }
+  lover: { label: "lover of", symmetric: true, category: romance, layout: union, union-kind: affair, style: { dash: true } }
+  member: { label: "member of", inverse: "has member", category: membership, layout: cluster }
+  leads: { label: "leads", inverse: "led by", category: membership }
+  holds: { label: "holds", inverse: "held by", category: political, badge: crown }
+  ally: { label: "allied with", symmetric: true, category: political, valence: 2, style: { color: "#2a9d8f" } }
+  rival: { label: "rival of", symmetric: true, category: political, valence: -1, style: { color: "#f4a261", dash: true } }
+  enemy: { label: "at war with", symmetric: true, category: military, valence: -3, style: { color: "#e63946", dash: true, width: 3 } }
+  vassal: { label: "vassal of", inverse: "liege of", category: political, layout: hierarchy }
+  trade: { label: "trades with", symmetric: true, category: economic, valence: 1 }
+  related: { label: "related to", symmetric: true, category: other }
+
+reasons: [ ideals, history, trade, religion, territory, blood, honor ]
+
+# relationship note types, and the kind their notes are when they have no kind: property
+note-kinds:
+  relationship: related
+  union: spouse
+  alliance: ally
+  rivalry: rival
+  vassalage: vassal
+`;
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const strList = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).filter((x) => typeof x === "string" || typeof x === "number").map((x) => String(x).trim()).filter(Boolean);
+
+function readInto(reg: RelationRegistry, raw: any, file: string) {
+  if (!raw || typeof raw !== "object") return;
+  if (raw.categories && typeof raw.categories === "object") {
+    for (const [id, c] of Object.entries<any>(raw.categories)) {
+      const prev = reg.categories.get(id);
+      reg.categories.set(id, { id, label: str(c?.label) ?? prev?.label ?? id, color: str(c?.color) ?? prev?.color });
+    }
+  }
+  if (raw.kinds && typeof raw.kinds === "object") {
+    for (const [id, k] of Object.entries<any>(raw.kinds)) {
+      if (!k || typeof k !== "object") { reg.errors.push(`${file}: kind ${id} should be a map of settings`); continue; }
+      const prev = reg.kinds.get(id);
+      const has = (key: string) => key in k;
+      const layout = str(k.layout);
+      if (layout && !(LAYOUT_ROLES as readonly string[]).includes(layout)) reg.errors.push(`${file}: kind ${id}: unknown layout "${layout}" (use ${LAYOUT_ROLES.join(", ")})`);
+      const valence = num(k.valence);
+      if (has("valence") && (valence === undefined || valence < -3 || valence > 3)) reg.errors.push(`${file}: kind ${id}: valence should be a number from -3 to 3`);
+      const symmetric = has("symmetric") ? k.symmetric === true : prev?.symmetric ?? false;
+      const style = k.style && typeof k.style === "object" ? { color: str(k.style.color), dash: k.style.dash === true ? true : undefined, width: num(k.style.width) } : undefined;
+      const kind: RelationKind = {
+        id,
+        label: str(k.label) ?? prev?.label ?? id,
+        inverse: symmetric ? undefined : has("inverse") ? str(k.inverse) : prev?.inverse,
+        symmetric,
+        category: str(k.category) ?? prev?.category ?? "other",
+        valence: has("valence") ? (valence !== undefined ? Math.max(-3, Math.min(3, valence)) : undefined) : prev?.valence,
+        layout: layout && (LAYOUT_ROLES as readonly string[]).includes(layout) ? layout as LayoutRole : prev?.layout ?? "none",
+        style: style ? { ...prev?.style, ...Object.fromEntries(Object.entries(style).filter(([, v]) => v !== undefined)) } : prev?.style ?? {},
+        badge: has("badge") ? str(k.badge) : prev?.badge,
+        unionKind: has("union-kind") ? str(k["union-kind"]) : prev?.unionKind,
+        lasting: has("lasting") ? k.lasting === true : prev?.lasting ?? false,
+        secret: has("secret") ? k.secret === true : prev?.secret ?? false,
+        variants: has("variants") ? strList(k.variants) : prev?.variants ?? [],
+        derived: has("derived") ? k.derived === true : prev?.derived ?? false,
+      };
+      if (!reg.categories.has(kind.category)) reg.errors.push(`${file}: kind ${id}: no category "${kind.category}"`);
+      reg.kinds.set(id, kind);
+    }
+  }
+  if (raw.reasons !== undefined) reg.reasons = strList(raw.reasons);
+  if (raw["note-kinds"] && typeof raw["note-kinds"] === "object") {
+    for (const [type, k] of Object.entries<any>(raw["note-kinds"])) { const s = str(k); if (s) reg.noteKinds.set(type, s); else reg.noteKinds.delete(type); }
+  }
+}
+
+/** The registry: the built-in kinds, with the world's relations.yaml (if any) laid over them. */
+export function parseRelations(text: string | null): RelationRegistry {
+  const reg: RelationRegistry = { categories: new Map(), kinds: new Map(), reasons: [], noteKinds: new Map(), errors: [] };
+  readInto(reg, parseYaml(STARTER_RELATIONS), "built-in relations");
+  if (text !== null && text.trim()) {
+    let raw: unknown;
+    try { raw = parseYaml(text); } catch (e) { reg.errors.push("relations.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return reg; }
+    readInto(reg, raw, "relations.yaml");
+  }
+  for (const [type, k] of reg.noteKinds) if (!reg.kinds.has(k)) reg.errors.push(`relations.yaml: note-kinds ${type}: no kind "${k}"`);
+  return reg;
+}
+
+/**
+ * The kind a word names: a kind id, a union word (`marriage` → spouse), or a label ("allied with").
+ * Case is ignored.
+ */
+export function findKind(reg: RelationRegistry, word: string): RelationKind | undefined {
+  const w = word.trim().toLowerCase();
+  if (!w) return undefined;
+  const direct = reg.kinds.get(w) ?? [...reg.kinds.values()].find((k) => k.id.toLowerCase() === w);
+  if (direct) return direct;
+  return [...reg.kinds.values()].find((k) => k.unionKind?.toLowerCase() === w)
+    ?? [...reg.kinds.values()].find((k) => k.label.toLowerCase() === w || k.inverse?.toLowerCase() === w);
+}
+
+/** A kind made up for a link field without `kind`: its key, and its `relation` label on both ends. */
+export function autoKind(key: string, label: string | undefined, symmetric: boolean, line?: { color?: string; dash?: boolean }, category = "other"): RelationKind {
+  return {
+    id: key, label: label ?? key, symmetric, category, layout: "none",
+    style: { color: line?.color, dash: line?.dash || undefined }, lasting: false, secret: false, variants: [], derived: false, auto: true,
+  };
+}

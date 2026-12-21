@@ -117,7 +117,7 @@ export class Redactor {
     for (const k of Object.keys(n.data)) {
       const base = k.includes("@") ? k.slice(0, k.indexOf("@")) : k;
       if (envSecret.has(base)) { out.add(k); continue; }
-      const secret = this.vault.schemas.field(n.type, base)?.secret === true || this.vault.config.secretProperties.includes(base);
+      const secret = this.vault.schemas.field(n.type, base)?.secret === true || this.vault.config.secretProperties.includes(base) || this.vault.secretByKind(n.type, base);
       if (secret && !reveal) out.add(k);
       if (this.info.cutoff !== null && k.includes("@")) {
         const d = this.vault.time.noteTime(n).changes.get(base)?.find((x) => x.key === k);

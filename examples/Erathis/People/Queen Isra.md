@@ -5,6 +5,10 @@ aliases:
   - The Tide Queen
 home: "[[Palace of Varn]]"
 faction: "[[House Aldor]]"
+parents:
+  - "[[Prince Aldwin]]"
+  - "[[Lady Maren]]"
+lovers@1030: "[[Lord Cerrin]]"
 ---
 # Queen Isra
 

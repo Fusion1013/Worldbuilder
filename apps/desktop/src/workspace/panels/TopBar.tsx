@@ -58,7 +58,7 @@ export const TopBar = memo(function TopBar() {
         Previewing what players see: {lensLbl}{pv ? "" : " (building…)"}. Nothing can be edited while previewing.
         <button onClick={() => setPlayers({ ...players, preview: false })}>Stop preview</button>
       </div>}
-      {configErrors.length > 0 && <div className="banner warn slim">_worldbuilder/config.yaml: {configErrors.join("; ")}</div>}
+      {configErrors.length > 0 && <div className="banner warn slim">World settings: {configErrors.join("; ")}</div>}
       {timeErrors.length > 0 && <div className="banner warn slim">Time settings: {timeErrors.join("; ")}</div>}
       {drift.length > 0 && <div className="banner warn slim">Calendarium's {drift.map((d) => d.name).join(", ")} changed since it was imported. <button onClick={() => setCalendarEditor(true)}>Review in Calendars</button></div>}
     </>

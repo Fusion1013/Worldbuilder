@@ -1,0 +1,9 @@
+name: Union
+extends: relationship
+icon: rings
+color: "#e07a9b"
+dates: { start: Married, end: Ended }
+fields:
+  kind: { type: enum, values: [ marriage, betrothal, affair ] }
+  partners: { type: links, target: [ character ], relation: "partner" }
+  children: { type: links, target: [ character ], relation: "child" }

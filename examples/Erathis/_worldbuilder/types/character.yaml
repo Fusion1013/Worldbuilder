@@ -3,5 +3,8 @@ icon: person
 color: "#3d8bd9"
 dates: { start: Born, end: Died }
 fields:
-  faction: { type: link, target: [ faction ], relation: "member of" }
+  faction: { type: link, target: [ faction ], relation: "member of", kind: member, temporal: step }
   home: { type: link, target: [ place ], relation: "lives in" }
+  parents: { type: links, target: [ character ], relation: "child of", kind: parent, inverse: true }
+  spouse: { type: links, target: [ character ], relation: "married to", kind: spouse, temporal: step }
+  lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }

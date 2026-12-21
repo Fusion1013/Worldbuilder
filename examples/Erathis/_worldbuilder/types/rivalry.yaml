@@ -1,0 +1,4 @@
+name: Rivalry
+extends: relationship
+icon: swords
+color: "#f4a261"
