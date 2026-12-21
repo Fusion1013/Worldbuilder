@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { compileQuery, ENVIRONMENT_PATH, newNoteText, parseBox, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue } from "@worldbuilder/core";
+import { compileQuery, ENVIRONMENT_PATH, fillTemplate, newNoteText, parseBox, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue } from "@worldbuilder/core";
 import { rewrite, shapeIssues } from "./editor/checks.ts";
 import {
   AlignMenu, compareDates, extentMutation, LAYOUTS, MAIN, NO_PANES, OverlayBlend, PaneHeader, othersOf, paneBus, parentPaneOf, useFootprint, usePaneLinks, withLayout,
@@ -415,8 +415,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
     if (tpl) {
       const tp = vault.resolve(tpl.replace(/\.md$/i, "")) ?? vault.resolve(tpl);
       const tn = tp ? vault.get(tp) : undefined;
-      if (tn) body = tn.text.replace(/\{\{\s*title\s*\}\}|<%\s*tp\.file\.title\s*%>/g, name).replace(/\{\{\s*date\s*\}\}/g, new Date().toISOString().slice(0, 10))
-        .replace(/\{\{\s*world-date\s*\}\}/g, worldDate).replace(/\{\{\s*space\s*\}\}/g, req.space ?? "").replace(/\{\{\s*x\s*\}\}/g, String(req.x ?? "")).replace(/\{\{\s*y\s*\}\}/g, String(req.y ?? ""));
+      if (tn) body = fillTemplate(tn.text, { title: name, date: new Date().toISOString().slice(0, 10), "world-date": worldDate, space: req.space ?? "", x: String(req.x ?? ""), y: String(req.y ?? "") });
       else setStatus({ text: `The ${type} template "${tpl}" wasn't found; created a plain note`, kind: "error" });
     }
     setNewNote(null);
@@ -696,7 +695,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             ? <div className="text-view read">{selected ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} /> : <div className="tv-empty"><p>Pick a note in the list.</p></div>}</div>
             : <TextView vault={vault} version={version} path={selected} onOpen={openNote} onSaveBody={onSaveBody} onNewNote={() => setNewNote({})} onGoTo={() => setSwitcher(true)}
                 onShowOnMap={(pth) => { setViewMode(lastOther.current === "split" ? "split" : "map"); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
-                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} />)}
+                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} worldDate={mapCursor === null ? null : vault.calendars.format(Math.floor(mapCursor))} />)}
           {(viewMode === "table" || viewMode === "graph") && (
             <div className="map-col">
               {viewMode === "table"

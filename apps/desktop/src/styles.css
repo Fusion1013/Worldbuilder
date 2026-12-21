@@ -865,3 +865,30 @@ details.callout > summary { cursor: pointer; }
 .md-block { border-radius: 3px; }
 .md-block.active { box-shadow: -10px 0 0 -7px var(--accent); }
 .tv-preview .md-block { cursor: text; }
+
+/* ---------- Phase 9b: the Text view's toolbar and insert menu ---------- */
+.tv-toolbar { display: flex; gap: 6px; align-items: center; padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0; overflow: hidden; flex: 0 0 auto; }
+.tb-group { display: flex; gap: 2px; align-items: center; flex: 0 0 auto; padding-right: 6px; border-right: 1px solid var(--line); }
+.tb-group:last-of-type { border-right: 0; }
+.tb-btn { min-width: 28px; height: 26px; padding: 0 6px; background: transparent; border-color: transparent; line-height: 1; white-space: nowrap; }
+.tb-btn:hover:not(:disabled) { background: var(--panel-2); border-color: var(--line); }
+.tb-btn.on { background: #3a3220; border-color: var(--accent); color: var(--accent); }
+.tb-btn mark { background: none; color: inherit; border-bottom: 3px solid #b8902f; padding: 0 1px; }
+.tb-btn code { font-size: 11px; }
+.tb-heading { height: 26px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: inherit; padding: 0 4px; }
+.insert-menu { position: fixed; z-index: 1000; width: 290px; max-height: 360px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid #4a525c; border-radius: 8px; box-shadow: 0 8px 28px #0009; }
+.insert-menu input { margin: 6px; padding: 5px 8px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.im-list { overflow: auto; padding: 0 4px 6px; }
+.im-section { padding: 6px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.im-item { display: flex; justify-content: space-between; gap: 10px; padding: 4px 8px; border-radius: 5px; cursor: pointer; }
+.im-item > .muted { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.im-item.on { background: #3a3220; }
+.im-none { padding: 6px 8px; }
+/* CodeMirror's completion popup (the / menu), in the app's colours */
+.tv-cm .cm-tooltip { background: var(--panel); border: 1px solid #4a525c; border-radius: 8px; box-shadow: 0 8px 28px #0009; color: var(--text); }
+.tv-cm .cm-tooltip.cm-tooltip-autocomplete > ul { font-family: system-ui, "Segoe UI", sans-serif; max-height: 22em; min-width: 260px; }
+.tv-cm .cm-tooltip-autocomplete > ul > li { padding: 3px 10px !important; }
+.tv-cm .cm-tooltip-autocomplete > ul > li[aria-selected] { background: #3a3220; color: var(--text); }
+.tv-cm .cm-tooltip-autocomplete completion-section { padding: 6px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom: 0; }
+.tv-cm .cm-completionDetail { float: right; margin-left: 16px; color: var(--muted); font-style: normal; font-size: 11px; }
+.tv-cm .cm-completionIcon { display: none; }

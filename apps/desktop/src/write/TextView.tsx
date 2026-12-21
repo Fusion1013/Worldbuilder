@@ -5,11 +5,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorView, basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
-import { splitNote, wordCount, type Vault } from "@worldbuilder/core";
+import { undoDepth, redoDepth } from "@codemirror/commands";
+import { formatAt, splitNote, wordCount, type Vault } from "@worldbuilder/core";
 import { colorOf } from "../mapstyle.ts";
 import { Markdown, type MdContext } from "../markdown/render.tsx";
 import { saveLabel, useNoteEditor, type SaveFn } from "./useNoteEditor.ts";
 import { syncPreviewToSource, syncSourceToPreview } from "./scrollsync.ts";
+import { formatKeymap, pasteLinks } from "./formatting.ts";
+import { insertEntries, slashMenu } from "./inserts.ts";
+import { NO_FORMAT, Toolbar, type ToolbarState } from "./Toolbar.tsx";
 
 export type TextLayout = "split" | "source" | "preview";
 export interface TextPrefs { layout: TextLayout; ratio: number; sync: boolean }
@@ -27,6 +31,8 @@ interface Props {
   onTrash: (path: string) => void;
   prefs: TextPrefs;
   onPrefs: (p: TextPrefs) => void;
+  /** The time cursor's date in the vault's calendar, for the World date insert (null: no cursor). */
+  worldDate: string | null;
 }
 
 const LAYOUTS: [TextLayout, string, string][] = [
@@ -89,12 +95,27 @@ function NoteWriter(p: Props & { path: string }) {
     textTimer.current = setTimeout(() => setText(t), PREVIEW_DELAY);
   }, []);
 
+  // the toolbar's pressed buttons follow the cursor
+  const [fmt, setFmt] = useState<ToolbarState>(NO_FORMAT);
+  const fmtKey = useRef("");
+  // the insert menu's entries, read fresh each time a menu opens
+  const env = useRef({ vault, path: p.path, worldDate: p.worldDate });
+  env.current = { vault, path: p.path, worldDate: p.worldDate };
+  const entries = useCallback(() => insertEntries(env.current), []);
+
   const ed = useNoteEditor({
     path: p.path, body, onSave: p.onSaveBody, onChange,
     extensions: () => [
-      basicSetup, markdown(), EditorView.lineWrapping,
+      formatKeymap(), basicSetup, markdown(), EditorView.lineWrapping, pasteLinks, slashMenu(entries),
       EditorView.contentAttributes.of({ spellcheck: "true", "aria-label": "Note text" }),
-      EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged) setLine(u.state.doc.lineAt(u.state.selection.main.head).number); }),
+      EditorView.updateListener.of((u) => {
+        if (!u.selectionSet && !u.docChanged) return;
+        const head = u.state.selection.main.head;
+        setLine(u.state.doc.lineAt(head).number);
+        const f: ToolbarState = { ...formatAt(u.state.doc.toString(), head), undo: undoDepth(u.state), redo: redoDepth(u.state) };
+        const k = JSON.stringify(f);
+        if (k !== fmtKey.current) { fmtKey.current = k; setFmt(f); }
+      }),
     ],
   });
 
@@ -212,6 +233,7 @@ function NoteWriter(p: Props & { path: string }) {
           <button onClick={ed.takeTheirs}>Use the other version</button>
         </div>
       )}
+      {layout !== "preview" && <Toolbar view={() => ed.view.current} state={fmt} entries={entries} />}
       <div ref={box} className={`tv-split layout-${layout}` + (stacked ? " stacked" : "")}>
         <div className="tv-source" style={srcStyle} hidden={layout === "preview"}>
           <div ref={ed.host} className="tv-cm" data-testid="tv-source" />
