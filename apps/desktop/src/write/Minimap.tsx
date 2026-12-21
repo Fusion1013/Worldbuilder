@@ -10,6 +10,7 @@ import { mentionsOf, onMap, type Cursor, type MapInfo, type Mutation, type NoteR
 import { MapView, type LayerState, type LinkSettings } from "../MapView.tsx";
 import { MapEditor } from "../MapEditor.tsx";
 import { toLL, type MapHandle } from "../mapcoords.ts";
+import { docOff, docOn, winOff, winOn } from "../workspace/windows.ts";
 
 interface Props {
   vault: Vault;
@@ -112,16 +113,16 @@ export function Minimap(p: Props) {
       if (dragging) setGhost({ title, x: ev.clientX, y: ev.clientY });
     };
     const up = (ev: MouseEvent) => {
-      document.removeEventListener("mousemove", move);
-      document.removeEventListener("mouseup", up);
+      docOff("mousemove", move);
+      docOff("mouseup", up);
       handle?.map.dragging.enable();
       setGhost(null);
       if (!dragging) { if (alt) p.onInsertLink(path); else if (ctrl && p.onOpenTab) p.onOpenTab(path); else p.onOpen(path); return; }
       const over = document.elementFromPoint(ev.clientX, ev.clientY);
       if (over?.closest(".tv-cm")) p.onInsertLink(path, { x: ev.clientX, y: ev.clientY });
     };
-    document.addEventListener("mousemove", move);
-    document.addEventListener("mouseup", up);
+    docOn("mousemove", move);
+    docOn("mouseup", up);
   };
 
   // ---- the height: drag the bottom edge
@@ -131,9 +132,9 @@ export function Minimap(p: Props) {
     const max = Math.max(160, (box.current?.closest(".write-sidebar")?.clientHeight ?? 600) * 0.6);
     let h = h0;
     const move = (ev: PointerEvent) => { h = Math.round(Math.max(120, Math.min(max, h0 + ev.clientY - y0))); if (box.current) box.current.style.height = h + "px"; };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); p.onHeight(h); };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    const up = () => { winOff("pointermove", move); winOff("pointerup", up); p.onHeight(h); };
+    winOn("pointermove", move);
+    winOn("pointerup", up);
   };
 
   const date = p.cursor === null ? "No date" : vault.calendars.format(Math.floor(p.cursor));

@@ -17,6 +17,7 @@ import { DopeSheet, snapOf, type KeySel } from "./DopeSheet.tsx";
 import { compileFor, CONFIG, download, linkPath, narrative, promoteUnitMutations, saveMutation, setupMutations, sideColor, sideName, suggestSides, type Run } from "./common.ts";
 import { summarySvg, svgToPng } from "./summary.ts";
 import { parseDocument } from "yaml";
+import { winOff, winOn } from "../workspace/windows.ts";
 
 type MapTool = "select" | "unit" | "path" | "area" | "arrow" | "moment" | "poi";
 const TOOLS: [MapTool, string, string][] = [
@@ -406,13 +407,13 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
     container.addEventListener("pointerdown", down, true);
     container.addEventListener("mousedown", md, true);
     container.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    winOn("pointerup", up);
     container.addEventListener("dblclick", dbl, true);
     return () => {
       container.removeEventListener("pointerdown", down, true);
       container.removeEventListener("mousedown", md, true);
       container.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      winOff("pointerup", up);
       container.removeEventListener("dblclick", dbl, true);
       container.style.cursor = "";
     };
@@ -443,8 +444,8 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
         setT(n ?? 0);
       }
     };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    winOn("keydown", key);
+    return () => winOff("keydown", key);
   }, [present, setT]);
 
   // ---- actions

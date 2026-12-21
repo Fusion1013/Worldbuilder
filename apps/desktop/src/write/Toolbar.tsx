@@ -9,6 +9,7 @@ import { redo, undo } from "@codemirror/commands";
 import { insertExternalLink, insertRule, insertTable, toggleWikiLink, wrapCodeBlock, type LineFormat } from "@worldbuilder/core";
 import { block, inline, runFormat, type Transform } from "./formatting.ts";
 import { filterEntries, type InsertEntry } from "./inserts.ts";
+import { docOff, docOn } from "../workspace/windows.ts";
 
 export interface ToolbarState extends LineFormat { undo: number; redo: number }
 export const NO_FORMAT: ToolbarState = { marks: [], heading: 0, list: null, done: false, quote: false, callout: null, undo: 0, redo: 0 };
@@ -120,8 +121,8 @@ export function InsertMenu(p: { entries: InsertEntry[]; query: string; x: number
   useEffect(() => setAt(0), [q]);
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) p.onClose(); };
-    document.addEventListener("mousedown", down, true);
-    return () => document.removeEventListener("mousedown", down, true);
+    docOn("mousedown", down, true);
+    return () => docOff("mousedown", down, true);
   }, [p]);
   useEffect(() => { box.current?.querySelector(".im-item.on")?.scrollIntoView({ block: "nearest" }); }, [at]);
   const onKey = (e: React.KeyboardEvent) => {

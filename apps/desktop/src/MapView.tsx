@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
+import "./leafletPopout.ts";
 import { journeyStops, routeProgress, type Cursor, type MapInfo, type NoteRecord, type Place, type Vault } from "@worldbuilder/core";
 import { roundCoord } from "./util.ts";
 import { IconImages, typeStyle, type TypeStyle } from "./mapstyle.ts";
 import { lingerOf, rendererOf, spanLabel } from "./timeui.ts";
 import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
+import { docOff, docOn } from "./workspace/windows.ts";
 
 export interface MapTarget { space: string; info?: MapInfo }
 
@@ -359,7 +361,7 @@ export function MapView(p: Props) {
     });
     map.on("mouseup", endDrag);
     const docUp = () => endDrag();
-    document.addEventListener("mouseup", docUp);
+    docOn("mouseup", docUp);
     map.on("contextmenu", (e: L.LeafletMouseEvent) => {
       if (props.current.toolActive) return;
       const [x, y] = fromLL(e.latlng);
@@ -386,13 +388,20 @@ export function MapView(p: Props) {
     };
     c.addEventListener("dragover", over);
     c.addEventListener("drop", drop);
-    const ro = new ResizeObserver(() => map.invalidateSize());
+    // a frame later, in the container's own window: the map may have just moved into a pop-out
+    let sizeFrame = 0;
+    const ro = new ResizeObserver(() => {
+      const w = c.ownerDocument.defaultView ?? window;
+      w.cancelAnimationFrame(sizeFrame);
+      sizeFrame = w.requestAnimationFrame(() => { if (c.isConnected) map.invalidateSize(); });
+    });
     ro.observe(c);
     props.current.onReady?.({ map, renderer, container: c });
     return () => {
       props.current.onReady?.(null);
       ro.disconnect();
-      document.removeEventListener("mouseup", docUp);
+      (c.ownerDocument.defaultView ?? window).cancelAnimationFrame(sizeFrame);
+      docOff("mouseup", docUp);
       c.removeEventListener("dragover", over);
       c.removeEventListener("drop", drop);
       // remove canvas paths before the renderer goes, or Leaflet redraws a canvas that no longer exists

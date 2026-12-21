@@ -24,6 +24,7 @@ import { NO_FORMAT, Toolbar, type ToolbarState } from "./Toolbar.tsx";
 import { linkAtPoint, linkCompletion, linkHealth, refreshLinks, type LinkEnv } from "./links.ts";
 import { LinkCard, type CardAt } from "./LinkCard.tsx";
 import { linkAt, type LinkIssue, type LinkSpan } from "@worldbuilder/core";
+import { docOff, docOn, winOff, winOn } from "../workspace/windows.ts";
 
 export type TextLayout = "split" | "source" | "preview";
 export interface TextPrefs {
@@ -105,8 +106,8 @@ export function TextView(p: Props) {
       const cur = prefsRef.current;
       onPrefs.current({ ...cur, layout: order[(order.indexOf(cur.layout) + 1) % order.length] });
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    winOn("keydown", onKey, true);
+    return () => winOff("keydown", onKey, true);
   }, []);
 
   const note = p.path ? p.vault.get(p.path) : undefined;
@@ -385,13 +386,13 @@ function NoteWriter(p: Props & { path: string }) {
     let last = ratio;
     const move = (ev: PointerEvent) => { last = Math.max(0.2, Math.min(0.8, stacked ? (ev.clientY - r.top) / r.height : (ev.clientX - r.left) / r.width)); setDragRatio(last); };
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      winOff("pointermove", move);
+      winOff("pointerup", up);
       setDragRatio(null);
       p.onPrefs({ ...p.prefs, ratio: last });
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    winOn("pointermove", move);
+    winOn("pointerup", up);
   };
 
   // ---- scroll sync: the pane the user is working in drives the other
@@ -541,8 +542,8 @@ function ComfortMenu({ prefs, onPrefs, focus, onFocus }: { prefs: TextPrefs; onP
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    docOn("mousedown", close);
+    return () => docOff("mousedown", close);
   }, [open]);
   return (
     <div className="tv-comfort" ref={ref}>

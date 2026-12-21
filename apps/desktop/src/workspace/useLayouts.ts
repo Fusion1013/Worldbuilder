@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState, type MutableRefObject } from "react";
 import type { DockviewApi } from "dockview-react";
 import { download } from "../battle/common.ts";
-import { applyBuiltin, ensureRequired, rememberPlace } from "./dock.ts";
-import { arrangementKey, builtin, chosenName, dockToBuiltin, layoutFile, nameProblem, parseLayoutFile, validateDock, type Chosen, type ClosedPlaces, type LayoutLibrary, type NamedLayout } from "./layouts.ts";
+import { applyBuiltin, ensureRequired, popOut, rememberPlace } from "./dock.ts";
+import { getScreens } from "./popoutWindows.ts";
+import { arrangementKey, builtin, clampBox, popoutPanels, chosenName, dockToBuiltin, layoutFile, nameProblem, parseLayoutFile, validateDock, type Chosen, type ClosedPlaces, type LayoutLibrary, type NamedLayout } from "./layouts.ts";
 import { PANELS } from "./panels.ts";
 import { store } from "./prefs.ts";
 
@@ -53,8 +54,13 @@ export function useLayouts(root: string, dockApi: MutableRefObject<DockviewApi |
     if (!l) { say(`There's no layout called "${name}" any more.`, "error"); return; }
     const v = validateDock(l.dock, KNOWN);
     if (!v.dock) { say(`The layout "${name}" couldn't be read, so nothing changed.`, "error"); return; }
+    const pops = popoutPanels(v.dock);
     try {
-      applyBuiltin(api, dockToBuiltin(v.dock, "user:" + name, name), (p) => rememberPlace(p, closedPlaces.current));
+      // panels bound for pop-outs wait as tabs of the first panel, so applying the grid keeps them open
+      const b = dockToBuiltin(v.dock, "user:" + name, name);
+      const anchor = b.slots[0].kind;
+      for (const pv of pops) for (const k of pv.views) b.slots.push({ kind: k, ref: anchor, dir: "within" });
+      applyBuiltin(api, b, (p) => rememberPlace(p, closedPlaces.current));
       Object.assign(closedPlaces.current, l.closed);
       ensureRequired(api, closedPlaces.current);
     } catch (e) {
@@ -62,6 +68,14 @@ export function useLayouts(root: string, dockApi: MutableRefObject<DockviewApi |
       return;
     }
     setChosen({ kind: "user", id: name, key: arrangementKey(api.toJSON()) });
+    if (pops.length) void getScreens().then(async (screens) => {
+      for (const pv of pops) {
+        const first = api.getPanel(pv.views[0]);
+        if (!first || !(await popOut(api, first, pv.position ? clampBox(pv.position, screens) : undefined))) continue;
+        for (const k of pv.views.slice(1)) api.getPanel(k)?.api.moveTo({ group: api.getPanel(pv.views[0])!.group, position: "center" });
+      }
+      setChosen({ kind: "user", id: name, key: arrangementKey(api.toJSON()) });
+    });
     if (v.dropped.length) say(`"${name}" had panels this version doesn't know (${[...new Set(v.dropped)].join(", ")}); they were left out.`);
   }, [dockApi, closedPlaces, setChosen, say]);
 

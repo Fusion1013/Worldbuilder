@@ -21,6 +21,7 @@ import { layerAt, translateLayer } from "@worldbuilder/core";
 import { EditNotices, ShapeOpOptions, SplitOptions, SubdivideOptions, TimeToggles } from "./editor/StructOptions.tsx";
 import { onionLayers } from "./editor/onion.ts";
 import { AREA_BRUSHES, ART_TOOLS, ArtOptions, ArtPanel, artTool, LabelInput, stampImage } from "./editor/art.tsx";
+import { winOff, winOn } from "./workspace/windows.ts";
 
 export type { ArtTool, Tool };
 
@@ -595,8 +596,8 @@ export function MapEditor(p: Props) {
     container.addEventListener("dblclick", dbl, true);
     container.addEventListener("click", click, true);
     container.addEventListener("contextmenu", ctxMenu, true);
-    window.addEventListener("keydown", key);
-    window.addEventListener("keyup", key);
+    winOn("keydown", key);
+    winOn("keyup", key);
     return () => {
       container.removeEventListener("pointerdown", down, true);
       container.removeEventListener("mousedown", md, true);
@@ -605,8 +606,8 @@ export function MapEditor(p: Props) {
       container.removeEventListener("dblclick", dbl, true);
       container.removeEventListener("click", click, true);
       container.removeEventListener("contextmenu", ctxMenu, true);
-      window.removeEventListener("keydown", key);
-      window.removeEventListener("keyup", key);
+      winOff("keydown", key);
+      winOff("keyup", key);
     };
   }, [handle]);   // eslint-disable-line react-hooks/exhaustive-deps
 

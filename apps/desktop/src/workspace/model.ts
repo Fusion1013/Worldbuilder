@@ -25,6 +25,7 @@ import { reveal as revealIn } from "./dock.ts";
 import { type ClosedPlaces } from "./layouts.ts";
 import { useLayouts } from "./useLayouts.ts";
 import { imageSize, layersKey, loadLayers, MAP_BOUNDS, newMapSpace, store, DEFAULT_LINKS } from "./prefs.ts";
+import { winOff, winOn } from "./windows.ts";
 
 export type Status = { text: string; kind: "info" | "error" } | null;
 /** The dock as the workspace sees it: the panels whose tabs are in front, the focused one, and its arrangement (`arrangementKey`, for the asterisk). */
@@ -333,8 +334,8 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
       if (k === "z" && !e.shiftKey) { e.preventDefault(); void undo(); }
       else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); void redo(); }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    winOn("keydown", onKey);
+    return () => winOff("keydown", onKey);
   }, [undo, redo, reveal]);
 
   const openNote = useCallback((path: string) => {
@@ -381,8 +382,8 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
       if (e.key === "F11") { e.preventDefault(); setFocusMode((f) => !f); return; }
       if (e.key === "Escape" && focusModeRef.current && !document.querySelector(".cm-tooltip-autocomplete, .modal, .dialog")) setFocusMode(false);
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    winOn("keydown", onKey, true);
+    return () => winOff("keydown", onKey, true);
   }, [textShown]);
   const focusModeRef = useRef(focusMode);
   focusModeRef.current = focusMode;

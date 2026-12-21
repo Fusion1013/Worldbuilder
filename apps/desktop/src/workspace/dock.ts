@@ -1,7 +1,7 @@
 // Docking operations over dockview's API: applying a built-in, Reveal, closing with a remembered place.
 // Panel ids are their kinds while every kind is open at most once (multi-instance is Phase 11e).
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import type { Builtin, ClosedPlaces, Dir } from "./layouts.ts";
+import { POPOUT_URL, type Box, type Builtin, type ClosedPlaces, type Dir } from "./layouts.ts";
 import { PANELS, type Placement } from "./panels.ts";
 
 const titleOf = (kind: string) => PANELS[kind]?.title ?? kind;
@@ -47,28 +47,32 @@ export function applyBuiltin(api: DockviewApi, b: Builtin, onClose: (p: IDockvie
 
 const dirToPos = (d: Dir) => (d === "above" ? "top" : d === "below" ? "bottom" : d === "within" ? "center" : d);
 
-/** Where a panel that isn't open goes: where it was closed, else its kind's default place. */
+/** A panel open in the main window's grid, not in a pop-out. */
+const inGrid = (api: DockviewApi, id: string) => { const p = api.getPanel(id); return !!p && p.group.api.location.type === "grid"; };
+
+/** Where a panel goes in the main window: where it was closed, else its kind's default place. Never next to itself. */
 function placeFor(api: DockviewApi, kind: string, closed: ClosedPlaces): { ref?: string; dir?: Dir } {
+  const here = (id: string) => id !== kind && inGrid(api, id);
   const last = closed[kind];
-  if (last && api.getPanel(last.tabWith)) return { ref: last.tabWith, dir: "within" };
-  const tryTabs = (...ids: string[]) => { const id = ids.find((x) => api.getPanel(x)); return id ? { ref: id, dir: "within" as Dir } : null; };
+  if (last && here(last.tabWith)) return { ref: last.tabWith, dir: "within" };
+  const tryTabs = (...ids: string[]) => { const id = ids.find(here); return id ? { ref: id, dir: "within" as Dir } : null; };
   const pl: Placement = PANELS[kind]?.defaultPlacement ?? { side: "center" };
   if ("tabWith" in pl) {
     const t = pl.tabWith === "inspector" ? tryTabs("inspector", "outline", "features", "locality") : tryTabs(pl.tabWith, "text", "timeline", "calculators", "table", "graph");
     if (t) return t;
-    return pl.tabWith === "inspector" ? { dir: "right" } : centerPlace(api);
+    return pl.tabWith === "inspector" ? { dir: "right" } : centerPlace(api, here);
   }
   switch (pl.side) {
     case "left": return { dir: "left" };
     case "right": return tryTabs("inspector", "outline") ?? { dir: "right" };
-    case "bottom": return api.getPanel("map") ? { ref: "map", dir: "below" } : { dir: "below" };
-    case "center": return centerPlace(api);
+    case "bottom": return here("map") ? { ref: "map", dir: "below" } : { dir: "below" };
+    case "center": return centerPlace(api, here);
   }
 }
-function centerPlace(api: DockviewApi): { ref?: string; dir?: Dir } {
-  const c = ["map", "text", "timeline", "calculators", "table", "graph"].find((x) => api.getPanel(x));
+function centerPlace(api: DockviewApi, here: (id: string) => boolean): { ref?: string; dir?: Dir } {
+  const c = ["map", "text", "timeline", "calculators", "table", "graph"].find(here);
   if (c) return { ref: c, dir: "within" };
-  if (api.getPanel("explorer")) return { ref: "explorer", dir: "right" };
+  if (here("explorer")) return { ref: "explorer", dir: "right" };
   return { dir: "right" };
 }
 
@@ -79,6 +83,8 @@ export function reveal(api: DockviewApi, kind: string, closed: ClosedPlaces, opt
   if (p) {
     if (api.hasMaximizedGroup() && !p.api.isMaximized()) api.exitMaximizedGroup();
     if (!p.api.isVisible || opts.focus) p.api.setActive();
+    // in a pop-out: bring its window forward
+    if (opts.focus && p.group.api.location.type === "popout") p.group.element.ownerDocument.defaultView?.focus();
     return p;
   }
   if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
@@ -116,3 +122,37 @@ export function ensureRequired(api: DockviewApi, closed: ClosedPlaces) {
   if (!api.getPanel("explorer")) reveal(api, "explorer", closed);
   if (!api.getPanel("inspector") && !api.getPanel("outline")) reveal(api, "inspector", closed);
 }
+
+// ---- pop-out windows (§8)
+
+/** Open a panel in a window of its own; resolves false if the window couldn't open. */
+export function popOut(api: DockviewApi, p: IDockviewPanel, position?: Box): Promise<boolean> {
+  if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+  if (!position) {
+    // over where it was, but big enough to work in
+    const r = p.group.element.getBoundingClientRect(), w = p.group.element.ownerDocument.defaultView ?? window;
+    const width = Math.max(640, Math.round(r.width)), height = Math.max(480, Math.round(r.height));
+    position = { left: Math.round(w.screenX + r.left + Math.min(0, r.width - width) / 2), top: Math.round(w.screenY + r.top), width, height };
+  }
+  return api.addPopoutGroup(p, { popoutUrl: POPOUT_URL, position });
+}
+
+/** Move a panel from a pop-out back into the main window, where it would open. */
+export function dockBack(api: DockviewApi, p: IDockviewPanel, closed: ClosedPlaces) {
+  const at = placeFor(api, p.id, closed);
+  const ref = at.ref ? api.getPanel(at.ref) : undefined;
+  const within = !!ref && (!at.dir || at.dir === "within");
+  if (ref) p.api.moveTo({ group: ref.group, position: within ? "center" : dirToPos(at.dir!) });
+  else p.api.moveTo({ group: api.addGroup({ direction: at.dir && at.dir !== "within" ? at.dir : "right" }), position: "center" });
+  // a group of its own: the space it had, not what the neighbours left (the centre takes half the window)
+  if (!within && p.group.panels.length === 1) {
+    const side = at.dir === "above" || at.dir === "below";
+    const centre = "side" in (PANELS[p.id]?.defaultPlacement ?? {}) && (PANELS[p.id].defaultPlacement as { side: string }).side === "center";
+    if (side) p.group.api.setSize({ height: Math.round(api.height * 0.4) });
+    else p.group.api.setSize({ width: centre ? Math.round(api.width * 0.5) : Math.max(PANELS[p.id]?.minWidth ?? 0, Math.round(api.width * 0.25)) });
+  }
+  p.api.setActive();
+}
+
+/** Where a panel is: the main window's grid or a pop-out. */
+export const isPoppedOut = (p: IDockviewPanel) => p.group.api.location.type === "popout";

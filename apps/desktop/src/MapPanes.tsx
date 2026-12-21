@@ -13,6 +13,7 @@ import {
   type Affine, type Box, type ChangedHands, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type Vault,
 } from "@worldbuilder/core";
 import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
+import { winOff, winOn } from "./workspace/windows.ts";
 
 // ---------------------------------------------------------------- state
 
@@ -399,12 +400,12 @@ export function useFootprint(vault: Vault, version: number, on: { child: string;
       write(on.child, [[r(ext[0][0]), r(ext[0][1])], [r(ext[1][0]), r(ext[1][1])]]);
     };
     h.container.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    winOn("pointermove", move);
+    winOn("pointerup", up);
     return () => {
       h.container.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      winOff("pointermove", move);
+      winOff("pointerup", up);
       rect.remove(); corner.remove();
       h.map.dragging.enable();
     };

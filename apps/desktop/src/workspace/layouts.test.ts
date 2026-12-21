@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arrangementKey, BUILTINS, dockToBuiltin, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
+import { arrangementKey, BUILTINS, clampBox, popoutPanels, dockToBuiltin, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
 
 const KNOWN = new Set(["explorer", "map", "timeline", "table", "graph", "calculators", "text", "inspector", "features", "locality", "outline", "battle"]);
 const leaf = (id: string, views: string[], activeView = views[0], size = 100) => ({ type: "leaf", data: { id, views, activeView }, size });
@@ -75,13 +75,33 @@ test("a root that is a single leaf is wrapped in a branch", () => {
   assert.equal(r.dock!.grid.root.type, "branch");
 });
 
-test("floating and pop-out groups are not carried over", () => {
-  const d: any = dock({ type: "branch", data: [leaf("g1", ["explorer"])], size: 600 }, ["explorer"]);
-  d.floatingGroups = [{ data: leaf("f", ["map"]).data, position: {} }];
-  d.popoutGroups = [{ data: leaf("p", ["map"]).data }];
+test("floating groups are dropped; pop-outs keep only panels placed nowhere else", () => {
+  const d: any = dock({ type: "branch", data: [leaf("g1", ["explorer"])], size: 600 }, ["explorer", "map", "timeline", "text"]);
+  d.floatingGroups = [{ data: leaf("f", ["text"]).data, position: {} }];
+  d.popoutGroups = [
+    { data: leaf("p", ["map", "loom"]).data, url: "https://elsewhere.example/x.html", position: { left: 10, top: 20, width: 800, height: 600 } },
+    { data: leaf("q", ["explorer"]).data, position: null },
+    { grid: { root: { type: "branch", data: [leaf("r", ["timeline"]), leaf("s", ["map"])], size: 1 }, width: 1, height: 1, orientation: "HORIZONTAL" }, position: "nonsense" },
+  ];
   const r = validateDock(d, KNOWN);
   assert.equal((r.dock as any).floatingGroups, undefined);
-  assert.equal((r.dock as any).popoutGroups, undefined);
+  const pg = (r.dock as any).popoutGroups;
+  assert.equal(pg.length, 1, "the Explorer is already in the grid, and the grid pop-out repeats the Map");
+  assert.deepEqual(pg[0].data.views, ["map"]);
+  assert.equal(pg[0].url, "/popout.html", "always our own page");
+  assert.deepEqual(pg[0].position, { left: 10, top: 20, width: 800, height: 600 });
+  assert.deepEqual(Object.keys(r.dock!.panels).sort(), ["explorer", "map"], "panels in no group are dropped");
+  assert.deepEqual(popoutPanels(r.dock!), [{ views: ["map"], position: { left: 10, top: 20, width: 800, height: 600 } }]);
+});
+
+test("a pop-out is clamped to the screens that are there", () => {
+  const main = { left: 0, top: 0, width: 1920, height: 1040 }, right = { left: 1920, top: 0, width: 1280, height: 984 };
+  const onRight = { left: 2000, top: 100, width: 900, height: 700 };
+  assert.deepEqual(clampBox(onRight, [main, right]), onRight, "on a screen: unchanged");
+  assert.deepEqual(clampBox(onRight, [main]), { left: 510, top: 170, width: 900, height: 700 }, "its screen is gone: centred on the first");
+  assert.deepEqual(clampBox({ left: 1500, top: 900, width: 900, height: 700 }, [main, right]), { left: 1920, top: 284, width: 900, height: 700 }, "title bar on the right screen, hanging off it: pulled into that screen");
+  assert.deepEqual(clampBox({ left: 100, top: 50, width: 3000, height: 2000 }, [main]), { left: 0, top: 0, width: 1920, height: 1040 }, "too big: shrunk to the screen");
+  assert.deepEqual(clampBox(onRight, []), onRight, "no screens known: left alone");
 });
 
 const branch = (data: unknown[], size = 600) => ({ type: "branch", data, size });

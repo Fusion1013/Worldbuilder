@@ -2,7 +2,7 @@
 // Everything dragging does is also here, so docking works from the keyboard and a trackpad.
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import type { Ws } from "./model.ts";
-import { moveToEdge, rememberPlace } from "./dock.ts";
+import { dockBack, isPoppedOut, moveToEdge, popOut, rememberPlace } from "./dock.ts";
 import { SEP, type MenuItem } from "./Menu.tsx";
 import { PANELS } from "./panels.ts";
 import { BUILTINS, DEFAULT_LAYOUT, sortedLayouts } from "./layouts.ts";
@@ -33,8 +33,14 @@ export function tabMenu(ws: Ws, api: DockviewApi, p: IDockviewPanel): MenuItem[]
     onClick: () => p.api.moveTo({ group: g, position: "center" }),
   }));
   const max = p.api.isMaximized();
+  const out = isPoppedOut(p);
+  const here = p.group.panels;
   return [
     { label: max ? "Restore" : "Maximize", hint: "Shift+Space", testid: "tab-maximize", onClick: () => toggleMaximize(p) },
+    out
+      ? { label: "Dock back to the main window", testid: "tab-dock-back", onClick: () => dockBack(api, p, ws.closedPlaces.current) }
+      : { label: "Pop out into a window", testid: "tab-pop-out", title: "A window of its own, for a second screen; closing the window closes its panels", onClick: () => void popOut(api, p) },
+    ...(out && here.length > 1 ? [{ label: "Dock all back", testid: "group-dock-back", onClick: () => [...here].forEach((x) => dockBack(api, x, ws.closedPlaces.current)) }] : []),
     ...(p.id === "explorer" ? [] : [{ label: p.id === "battle" ? "Close the battle" : "Close tab", hint: "Ctrl+W", testid: "tab-close", onClick: () => closePanel(ws, p) }]),
     SEP,
     { label: "Add tab", items: add, disabled: !add.length },

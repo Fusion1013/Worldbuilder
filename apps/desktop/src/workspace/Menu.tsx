@@ -15,22 +15,24 @@ export interface MenuItem {
 export const SEP: MenuItem = { label: "-" };
 
 /** The list itself, at a point on the page; closes on a click elsewhere or Escape. */
-export function MenuList({ items, at, onClose, label, anchor }: { items: MenuItem[]; at: { x: number; y: number }; onClose: () => void; label: string; anchor?: Element | null }) {
+/** `doc`: the window it opens in; a tab in a pop-out opens its menu there (default: the main window). */
+export function MenuList({ items, at, onClose, label, anchor, doc = anchor?.ownerDocument ?? document }: { items: MenuItem[]; at: { x: number; y: number }; onClose: () => void; label: string; anchor?: Element | null; doc?: Document }) {
+  const win = doc.defaultView ?? window;
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
   const [sub, setSub] = useState<number | null>(null);
   useLayoutEffect(() => {
     // keep it on screen
     const r = ref.current!.getBoundingClientRect();
-    setPos({ x: Math.max(4, Math.min(at.x, innerWidth - r.width - 4)), y: Math.max(4, Math.min(at.y, innerHeight - r.height - 4)) });
+    setPos({ x: Math.max(4, Math.min(at.x, win.innerWidth - r.width - 4)), y: Math.max(4, Math.min(at.y, win.innerHeight - r.height - 4)) });
   }, [at.x, at.y]);
   useEffect(() => {
     const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !anchor?.contains(e.target as Node)) onClose(); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
-    const t = setTimeout(() => window.addEventListener("mousedown", off), 0);
-    window.addEventListener("keydown", key, true);
-    return () => { clearTimeout(t); window.removeEventListener("mousedown", off); window.removeEventListener("keydown", key, true); };
-  }, [onClose, anchor]);
+    const t = setTimeout(() => win.addEventListener("mousedown", off), 0);
+    win.addEventListener("keydown", key, true);
+    return () => { clearTimeout(t); win.removeEventListener("mousedown", off); win.removeEventListener("keydown", key, true); };
+  }, [onClose, anchor, win]);
   return createPortal(
     <div ref={ref} className="wb-menu" role="menu" aria-label={label} style={{ left: pos.x, top: pos.y }}>
       {items.map((it, i) => it.label === "-" ? <div key={i} className="wb-menu-sep" role="separator" /> : (
@@ -54,7 +56,7 @@ export function MenuList({ items, at, onClose, label, anchor }: { items: MenuIte
         </div>
       ))}
     </div>,
-    document.body,
+    doc.body,
   );
 }
 
