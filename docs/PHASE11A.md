@@ -8,7 +8,7 @@ Date: 2026-12-21. Scope (from [DOCKING.md §11](DOCKING.md#11-phasing)):
 
 *Done when:* every view, mode and right-column behaviour works as before; App.tsx's `Workspace` is under 300 lines; the spike's verdict is written down.
 
-**Status: step 0 done. Steps 1 and 2 not started.**
+**Status: all three steps done.** The spike was run in the native app on Windows. Steps 1–2 were checked in the web build.
 
 ---
 
@@ -103,4 +103,54 @@ In the app it belongs in one module that `MapView` imports. Two other places use
 
 ## Steps 1–2: the workspace store and panel kinds
 
-Not started.
+*Done when:*
+
+| Check | Result |
+|---|---|
+| Every view, mode and right-column behaviour works as before | ✅ checked in the web build (below) |
+| App.tsx's `Workspace` is under 300 lines | ✅ 8 lines; App.tsx is 76, down from 969 |
+| The spike's verdict is written down | ✅ above |
+
+No visible change. The code moved; the JSX inside each panel is today's, unchanged.
+
+### What was built (`apps/desktop/src/workspace/`)
+
+| File | What it holds |
+|---|---|
+| `model.ts` | `useWorkspaceModel(props)`: Workspace's state, derived values, effects and commands (about 190 names), moved as they were. `Ws` is its return type. |
+| `store.ts` | The workspace store (`getState`, `publish`, `subscribe`) and `useWs(selector?)`, built on `useSyncExternalStore`. A selector's result is compared shallowly, so `(w) => ({ a: w.a, b: w.b })` doesn't cause extra renders. |
+| `prefs.ts` | localStorage preferences (`store`), saved map layers, and new-map defaults. |
+| `panels.ts` | The panel registry (§4.2): 12 kinds, each with a title, icon, `multi`, `gmOnly`, `keepAlive`, its default placement and its component. |
+| `panels/*.tsx` | One component per kind: Explorer, Map, Timeline, Table, Graph, Calculators, Text, Inspector, Map features, Locality, Outline, Battle. Also the non-dockable TopBar, StatusBar and Dialogs. |
+| `FixedLayout.tsx` | Today's three columns from a hard-coded tree. The View switch picks the centre panels, and the §4.3 rules pick the right-hand one. |
+
+`Workspace` calls the model, publishes the snapshot to the store after each render, and renders a memoized shell. The panels read only from the store, so they need no props. They'll work the same inside dockview's portals and in pop-outs.
+
+### Decisions made while building
+
+- **The state stays in React hooks, with one owner.** §5.1 describes a plain-object store that owns the state. But the state is tied up with about 30 effects: saving preferences, the player link, shape checks, tools that end when their note goes away.
+  - So `useWorkspaceModel` keeps them as they were, and the store is read-only to panels: it is the snapshot the Workspace publishes.
+  - Commands such as `openNote`, `run` and `reveal` (from 11b) go through the snapshot.
+  - A slice can move into the store later, one at a time, if a panel needs to change it without a Workspace render.
+- **Per-panel state waits for Phase 11e.** Today each kind is open once, so the map's `where`, the Table's prefs and the Text panel's tabs stay in the model, keyed per vault as before. §5.1 moves them into each panel's own state when several instances can be open.
+- **Minimap stays inside Outline.** It is a slot of `WriteSidebar`. It becomes its own panel in 11b, with the other kinds that need splitting out.
+- **Two panels gained guards.** These states couldn't happen in the old layout, but can in a dock:
+  - Battle with no battle open renders nothing.
+  - Locality with no point picked shows a hint.
+- **Table and Graph are separate kinds.** They used to share one column `<div>`, so switching between them now remounts the time bar under them. Nothing visible changes.
+- **A one-off script did the move.** It sliced App.tsx and listed the names each panel uses, so no JSX was retyped. Later edits are by hand; the script isn't kept.
+
+### Tests
+
+- **Typecheck:** `npm run typecheck` is clean.
+- **Core:** `npm test` passes, 212 of 212. Core is untouched.
+- **Web build, sample world** (`worldbuilder-web`, Erathis):
+  - **Views:** Map, Timeline, Both, Table, Graph, Calc and Text each show the right centre panels and the right-hand column.
+  - **Right-hand column:** selecting a note shows the Inspector; E shows Map features with the tool rail; I and a click on the map show Locality; turning a mode off returns to the Inspector.
+  - **Panes:** Side by side gives two maps; Single gives one.
+  - **Editing:** an edit enables Undo; Undo reverts it and says so in the status bar.
+  - **Ctrl+O:** opens the quick switcher.
+  - **Player preview:** the banner shows, the Inspector reads the note, and Calc shows its GM-only placeholder.
+  - **Battle view:** Battle of Greyford opens in place of the centre, and Back to the map returns to it.
+  - **Console:** no errors.
+- **Not run:** the native window for steps 1–2.

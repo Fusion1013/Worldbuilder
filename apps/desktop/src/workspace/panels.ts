@@ -1,0 +1,51 @@
+// The panel registry (DOCKING.md §4.2): every region of the workspace as a panel kind.
+// Phase 11a renders them into today's fixed grid (FixedLayout); Phase 11b hands them to dockview.
+import type { ComponentType } from "react";
+import { BattlePanel } from "./panels/BattlePanel.tsx";
+import { CalculatorsPanel } from "./panels/CalculatorsPanel.tsx";
+import { ExplorerPanel } from "./panels/ExplorerPanel.tsx";
+import { FeaturesPanelHost } from "./panels/FeaturesPanelHost.tsx";
+import { GraphPanel } from "./panels/GraphPanel.tsx";
+import { InspectorPanel } from "./panels/InspectorPanel.tsx";
+import { LocalityPanelHost } from "./panels/LocalityPanelHost.tsx";
+import { MapPanel } from "./panels/MapPanel.tsx";
+import { OutlinePanel } from "./panels/OutlinePanel.tsx";
+import { TablePanel } from "./panels/TablePanel.tsx";
+import { TextPanel } from "./panels/TextPanel.tsx";
+import { TimelinePanel } from "./panels/TimelinePanel.tsx";
+
+/** Where Reveal opens a panel that isn't open (used from Phase 11b). */
+export type Placement = { side: "left" | "center" | "right" | "bottom" } | { tabWith: string };
+
+export interface PanelKind {
+  kind: string;
+  title: string;
+  icon: string;
+  /** Several instances may be open (Phase 11e; today every kind is open at most once). */
+  multi: boolean;
+  /** Shows a placeholder while previewing as a player. */
+  gmOnly?: boolean;
+  defaultPlacement: Placement;
+  /** Stays mounted while its tab is hidden (Map and Text: they're costly to rebuild). */
+  keepAlive: boolean;
+  /** Reads everything it needs from the workspace store; per-panel state comes with Phase 11e. */
+  component: ComponentType;
+}
+
+const k = (kind: string, title: string, icon: string, rest: Partial<PanelKind> & { component: ComponentType; defaultPlacement: Placement }): PanelKind =>
+  ({ kind, title, icon, multi: false, keepAlive: false, ...rest });
+
+export const PANELS: Record<string, PanelKind> = Object.fromEntries([
+  k("explorer", "Explorer", "📁", { component: ExplorerPanel, defaultPlacement: { side: "left" } }),
+  k("map", "Map", "🗺", { component: MapPanel, defaultPlacement: { side: "center" }, multi: true, keepAlive: true }),
+  k("timeline", "Timeline", "⏱", { component: TimelinePanel, defaultPlacement: { side: "bottom" }, multi: true }),
+  k("table", "Table", "▦", { component: TablePanel, defaultPlacement: { tabWith: "map" }, multi: true }),
+  k("graph", "Graph", "🕸", { component: GraphPanel, defaultPlacement: { tabWith: "map" }, multi: true }),
+  k("calculators", "Calculators", "🧮", { component: CalculatorsPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true }),
+  k("text", "Text", "✎", { component: TextPanel, defaultPlacement: { tabWith: "map" }, multi: true, keepAlive: true }),
+  k("inspector", "Inspector", "ℹ", { component: InspectorPanel, defaultPlacement: { side: "right" }, multi: true }),
+  k("features", "Map features", "◆", { component: FeaturesPanelHost, defaultPlacement: { tabWith: "inspector" }, gmOnly: true }),
+  k("locality", "Locality", "⌖", { component: LocalityPanelHost, defaultPlacement: { tabWith: "inspector" } }),
+  k("outline", "Outline", "☰", { component: OutlinePanel, defaultPlacement: { tabWith: "inspector" } }),
+  k("battle", "Battle", "⚔", { component: BattlePanel, defaultPlacement: { side: "center" } }),
+].map((p) => [p.kind, p]));

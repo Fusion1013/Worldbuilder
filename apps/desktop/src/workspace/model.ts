@@ -1,0 +1,533 @@
+// The workspace's state, derived values and commands (DOCKING.md §5.1). One owner, the Workspace component,
+// calls this hook; each render's result is published to the workspace store, where panels read it.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, linkTarget, newNoteText, parseBox } from "@worldbuilder/core";
+import { DEFAULT_TEXT_PREFS, type TextPrefs } from "../write/TextView.tsx";
+import { EMPTY_FILTER, type FilterState, buildQuery } from "../FilterBar.tsx";
+import { type EditorView } from "@codemirror/view";
+import { HINTERLAND_DEFAULT, type HinterlandState } from "../calc/HinterlandOverlay.tsx";
+import { type LayerState, type LinkSettings, type MapTarget } from "../MapView.tsx";
+import { MAIN, NO_PANES, type PaneInfo, type PaneLayout, type PaneState, type PanesState, extentMutation, paneBus, useFootprint, usePaneLinks } from "../MapPanes.tsx";
+import { type MapHandle, fromLL, toLL } from "../mapcoords.ts";
+import { type NewNoteRequest } from "../NewNoteDialog.tsx";
+import { type PlayerViewState } from "../player/channel.ts";
+import { type PlayersState, lensLabel, usePlayerLink, usePreviewVault } from "../player/gm.tsx";
+import { type SyncGroup } from "../TimeBar.tsx";
+import { type Tool } from "../MapEditor.tsx";
+import { type VaultInfo } from "../platform.ts";
+import { issueId, loadDismissed } from "../RegionChecks.tsx";
+import { mapStartCursor } from "../timeui.ts";
+import { rewrite, shapeIssues } from "../editor/checks.ts";
+import { useTabs } from "../write/tabs.tsx";
+import { useVaultVersion } from "../util.ts";
+import { imageSize, layersKey, loadLayers, MAP_BOUNDS, newMapSpace, store, DEFAULT_LINKS } from "./prefs.ts";
+
+export type Status = { text: string; kind: "info" | "error" } | null;
+export type ViewMode = "map" | "timeline" | "split" | "table" | "graph" | "text" | "calc";
+
+export interface WorkspaceProps {
+  vault: Vault; info: VaultInfo; version: number; loadInfo: string;
+  status: Status; setStatus: (s: Status) => void; onOpenVault: () => void;
+}
+
+export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInfo, status, setStatus, onOpenVault }: WorkspaceProps) {
+  // ---- players: "preview as player" swaps in a vault built with the secrets removed
+  const [players, setPlayersRaw] = useState<PlayersState>(() => ({ lens: {}, follow: true, controls: false, ...store.get(`wb.players:${info.root}`, {}), preview: false }));
+  const setPlayers = (x: PlayersState) => { setPlayersRaw(x); store.set(`wb.players:${info.root}`, { lens: x.lens, follow: x.follow, controls: x.controls }); };
+  const pv = usePreviewVault(gm, gmVersion, players.preview ? players.lens : null);
+  const pvVersion = useVaultVersion(pv);
+  const vault = pv ?? gm;
+  const version = pv ? pvVersion : gmVersion;
+  const previewing = !!pv;
+
+
+  // parents before children: world, varn, drowned-lantern
+  const spaces = useMemo(() => vault.spaces().sort((a, b) => vault.spaceChain(a).join("\u0000").localeCompare(vault.spaceChain(b).join("\u0000"))), [vault, version]);
+  const allMaps = useMemo(() => vault.maps(), [vault, version]);
+  const firstMapOf = useCallback((space: string) => vault.maps(space)[0]?.path, [vault]);
+
+  // which map: a map note, or a space without one
+  const [where, setWhere] = useState<{ space: string; mapPath?: string }>(() => {
+    const saved = store.get<{ space: string; mapPath?: string } | null>(`wb.map:${info.root}`, null);
+    if (saved && (saved.mapPath ? vault.get(saved.mapPath) : true)) return saved;
+    const s = vault.placed(vault.defaultSpace).length ? vault.defaultSpace : vault.spaces().find((x) => vault.placed(x).length) ?? vault.defaultSpace;
+    return { space: s, mapPath: vault.maps(s)[0]?.path };
+  });
+  // the chosen map note; if it's gone (deleted, renamed) or none was chosen, the space's first map
+  const mapInfo = useMemo(() => (where.mapPath ? allMaps.find((m) => m.path === where.mapPath) : undefined) ?? allMaps.find((m) => m.space === where.space),
+    [allMaps, where.mapPath, where.space]);
+  // a map note whose space was edited moves the view with it
+  const space = mapInfo?.space ?? where.space;
+  const target = useMemo<MapTarget>(() => ({ space, info: mapInfo }), [space, mapInfo]);
+  const mapKey = mapInfo?.path ?? "space:" + space;
+  const goSpace = useCallback((s: string) => setWhere({ space: s, mapPath: firstMapOf(s) }), [firstMapOf]);
+  const goMap = useCallback((path: string) => { const m = vault.maps().find((x) => x.path === path); if (m) setWhere({ space: m.space, mapPath: m.path }); }, [vault]);
+
+  // ---- time: one cursor per sync group, plus a private one for a bar set to "None"
+  const [viewMode, setViewMode] = useState<ViewMode>(() => store.get(`wb.view:${info.root}`, "map"));
+  useEffect(() => store.set(`wb.view:${info.root}`, viewMode), [viewMode, info.root]);
+  // the last view that isn't the Text view: Ctrl+Shift+E goes back to it, and the player window keeps showing it
+  const lastOther = useRef<Exclude<ViewMode, "text">>(viewMode === "text" ? "map" : viewMode);
+  if (viewMode !== "text") lastOther.current = viewMode;
+  const [textPrefs, setTextPrefsRaw] = useState<TextPrefs>(() => ({ ...DEFAULT_TEXT_PREFS, ...store.get(`wb.text:${info.root}`, {}) }));
+  const setTextPrefs = (x: TextPrefs) => { setTextPrefsRaw(x); store.set(`wb.text:${info.root}`, x); };
+  const initialCursor = (): Cursor => mapStartCursor(vault, mapInfo?.date) ?? vault.present() ?? null;
+  const [cursors, setCursors] = useState<{ main: Cursor; map: Cursor; timeline: Cursor }>(() => {
+    const saved = store.get<{ main: Cursor; map: Cursor; timeline: Cursor } | null>(`wb.time:${info.root}`, null);
+    if (saved) return saved;
+    const c = initialCursor();
+    return { main: c, map: c, timeline: c };
+  });
+  const [sync, setSync] = useState<{ map: SyncGroup; timeline: SyncGroup }>(() => store.get(`wb.sync:${info.root}`, { map: "main", timeline: "main" }));
+  const [windowDays, setWindowDays] = useState<number | null>(() => { const w = store.get<number | null | "all">(`wb.window:${info.root}`, null); return w === "all" ? Infinity : w; });
+  useEffect(() => { const t = setTimeout(() => store.set(`wb.time:${info.root}`, cursors), 400); return () => clearTimeout(t); }, [cursors, info.root]);
+  useEffect(() => store.set(`wb.sync:${info.root}`, sync), [sync, info.root]);
+  useEffect(() => store.set(`wb.window:${info.root}`, windowDays === Infinity ? "all" : windowDays), [windowDays, info.root]);
+  const mapCursor = sync.map === "main" ? cursors.main : cursors.map;
+  const timelineCursor = sync.timeline === "main" ? cursors.main : cursors.timeline;
+  const setMapCursor = useCallback((t: Cursor) => setCursors((c) => (sync.map === "main" ? { ...c, main: t } : { ...c, map: t })), [sync.map]);
+  const setTimelineCursor = useCallback((t: Cursor) => setCursors((c) => (sync.timeline === "main" ? { ...c, main: t } : { ...c, timeline: t })), [sync.timeline]);
+  // a map note with a `date` opens at that date
+  const lastMap = useRef(mapKey);
+  useEffect(() => {
+    if (lastMap.current === mapKey) return;
+    lastMap.current = mapKey;
+    const c = mapStartCursor(vault, mapInfo?.date);
+    if (c !== undefined) setMapCursor(c);
+  }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [selected, setSelected] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FilterState>(() => ({ ...EMPTY_FILTER, ...store.get(`wb.filter:${info.root}`, {}) }));
+  useEffect(() => store.set(`wb.filter:${info.root}`, filter), [filter, info.root]);
+  const [links, setLinks] = useState<LinkSettings>(() => ({ ...DEFAULT_LINKS, ...store.get(`wb.links:${info.root}`, {}) }));
+  useEffect(() => store.set(`wb.links:${info.root}`, links), [links, info.root]);
+  const placedHere = useMemo(() => vault.placed(space), [vault, version, space]);
+  // zones, regions and other notes drawn only as shapes have layers too
+  const shapedHere = useMemo(() => vault.shapesIn(space, null).map((x) => x.n).filter((n) => !n.place), [vault, version, space]);
+  const typeCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of placedHere) m.set(n.type, (m.get(n.type) ?? 0) + 1);
+    for (const n of shapedHere) m.set(n.type, (m.get(n.type) ?? 0) + 1);
+    return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [placedHere, shapedHere]);
+  const [layers, setLayersState] = useState<LayerState>(() => loadLayers(info.root, mapKey, mapInfo, typeCounts.map(([t]) => t)));
+  useEffect(() => { setLayersState(loadLayers(info.root, mapKey, mapInfo, typeCounts.map(([t]) => t))); }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const setLayers = (l: LayerState) => { setLayersState(l); store.set(layersKey(info.root, mapKey), { hidden: [...l.hidden], opacity: l.opacity, order: l.order, labels: l.labels }); };
+
+  const [focus, setFocus] = useState<{ path: string; nonce: number } | null>(null);
+  /** "Show on timeline": the note the timeline should bring into view. */
+  const [tlFocus, setTlFocus] = useState<{ path: string; nonce: number } | null>(null);
+  // the hinterland on the map (POPULATION.md §5): its settings are kept per world, its on/off and probe are not
+  const [hinterland, setHinterlandRaw] = useState<HinterlandState>(() => ({ ...HINTERLAND_DEFAULT, ...store.get(`wb.hinterland:${info.root}`, {}), on: false, probe: null, fit: undefined }));
+  const setHinterland = useCallback((h: HinterlandState) => { setHinterlandRaw(h); const { on, probe, fit, ...prefs } = h; void on; void probe; void fit; store.set(`wb.hinterland:${info.root}`, prefs); }, [info.root]);
+  const [newNote, setNewNote] = useState<NewNoteRequest | null>(null);
+  /** A fresh dialog for each request, so one made right after another (Create notes) starts clean. */
+  const newNoteKey = useMemo(() => Math.random(), [newNote]);
+  const [switcher, setSwitcher] = useState(false);
+  const [schemaEditor, setSchemaEditor] = useState<string | null>(null);
+  const [assets, setAssets] = useState(false);
+  const [calendarEditor, setCalendarEditor] = useState(false);
+  const [searchNonce, setSearchNonce] = useState(0);
+  const [mapHandle, setMapHandle] = useState<MapHandle | null>(null);
+  const [tool, setTool] = useState<Tool>({ kind: "none" });
+  // edit mode (MAP-EDITOR.md §5): the tool rail, the Features panel, and a date edits apply to
+  const [editMode, setEditModeRaw] = useState(false);
+  const [editPin, setEditPin] = useState<number | null>(null);
+  const [locked, setLocked] = useState<Set<string>>(new Set());
+  const [ghost, setGhost] = useState<{ path: string; at: number } | null>(null);
+  const [editPanel, setEditPanel] = useState<"features" | "note">("features");
+  /** The feature the paint tools paint into (MAP-EDITOR.md §5.2). */
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  /** The selected sketch (MAP-EDITOR.md §8.6), outlined on the map. */
+  const [sketchSel, setSketchSel] = useState<string | null>(null);
+  const setEditMode = useCallback((on: boolean) => {
+    setEditModeRaw(on);
+    setTool(on ? { kind: "select" } : { kind: "none" });
+    setEditPanel("features");
+    if (!on) { setEditPin(null); setGhost(null); }
+  }, []);
+  const editCursor: Cursor = editPin ?? mapCursor;
+  // the Text view (TEXT-EDITOR.md §4.1): edit mode and the inspector end; with nothing selected it reopens the last note written in
+  useEffect(() => {
+    if (viewMode !== "text") return;
+    setEditMode(false);
+    if (!selected) { const last = store.get<string | null>(`wb.textNote:${info.root}`, null); if (last && vault.get(last)) setSelected(last); }
+  }, [viewMode]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (viewMode === "text" && selected) store.set(`wb.textNote:${info.root}`, selected); }, [viewMode, selected, info.root]);
+  // nothing can be edited while previewing: only the inspector stays
+  useEffect(() => { if (previewing) { setEditModeRaw(false); setTool((t) => (t.kind === "inspect" ? t : { kind: "none" })); } }, [previewing]);
+  const [checksOpen, setChecksOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  // the battle view: a history note's scenario on its map; where to go back to afterwards
+  const [battle, setBattle] = useState<{ path: string; atWorld?: number; ret: { space: string; mapPath?: string }; nonce: number } | null>(null);
+  const openBattle = useCallback((path: string, atWorld?: number) => {
+    const n = vault.get(path);
+    if (!n) return;
+    const sp = vault.scenarioFor(n)?.space;
+    setBattle((b) => ({ path, atWorld, ret: b?.ret ?? where, nonce: Date.now() }));
+    if (sp && vault.spaceDef(sp)) setWhere({ space: sp, mapPath: firstMapOf(sp) });
+    setSelected(path);
+  }, [vault, where, firstMapOf]);
+  const closeBattle = useCallback((worldEnd?: number) => {
+    if (!battle) return;
+    setWhere(battle.ret);
+    if (worldEnd !== undefined) setMapCursor(Math.floor(worldEnd));
+    setBattle(null);
+  }, [battle, setMapCursor]);
+  useEffect(() => { if (battle && !vault.get(battle.path)) setBattle(null); }, [vault, version, battle]);
+  // the battle's playhead and the map's view, for a player window that follows this one
+  const [battleT, setBattleT] = useState(0);
+  const battleTRef = useRef({ t: 0, timer: 0 as unknown as ReturnType<typeof setTimeout> | 0 });
+  const onBattleT = useCallback((t: number) => {
+    const r = battleTRef.current; r.t = t;
+    if (!r.timer) r.timer = setTimeout(() => { r.timer = 0; setBattleT(r.t); }, 100);
+  }, []);
+  const [viewport, setViewport] = useState<{ center: [number, number]; zoom: number } | null>(null);
+  useEffect(() => {
+    if (!mapHandle) return;
+    const m = mapHandle.map;
+    const f = () => { if (!(m as any)._mapPane) return; const c = fromLL(m.getCenter()); setViewport({ center: [Math.round(c[0] * 100) / 100, Math.round(c[1] * 100) / 100], zoom: m.getZoom() }); };
+    m.on("moveend", f); f();
+    return () => { m.off("moveend", f); };
+  }, [mapHandle]);
+  // the map to reopen at: not a battle's map while the battle view has it
+  useEffect(() => { if (!battle) store.set(`wb.map:${info.root}`, where); }, [where, info.root, battle]);
+  // a tool on a note that went away, or on another map, ends
+  useEffect(() => {
+    if ((tool.kind === "edit-shape" || tool.kind === "draw") && tool.path && !vault.get(tool.path)) setTool({ kind: editMode ? "select" : "none" });
+  }, [vault, version, tool, editMode]);
+  useEffect(() => { setTool({ kind: editMode ? "select" : "none" }); }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the inspector: a pinned point, and the zone a hovered value comes from
+  const [inspect, setInspect] = useState<{ space: string; at: Pt; note?: string } | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  useEffect(() => { if (tool.kind !== "inspect") { setInspect(null); setHighlight(null); setPickWhere(null); } }, [tool.kind]);
+  // outside edit mode, a tool that ends goes back to browsing; inside it, to Select
+  const setToolMode = useCallback((t: Tool) => setTool(editMode && t.kind === "none" ? { kind: "select" } : t), [editMode]);
+  useEffect(() => { setInspect(null); }, [mapKey]);
+  // range layers (kept per world), and a where field waiting for a clause picked on the map
+  const [ranges, setRangesRaw] = useState<string[]>(() => store.get(`wb.ranges:${info.root}`, []));
+  const setRanges = (r: string[]) => { setRangesRaw(r); store.set(`wb.ranges:${info.root}`, r); };
+  const [pickWhere, setPickWhere] = useState<{ path: string; key: string } | null>(null);
+  const startPick = (path: string, key: string) => {
+    setTool({ kind: "inspect" });
+    setPickWhere({ path, key });
+    setStatus({ text: `Click the map where ${title(path)} is found: the inspector builds a clause for ${key} from what's there.`, kind: "info" });
+  };
+  const addClause = async (path: string, key: string, clause: string) => {
+    const n = vault.get(path);
+    if (!n) return;
+    const cur = n.data[key];
+    const list = (Array.isArray(cur) ? cur : cur === undefined || cur === null || cur === "" ? [] : [cur]).filter((x): x is string => typeof x === "string");
+    const value = list.length === 0 ? clause : [...list, clause];
+    if (await run(`Add a clause to ${key} of ${n.title}`, [{ kind: "setProperty", path, key, value }])) {
+      setPickWhere(null); setTool({ kind: "none" }); openNote(path);
+      setStatus({ text: `Added "${clause}" to ${key}`, kind: "info" });
+    }
+  };
+
+  // the combined filter for this map
+  const query = useMemo(() => buildQuery(filter, mapInfo?.defaultFilter), [filter, mapInfo?.defaultFilter]);
+  // filters see properties at the cursor: recompile when it moves (cheap)
+  const compiled = useMemo(() => compileQuery(query, vault.queryContext(mapCursor)), [query, vault, version, mapCursor]);
+  const match = compiled.ok && !compiled.empty ? compiled.test : null;
+  const regionIssues = useMemo(() => vault.regionChecks(mapCursor), [vault, version, mapCursor]);
+  const [dismissTick, setDismissTick] = useState(0);
+  // shape checks (MAP-EDITOR.md §8.8): computed after the render, cached per feature and pair
+  const [shapeList, setShapeList] = useState<ShapeIssue[]>([]);
+  useEffect(() => {
+    const id = setTimeout(() => { try { setShapeList(shapeIssues(vault, space, mapCursor)); } catch (e) { console.warn("shape checks failed", e); } }, 150);
+    return () => clearTimeout(id);
+  }, [vault, version, space, mapCursor]);
+  const [flash, setFlash] = useState<{ space: string; at: Pt; area?: Pt[][][]; nonce: number } | null>(null);
+  // ---- multi-map mode (MAP-EDITOR.md §4): the panes besides the main one, kept per vault
+  const [panes, setPanesRaw] = useState<PanesState>(() => {
+    const saved = store.get<Partial<PanesState>>(`wb.panes:${info.root}`, {});
+    const ps = (saved.panes ?? []).map((x) => (x.mapPath && !vault.get(x.mapPath) ? { ...x, mapPath: vault.maps(x.space)[0]?.path } : x));
+    return { ...NO_PANES, ...saved, panes: ps };
+  });
+  const setPanes = useCallback((x: PanesState) => { setPanesRaw(x); store.set(`wb.panes:${info.root}`, x); }, [info.root]);
+  const [paneHandles, setPaneHandles] = useState<Map<string, MapHandle>>(() => new Map());
+  const setPaneHandle = useCallback((id: string, h: MapHandle | null) => setPaneHandles((m) => {
+    if ((m.get(id) ?? null) === h) return m;
+    const n = new Map(m);
+    if (h) n.set(id, h); else n.delete(id);
+    return n;
+  }), []);
+  const [footprint, setFootprint] = useState<{ child: string; parentPane: string } | null>(null);
+  const historyCount = useMemo(() => { const d = loadDismissed(info.root); return vault.historyChecks().filter((i) => !d.has(issueId(i))).length; }, [vault, version, info.root, dismissTick]);
+  const compiledTl = useMemo(() => (timelineCursor === mapCursor ? compiled : compileQuery(query, vault.queryContext(timelineCursor))), [compiled, query, vault, version, timelineCursor, mapCursor]);
+  const matchTl = compiledTl.ok && !compiledTl.empty ? compiledTl.test : null;
+  const queryError = compiled.ok ? null : `Filter not applied: ${compiled.error}`;
+  const shownNow = useMemo(() => vault.placedAt(space, mapCursor), [vault, version, space, mapCursor]);
+  const shownCount = useMemo(() => shownNow.filter(({ n }) => !layers.hidden.has(n.type) && (!match || match(n))).length, [shownNow, layers, match]);
+  const allTypes = useMemo(() => [...new Set([...vault.schemas.types(), ...[...vault.notes.values()].map((n) => n.type)])].sort(), [vault, version]);
+
+  const run = useCallback(async (label: string, ms: Mutation[]) => {
+    const r = await vault.apply(label, ms);
+    if (!r.ok) setStatus({ text: r.error, kind: "error" });
+    else if (r.entry.changes.length) setStatus({ text: label, kind: "info" });
+    return r.ok;
+  }, [vault, setStatus]);
+
+  const undo = useCallback(async () => {
+    const label = vault.undoLabel();
+    if (!label) return;
+    const r = await vault.undo();
+    setStatus(r.ok ? { text: `Undid: ${label}`, kind: "info" } : { text: r.error, kind: "error" });
+  }, [vault, setStatus]);
+  const redo = useCallback(async () => {
+    const label = vault.redoLabel();
+    if (!label) return;
+    const r = await vault.redo();
+    setStatus(r.ok ? { text: `Redid: ${label}`, kind: "info" } : { text: r.error, kind: "error" });
+  }, [vault, setStatus]);
+
+  // keyboard: undo/redo, quick switcher, search, links
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const typing = t instanceof Element && !!t.closest(".cm-editor, input, textarea, select, [contenteditable=true]");
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === "o") { e.preventDefault(); setSwitcher(true); return; }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "f") { e.preventDefault(); setSearchNonce(Date.now()); return; }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "e") { e.preventDefault(); setViewMode((v) => (v === "text" ? lastOther.current : "text")); return; }
+      if (typing) return;
+      if (!(e.ctrlKey || e.metaKey) && !e.altKey && k === "l") { setLinks((l) => ({ ...l, on: !l.on })); return; }
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); void undo(); }
+      else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); void redo(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
+
+  const openNote = useCallback((path: string) => {
+    setSelected(path);
+    const n = vault.get(path);
+    // in the Text view, the minimap's Follow decides whether the map goes to the note
+    if (viewMode === "text" && !textPrefs.follow) return;
+    if (n?.place && n.place.space !== space) goSpace(n.place.space);
+  }, [vault, space, goSpace, viewMode, textPrefs.follow]);
+
+  /** Show a settlement's hinterland rings on the map (from the calculator or the note panel). */
+  const showRings = useCallback((path: string) => {
+    setViewMode(lastOther.current === "split" ? "split" : "map");
+    setSelected(path);
+    const n = vault.get(path);
+    if (n?.place && n.place.space !== space) goSpace(n.place.space);
+    setHinterland({ ...hinterland, on: true, probe: null, fit: Date.now() });
+  }, [vault, space, goSpace, hinterland, setHinterland]);
+
+  // ---- the Text view's minimap: what's being written, and the editor to write links into
+  const [writing, setWriting] = useState<{ text: string; link: string | null; line: number }>({ text: "", link: null, line: 1 });
+  // open-note tabs and focus mode (TEXT-EDITOR.md §8.9, §8.10)
+  const tabs = useTabs(vault, info.root, selected, (pth) => (pth ? openNote(pth) : setSelected(null)), viewMode === "text");
+  const [focusMode, setFocusMode] = useState(false);
+  useEffect(() => { if (viewMode !== "text") setFocusMode(false); }, [viewMode]);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  useEffect(() => {
+    if (viewMode !== "text") return;
+    // capture: Alt+← is CodeMirror's own "word left" on Windows
+    const onKey = (e: KeyboardEvent) => {
+      const t = tabsRef.current;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.stopPropagation(); t.go(e.key === "ArrowLeft" ? -1 : 1); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "w" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (t.tabs.length) t.close(t.active); return; }
+      if (e.ctrlKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) { e.preventDefault(); e.stopPropagation(); t.cycle(e.key === "PageUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1); return; }
+      if (e.key === "F11") { e.preventDefault(); setFocusMode((f) => !f); return; }
+      if (e.key === "Escape" && focusModeRef.current && !document.querySelector(".cm-tooltip-autocomplete, .modal, .dialog")) setFocusMode(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [viewMode]);
+  const focusModeRef = useRef(focusMode);
+  focusModeRef.current = focusMode;
+  const editorRef = useRef<EditorView | null>(null);
+  const insertLink = useCallback((path: string, at?: { x: number; y: number }) => {
+    const v = editorRef.current;
+    if (!v) return;
+    const pos = at ? v.posAtCoords(at) ?? v.state.selection.main.head : v.state.selection.main.head;
+    const text = `[[${linkTarget(vault, path)}]]`;
+    v.dispatch({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length }, scrollIntoView: true, userEvent: "input.link" });
+    v.focus();
+  }, [vault]);
+
+  const title = (path: string) => vault.get(path)?.title ?? path;
+  const onMove = useCallback((path: string, x: number, y: number, key: string) =>
+    run(`Move ${title(path)}${key !== "coords" ? ` (${key})` : ""}`, [{ kind: "setProperty", path, key, value: [x, y] }]), [run]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onPlace = useCallback((path: string, sp: string, x: number, y: number) => {
+    const n = vault.get(path);
+    if (!n) return;
+    const ms: Mutation[] = [];
+    if ((n.place?.space ?? null) !== sp || (n.data.space === undefined && sp !== vault.defaultSpace)) ms.push({ kind: "setProperty", path, key: "space", value: sp });
+    ms.push({ kind: "setProperty", path, key: "coords", value: [x, y] });
+    if (n.data["map-hidden"] === true) ms.push({ kind: "deleteProperty", path, key: "map-hidden" });
+    void run(`${n.place ? "Move" : "Place"} ${n.title} on the map`, ms).then((ok) => ok && setSelected(path));
+  }, [vault, run]);
+
+  const onSaveBody = useCallback(async (path: string, text: string, base: string) => {
+    const r = await vault.apply(`Edit text of ${title(path)}`, [{ kind: "setBody", path, body: text, baseBody: base }]);
+    if (r.ok) return "ok" as const;
+    if (/changed elsewhere/.test(r.error)) return "conflict" as const;
+    setStatus({ text: r.error, kind: "error" });
+    return "error" as const;
+  }, [vault, setStatus]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** New note: the type's template (if any) plus type, space, coords and any dates from the timeline. */
+  const create = async (path: string, name: string, type: string, req: NewNoteRequest = newNote!) => {
+    const props: Record<string, unknown> = { type, ...req.props };
+    if (vault.schemas.isA(type, "map")) {
+      // a map is its own space with a frame for its image; it isn't a pin where the click was
+      if (typeof props.space !== "string") props.space = newMapSpace(vault, name);
+      if (props.bounds === undefined) props.bounds = MAP_BOUNDS;
+    } else if (req.x !== undefined) { if (req.space !== vault.defaultSpace) props.space = req.space; props.coords = [req.x, req.y]; }
+    let body = `# ${name}\n`;
+    const tpl = vault.schemas.resolve(type)?.template;
+    // the note's own date if it has one (a new session), else the time cursor
+    const own = req.props?.["fc-date"];
+    const ownDay = typeof own === "string" ? vault.calendars.parse(own) : undefined;
+    const worldDate = ownDay && !("error" in ownDay) ? vault.calendars.format(ownDay.from, ownDay.precision) : mapCursor === null ? "" : vault.calendars.format(Math.floor(mapCursor));
+    if (tpl) {
+      const tp = vault.resolve(tpl.replace(/\.md$/i, "")) ?? vault.resolve(tpl);
+      const tn = tp ? vault.get(tp) : undefined;
+      if (tn) body = fillTemplate(tn.text, { title: name, date: new Date().toISOString().slice(0, 10), "world-date": worldDate, space: req.space ?? "", x: String(req.x ?? ""), y: String(req.y ?? "") });
+      else setStatus({ text: `The ${type} template "${tpl}" wasn't found; created a plain note`, kind: "error" });
+    }
+    setNewNote(null);
+    if (req.stay) lastLinkType.current = type;
+    const ok = await run(`Create ${name}`, [{ kind: "create", path, text: newNoteText(props, body) }]);
+    if (ok && !req.stay) setSelected(path);
+    req.onDone?.();
+  };
+  /** The type last used for a note made from a link in the Text view. */
+  const lastLinkType = useRef<string | null>(null);
+  /** New note for a link written in the Text view: the type last used there, else the commonest in the note's folder. */
+  const createLinked = (name: string, done: () => void) => {
+    const here = selected ? vault.get(selected) : undefined;
+    const count = (xs: string[]) => { const m = new Map<string, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1])[0]?.[0]; };
+    const type = lastLinkType.current ?? (here ? count([...vault.notes.values()].filter((n) => n.folder === here.folder && n.path !== here.path).map((n) => n.type)) : undefined) ?? "note";
+    // the folder most notes of that type live in
+    const folder = count([...vault.notes.values()].filter((n) => n.type === type && !n.path.startsWith(vault.templatesFolder + "/")).map((n) => n.folder)) ?? "";
+    setNewNote({ name, type, folder, stay: true, onDone: done });
+  };
+
+  /**
+   * Set a property from the note panel. Choosing a map's image also frames it at the picture's
+   * size in pixels when the map has no usable bounds yet (or still the new-map default).
+   */
+  const setPropertyOf = async (path: string, key: string, value: unknown) => {
+    const ms: Mutation[] = [{ kind: "setProperty", path, key, value }];
+    const n = vault.get(path);
+    if (n && key === "image" && typeof value === "string" && vault.schemas.isA(n.type, "map")) {
+      const b = parseBox(n.data.bounds);
+      const img = vault.resolveAsset(value);
+      if (img && (!b || JSON.stringify(b) === JSON.stringify(MAP_BOUNDS))) {
+        const size = await imageSize(vault.assetUrl(img));
+        if (size) ms.push({ kind: "setProperty", path, key: "bounds", value: [[0, 0], [size.w, size.h]] });
+      }
+    }
+    await run(`Set ${key} of ${title(path)}`, ms);
+  };
+
+  /** A new feature from the Features panel: a note of the type on this map, then the pen on it. */
+  const newFeature = async (type: string, name: string): Promise<boolean> => {
+    // next to other notes of the type on this map, but never into a secret folder by accident
+    const like = [...vault.notes.values()].find((n) => n.type === type && !vault.isSecret(n) && (typeof n.data.space === "string" ? n.data.space : vault.defaultSpace) === space);
+    const folder = like ? (like.path.includes("/") ? like.path.slice(0, like.path.lastIndexOf("/")) : "") : "Places";
+    const path = `${folder ? folder + "/" : ""}${name}.md`;
+    if ([...vault.notes.keys()].some((k) => k.toLowerCase() === path.toLowerCase())) { setStatus({ text: `There's already a note ${path}`, kind: "error" }); return false; }
+    await create(path, name, type, { props: space !== vault.defaultSpace ? { space } : {} });
+    if (!vault.get(path)) return false;
+    const line = vault.schemas.isA(type, "river") || vault.schemas.isA(type, "route");
+    // paint it next: the brush for an area, the line brush for a river or road (the pen is P)
+    setActiveFeature(path);
+    setSelected(path);
+    setTool({ kind: line ? "line-brush" : "brush" });
+    setStatus({ text: `Created ${path}. ${line ? "Draw its course with the line brush" : "Paint it with the brush, or press G to fill an area"} (P for the pen).`, kind: "info" });
+    return true;
+  };
+
+  /** The next session note: numbered, played today, starting where the last one ended in-world. */
+  const newSession = () => {
+    const list = vault.time.sessions(vault.notes.values());
+    const num = Math.max(0, ...list.map((n) => (typeof n.data.session === "number" ? n.data.session : 0))) + 1;
+    const last = vault.time.lastSession(vault.notes.values());
+    const props: Record<string, unknown> = { session: num, "played-on": new Date().toISOString().slice(0, 10) };
+    if (last) props["fc-date"] = vault.calendars.fc(last.day, "day", vault.time.noteTime(last.note).calendar);
+    const folder = list.at(-1)?.folder ?? "Sessions";
+    let name = `Session ${num}`;
+    while (vault.get(`${folder ? folder + "/" : ""}${name}.md`)) name += " (new)";
+    void create(`${folder ? folder + "/" : ""}${name}.md`, name, "session", { props });
+  };
+
+  /** Open the timeline (keeping the map beside it in Both) at a note, and flash it. */
+  const showOnTimeline = (path: string) => {
+    const was = viewMode === "text" ? lastOther.current : viewMode;
+    setViewMode(was === "split" ? "split" : "timeline");
+    openNote(path);
+    setTlFocus({ path, nonce: Date.now() });
+  };
+
+  const trash = async (path: string) => {
+    if (!confirm(`Move "${title(path)}" to the vault's .trash folder? You can undo this.`)) return;
+    if (await run(`Delete ${title(path)}`, [{ kind: "trash", path }])) setSelected(null);
+  };
+
+  const lensLbl = useMemo(() => lensLabel(gm, players.lens), [gm, gmVersion, players.lens]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const currentView: PlayerViewState = {
+    mode: battle ? "battle" : (viewMode === "text" ? lastOther.current : viewMode) === "timeline" ? "timeline" : "map", space, mapPath: mapInfo?.path, center: viewport?.center, zoom: viewport?.zoom,
+    cursor: (viewMode === "text" ? lastOther.current : viewMode) === "timeline" ? timelineCursor : mapCursor, battle: battle ? { path: battle.path, T: battleT } : undefined, controls: players.controls, lensLabel: lensLbl,
+  };
+  const [sentView, setSentView] = useState<PlayerViewState | null>(null);
+  useEffect(() => { if (!players.follow) setSentView(currentView); }, [players.follow]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const link = usePlayerLink(gm, gmVersion, players.lens, players.follow ? currentView : { ...(sentView ?? currentView), controls: players.controls, lensLabel: lensLbl });
+
+  // ---- panes: what each one shows, the links between them, and the focused one (the tools' UI is there)
+  const mapsShown = !battle && (viewMode === "map" || viewMode === "split");
+  const extras = mapsShown ? panes.panes : [];
+  const layout: PaneLayout = extras.length ? panes.layout : "single";
+  const floating = layout === "overlay" || layout === "inset";
+  const paneInfos = useMemo<PaneInfo[]>(() => [
+    { id: MAIN, space, title: mapInfo?.title ?? space, linked: panes.mainLinked, cursor: mapCursor, locked: panes.mainLocked, info: mapInfo },
+    ...extras.map((ps) => {
+      const pi = (ps.mapPath ? allMaps.find((m) => m.path === ps.mapPath) : undefined) ?? allMaps.find((m) => m.space === ps.space);
+      return { id: ps.id, space: pi?.space ?? ps.space, title: pi?.title ?? ps.space, linked: ps.linked, cursor: ps.own ? ps.at : mapCursor, locked: ps.locked, info: pi, zoomOffset: layout === "inset" ? -3 : 0 };
+    }),
+  ], [space, mapInfo, panes.mainLinked, panes.mainLocked, mapCursor, extras, allMaps, layout]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const allHandles = useMemo(() => { const m = new Map(paneHandles); if (mapHandle) m.set(MAIN, mapHandle); return m; }, [paneHandles, mapHandle]);
+  const focusedId = paneInfos.some((x) => x.id === panes.focused) && !(floating && panes.focused !== MAIN) ? panes.focused : MAIN;
+  const focusInfo = paneInfos.find((x) => x.id === focusedId)!;
+  const focusPane = (id: string) => { if (panes.focused !== id) setPanes({ ...panes, focused: id }); };
+  const updatePane = (x: PaneState) => setPanes({ ...panes, panes: panes.panes.map((y) => (y.id === x.id ? x : y)) });
+  const closePane = (id: string) => { const rest = panes.panes.filter((y) => y.id !== id); setPanes({ ...panes, panes: rest, layout: rest.length ? panes.layout : "single", focused: MAIN }); };
+  const compare = extras[0];
+  const diff = panes.diff && compare && compare.own && paneInfos[1]?.space === space ? { space, t1: mapCursor, t2: compare.at } : null;
+  const diffs = usePaneLinks(vault, version, paneInfos, allHandles, { selected, diff });
+  useFootprint(vault, version, footprint && paneInfos.some((x) => x.id === footprint.parentPane) ? footprint : null, allHandles, (sp, ext) => {
+    const m = extentMutation(vault, sp, ext);
+    if (typeof m === "string") setStatus({ text: m, kind: "error" });
+    else void run(`Move the footprint of ${sp}`, [m]);
+  });
+  useEffect(() => { if (!extras.length) { paneBus.ask(null); paneBus.mark([]); setFootprint(null); } }, [extras.length]);
+  const paneStatus = (text: string, kind?: "error") => setStatus({ text, kind: kind ?? "info" });
+  const rewriteAt = (cur: Cursor) => (path: string, sh: Shape) => { const n = vault.get(path); const ns = n ? vault.shapeAt(n, cur) : undefined; return ns ? rewrite(vault, ns, sh) : null; };
+  const showMismatch = (m: Mismatch, parentId: string) => {
+    paneBus.mark([{ space: vault.spaceDef(paneInfos.find((x) => x.id === parentId)?.space ?? space).name, pt: m.parent, label: "!", color: "#ff7b72" }]);
+    const h = allHandles.get(parentId);
+    if (h) h.map.setView(toLL(m.parent[0], m.parent[1]), Math.max(h.map.getZoom(), 2), { animate: false });
+    setTimeout(() => paneBus.mark([]), 5000);
+  };
+
+  const timeErrors = vault.timeErrors();
+  const drift = vault.calendarDrift();
+  const chain = vault.spaceChain(space);
+  const ext = vault.lastExternalChange;
+  const configErrors = vault.config.errors;
+
+  return {
+    gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, viewMode, setViewMode, lastOther, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, selected, setSelected, filter, setFilter, links, setLinks, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, checksOpen, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+  };
+}
+
+export type Ws = ReturnType<typeof useWorkspaceModel>;
