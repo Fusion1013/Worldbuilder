@@ -30,6 +30,7 @@ import type { PlayerViewState } from "./player/channel.ts";
 import { ReadNote } from "./player/ReadNote.tsx";
 import { TableView } from "./TableView.tsx";
 import { GraphView } from "./GraphView.tsx";
+import { CalculatorsView } from "./calc/CalculatorsView.tsx";
 import { ExportDialog } from "./ExportDialog.tsx";
 import { DEFAULT_TEXT_PREFS, TextView, type TextPrefs } from "./write/TextView.tsx";
 import { Minimap } from "./write/Minimap.tsx";
@@ -42,7 +43,7 @@ import { isTauri, openVault, type VaultInfo } from "./platform.ts";
 import { useVaultVersion } from "./util.ts";
 
 type Status = { text: string; kind: "info" | "error" } | null;
-type ViewMode = "map" | "timeline" | "split" | "table" | "graph" | "text";
+type ViewMode = "map" | "timeline" | "split" | "table" | "graph" | "text" | "calc";
 
 export function App() {
   const [vault, setVault] = useState<Vault | null>(null);
@@ -692,6 +693,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
           <button className={viewMode === "split" ? "on" : ""} onClick={() => setViewMode("split")} title="Map above, timeline below">Both</button>
           <button className={viewMode === "table" ? "on" : ""} onClick={() => setViewMode("table")} title="Notes of one type as a table" data-testid="view-table">Table</button>
           <button className={viewMode === "graph" ? "on" : ""} onClick={() => setViewMode("graph")} title="How notes link to each other" data-testid="view-graph">Graph</button>
+          <button className={viewMode === "calc" ? "on" : ""} onClick={() => setViewMode("calc")} title="Calculators: population, farmland and hinterland" data-testid="view-calc">Calc</button>
           <button className={viewMode === "text" ? "on" : ""} onClick={() => setViewMode("text")} title="Write the selected note: source and preview side by side (Ctrl+Shift+E)" data-testid="view-text">Text</button>
         </div>
         <PlayersMenu gm={gm} version={gmVersion} state={players} onChange={setPlayers} connected={link.connected} onSendView={() => setSentView(currentView)}
@@ -753,6 +755,15 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                 focus={focusMode} onFocus={setFocusMode}
                 tabStrip={tabs.tabs.length > 0 && <TabStrip vault={vault} tabs={tabs.tabs} active={tabs.active} onPick={tabs.activate} onClose={tabs.close} onPin={tabs.pin} onBack={() => tabs.go(-1)} onForward={() => tabs.go(1)} />}
                 onEditor={(v) => { editorRef.current = v; }} worldDate={mapCursor === null ? null : vault.calendars.format(Math.floor(mapCursor))} />)}
+          {viewMode === "calc" && (
+            <div className="map-col">
+              {previewing
+                ? <div className="center muted" data-testid="calc-gm-only">Calculators are for the GM: players don't see them.</div>
+                : <CalculatorsView vault={vault} version={version} cursor={mapCursor} selected={selected} onSelect={openNote} run={run} />}
+              <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
+                windowDays={windowDays} onWindow={setWindowDays} what="map" />
+            </div>
+          )}
           {(viewMode === "table" || viewMode === "graph") && (
             <div className="map-col">
               {viewMode === "table"
@@ -832,7 +843,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   onSetProperty={(pth, k, v) => void setPropertyOf(pth, k, v)}
                   onDeleteProperty={(pth, k) => void run(`Remove ${k} from ${title(pth)}`, [{ kind: "deleteProperty", path: pth, key: k }])}
                   onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
-                  onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })} />}
+                  onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
+                  onOpenCalc={(pth) => { openNote(pth); setViewMode("calc"); }} />}
                 minimap={<Minimap vault={vault} version={version} space={space} info={mapInfo} maps={allMaps} spaces={spaces}
                   onMap={(v) => { if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }} onDrill={goSpace}
                   cursor={mapCursor} onCursor={setMapCursor} windowDays={windowDays} layers={layers} match={match} filterMode={filter.mode}
@@ -875,7 +887,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
               onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)}
               onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
               onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
-              onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })} />
+              onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
+              onOpenCalc={(pth) => { openNote(pth); setViewMode("calc"); }} />
           : <aside className="note-panel"><div className="empty">Pick a note in the list or on the map.</div></aside>}
         </>}
       </main>

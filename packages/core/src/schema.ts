@@ -55,6 +55,8 @@ export interface TypeSchema {
   locality?: { section?: string; groupBy?: string };
   /** How the map editor paints this type (`map.edit`, MAP-EDITOR.md §6.4). */
   edit?: EditSpec;
+  /** Which calculators apply to notes of this type, and how (POPULATION.md §12.2): `calc.population.kind`. */
+  calc?: Record<string, string>;
   errors: string[];
 }
 
@@ -124,6 +126,10 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
   if (ar && typeof ar === "object") s.area = { opacity: num(ar.opacity), hidden: ar.hidden === true ? true : ar.hidden === false ? false : undefined };
   const lc = raw.locality;
   if (lc && typeof lc === "object") s.locality = { section: str(lc.section), groupBy: str(lc["group-by"]) };
+  if (raw.calc && typeof raw.calc === "object") {
+    s.calc = {};
+    for (const [name, c] of Object.entries<any>(raw.calc)) s.calc[name] = str(c?.kind) ?? str(c) ?? "settlement";
+  }
   const ed = raw.map?.edit;
   if (ed && typeof ed === "object") {
     const e: EditSpec = { layer: str(ed.layer) };
@@ -170,6 +176,7 @@ export class SchemaSet {
       if (s.area) r.area = { ...r.area, ...defined(s.area) };
       if (s.locality) r.locality = { ...r.locality, ...defined(s.locality) };
       if (s.edit) r.edit = { ...r.edit, ...defined(s.edit) };
+      if (s.calc) r.calc = { ...r.calc, ...s.calc };
     }
     // own scalars win over inherited ones
     r.icon = own.icon ?? r.icon; r.color = own.color ?? r.color; r.template = own.template ?? r.template;
@@ -187,6 +194,9 @@ export class SchemaSet {
   }
 
   field(type: string, key: string): FieldDef | undefined { return this.resolve(type)?.fields.find((f) => f.name === key); }
+
+  /** The kind a calculator treats notes of this type as (`calc.<name>.kind`, inherited), or undefined. */
+  calcOf(type: string, calc: string): string | undefined { return this.resolve(type)?.calc?.[calc]; }
 
   /** How the map editor paints notes of this type (inherited through `extends`). */
   editRule(type: string): EditRule {

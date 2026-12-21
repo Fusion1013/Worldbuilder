@@ -1,4 +1,4 @@
-import { backlinkLines, formatArea, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { backlinkLines, formatArea, formatHa, populationFor, populationKind, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
@@ -39,6 +39,8 @@ interface Props {
   onBack?: () => void;
   /** Only the sections that aren't text (battle, reveals, timeline, shape), for the Text view's sidebar. */
   sectionsOnly?: boolean;
+  /** Open the population calculator on this note (POPULATION.md §11). */
+  onOpenCalc?: (path: string) => void;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -186,6 +188,7 @@ export function NotePanel(p: Props) {
           ))}
         </section>
       )}
+      {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} />}
       {canShape && (
         <section className="note-shape" data-testid="note-shape">
           <h3>Shape</h3>
@@ -217,6 +220,28 @@ export function NotePanel(p: Props) {
       )}
       {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />}
     </Box>
+  );
+}
+
+/** The population calculator's key figures for a settlement, folded (POPULATION.md §11). */
+function PopulationSection({ vault, note, cursor, onOpenCalc }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpenCalc: (path: string) => void }) {
+  if (populationKind(vault, note) !== "settlement") return null;
+  const r = populationFor(vault, note, cursor);
+  if (!(r.population > 0)) return null;
+  const outer = r.rings.at(-1)!.outerKm;
+  return (
+    <section className="note-population" data-testid="note-population">
+      <details>
+        <summary><h3>Population</h3><span className="muted">{r.feasible ? `needs ${formatHa(r.total.value)}, ${round(outer, 1)} km out` : "can't be fed as set"}</span></summary>
+        {r.feasible && <div className="time-row">
+          <span>Arable {formatHa(r.uses.arable.value)}</span>
+          {r.mode === "with-farmers" && <span className="muted"> · {Math.round(r.rural.value).toLocaleString("en-US")} farming people · {round((r.urbanShare?.value ?? 0) * 100)} % urban</span>}
+          {r.mode === "farming" && <span className="muted"> · everyone farms</span>}
+        </div>}
+        {r.hints.slice(0, 2).map((h) => <div key={h} className="hint">{h}</div>)}
+      </details>
+      <button onClick={() => onOpenCalc(note.path)} data-testid="open-calc">Open calculator</button>
+    </section>
   );
 }
 

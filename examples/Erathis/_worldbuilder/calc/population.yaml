@@ -1,0 +1,65 @@
+# The population calculator's profile (POPULATION.md). Every number here is a starting point:
+# change it, and every settlement's figures follow. Notes can override any default by its name
+# (crop: rye, farm-area: 8, yield-mod: 1.2), at any date (farm-area@1020: 10).
+
+defaults:
+  tech: high-medieval
+  diet: northern-peasant
+  crops: { wheat: 1 }
+  rotation: three-field
+  hinterland: auto          # auto, town, with-farmers or farming
+  village-below: 1000       # auto: below this, or size hamlet/village, everyone farms
+  family-size: 5            # people per household
+  farm-area: 6              # ha of arable a farm family works
+  density: 150              # people per ha of built-up area
+  gardens: 0.02             # ha of gardens and orchards per town dweller
+  pasture-ratio: 0.5        # pasture and meadow per ha of arable
+  woodland: 0.4             # ha of managed woodland per person fed
+  imports: 0                # share of the town's grain brought in from elsewhere
+  urban-min: 0.05           # the plausible band for the share of people not farming
+  urban-max: 0.2
+
+diets:
+  northern-peasant: { label: Northern peasant, kcal: 2300, grain-share: 0.8, milling: 0.15 }
+  coastal:          { label: Coastal, kcal: 2300, grain-share: 0.6, milling: 0.15 }
+  pastoral:         { label: Pastoral, kcal: 2400, grain-share: 0.45, milling: 0.15 }
+  rice-farmer:      { label: Rice farmer, kcal: 2200, grain-share: 0.85, milling: 0.25 }
+  noble:            { label: Noble table, kcal: 2800, grain-share: 0.55, milling: 0.1 }
+
+# gross and seed in kg per ha cropped; losses as a share; kcal per kg of grain
+crops:
+  wheat:  { label: Wheat,  gross: 650,  seed: 160, losses: 0.1,  kcal-per-kg: 3300 }
+  rye:    { label: Rye,    gross: 600,  seed: 150, losses: 0.1,  kcal-per-kg: 3200 }
+  barley: { label: Barley, gross: 700,  seed: 180, losses: 0.1,  kcal-per-kg: 3300 }
+  oats:   { label: Oats,   gross: 550,  seed: 170, losses: 0.12, kcal-per-kg: 3000 }
+  rice:   { label: Rice (paddy), gross: 1500, seed: 60, losses: 0.12, kcal-per-kg: 3600 }
+  maize:  { label: Maize,  gross: 1200, seed: 25,  losses: 0.12, kcal-per-kg: 3600 }
+  potato: { label: Potato (grain equivalent), gross: 2500, seed: 400, losses: 0.15, kcal-per-kg: 3300 }
+
+# cropped: the share of arable sown each year; harvests: crops a year on the sown land
+rotations:
+  two-field:   { label: Two-field (half fallow), cropped: 0.5 }
+  three-field: { label: Three-field (a third fallow), cropped: 0.6667 }
+  four-course: { label: Four-course (no fallow), cropped: 1 }
+  paddy:       { label: Paddy, double-cropped, cropped: 1, harvests: 2 }
+  slash-burn:  { label: Slash and burn, cropped: 0.15 }
+
+# tech tiers set several coefficients at once; a note's own values still win
+tech:
+  bronze-age:    { label: Bronze Age,    rotation: two-field,   farm-area: 4, yield: 0.8,  losses: 0.15 }
+  classical:     { label: Classical,     rotation: two-field,   farm-area: 5, yield: 0.95 }
+  early-medieval: { label: Early medieval, rotation: two-field, farm-area: 5, yield: 0.85 }
+  high-medieval: { label: High medieval, rotation: three-field, farm-area: 6, yield: 1 }
+  renaissance:   { label: Renaissance,   rotation: three-field, farm-area: 8, yield: 1.3, losses: 0.08 }
+  early-industrial: { label: Early industrial, rotation: four-course, farm-area: 12, yield: 2, losses: 0.06 }
+  magitech:      { label: Magitech,      rotation: four-course, farm-area: 20, yield: 3, losses: 0.03 }
+
+# modifiers change coefficients: ×1.5 multiplies, +0.1 adds, "=3" sets, "max 0.2" caps
+modifiers:
+  druidic-blessing:   { label: Druidic blessing, yield: ×1.5 }
+  plant-growth-spell: { label: Plant growth spell, yield: ×2 }
+  golem-ploughs:      { label: Golem ploughs, farm-area: ×3 }
+  heavy-plough:       { label: Heavy plough, farm-area: ×1.4, yield: ×1.1 }
+  preserving-wards:   { label: Preserving wards, losses: "max 0.02" }
+  blight:             { label: Blight, yield: ×0.4 }
+  cursed-soil:        { label: Cursed soil, yield: ×0.6, secret: true }

@@ -7,3 +7,5 @@ fields:
 map:
   marker: { size: 9 }
   edit: { layer: political, exclusive: siblings, clip-to: parent, quick: [ ruler ] }
+calc:
+  population: { kind: region }

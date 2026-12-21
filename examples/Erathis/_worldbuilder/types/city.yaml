@@ -12,3 +12,5 @@ fields:
   secret-agenda: { type: text, secret: true }
 map:
   marker: { size: "by population" }
+calc:
+  population: { kind: settlement }

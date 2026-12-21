@@ -13,6 +13,7 @@ import { inShape, labelPoint, parseShapeFile, shapeArea, union, type MultiPoly, 
 import { parseSketches, SKETCH_KEY, type SketchFile } from "./edit/sketch.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import type { Place } from "./types.ts";
+import { POPULATION_PATH, parsePopulationProfile, type PopulationProfile } from "./population/profile.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
 import { compileWhere, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, splitClause } from "./where.ts";
@@ -116,6 +117,8 @@ export class Vault {
   calendars = new CalendarSet();
   /** The environment vocabulary (`_worldbuilder/environment.yaml`, or the starter one). */
   environment: Vocabulary = parseEnvironment(null);
+  /** The population calculator's profile (`_worldbuilder/calc/population.yaml`, or the starter one). */
+  population: PopulationProfile = parsePopulationProfile(null);
   time!: TimeEngine;
   /** Calendarium's settings file, read when the vault opens (dot-folders aren't watched). */
   calendarium: { path: string; text: string } | null = null;
@@ -316,6 +319,7 @@ export class Vault {
     defs.sort((a, b) => a.id.localeCompare(b.id));
     this.calendars = new CalendarSet(defs, this.config.defaultCalendar, calErrors);
     this.environment = parseEnvironment(this.files.get(ENVIRONMENT_PATH)?.text ?? null);
+    this.population = parsePopulationProfile(this.files.get(POPULATION_PATH)?.text ?? null);
     this.time = this.makeTime();
     if (reparse && prevDefault !== this.defaultSpace) for (const n of [...this.notes.values()]) this.setRecord(n.path, n);
   }
