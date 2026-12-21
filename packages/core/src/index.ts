@@ -33,3 +33,4 @@ export * from "./edit/sketch.ts";
 export * from "./edit/knockon.ts";
 export * from "./markdown.ts";
 export * from "./format.ts";
+export * from "./linking.ts";

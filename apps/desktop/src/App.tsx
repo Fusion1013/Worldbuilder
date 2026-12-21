@@ -419,7 +419,21 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
       else setStatus({ text: `The ${type} template "${tpl}" wasn't found; created a plain note`, kind: "error" });
     }
     setNewNote(null);
-    if (await run(`Create ${name}`, [{ kind: "create", path, text: newNoteText(props, body) }])) setSelected(path);
+    if (req.stay) lastLinkType.current = type;
+    const ok = await run(`Create ${name}`, [{ kind: "create", path, text: newNoteText(props, body) }]);
+    if (ok && !req.stay) setSelected(path);
+    req.onDone?.();
+  };
+  /** The type last used for a note made from a link in the Text view. */
+  const lastLinkType = useRef<string | null>(null);
+  /** New note for a link written in the Text view: the type last used there, else the commonest in the note's folder. */
+  const createLinked = (name: string, done: () => void) => {
+    const here = selected ? vault.get(selected) : undefined;
+    const count = (xs: string[]) => { const m = new Map<string, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1])[0]?.[0]; };
+    const type = lastLinkType.current ?? (here ? count([...vault.notes.values()].filter((n) => n.folder === here.folder && n.path !== here.path).map((n) => n.type)) : undefined) ?? "note";
+    // the folder most notes of that type live in
+    const folder = count([...vault.notes.values()].filter((n) => n.type === type && !n.path.startsWith(vault.templatesFolder + "/")).map((n) => n.folder)) ?? "";
+    setNewNote({ name, type, folder, stay: true, onDone: done });
   };
 
   /**
@@ -695,7 +709,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             ? <div className="text-view read">{selected ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} /> : <div className="tv-empty"><p>Pick a note in the list.</p></div>}</div>
             : <TextView vault={vault} version={version} path={selected} onOpen={openNote} onSaveBody={onSaveBody} onNewNote={() => setNewNote({})} onGoTo={() => setSwitcher(true)}
                 onShowOnMap={(pth) => { setViewMode(lastOther.current === "split" ? "split" : "map"); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
-                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} worldDate={mapCursor === null ? null : vault.calendars.format(Math.floor(mapCursor))} />)}
+                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} onCreateNote={createLinked} worldDate={mapCursor === null ? null : vault.calendars.format(Math.floor(mapCursor))} />)}
           {(viewMode === "table" || viewMode === "graph") && (
             <div className="map-col">
               {viewMode === "table"
@@ -807,7 +821,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
         {status && <span className={"status " + status.kind} role="status">{status.text}</span>}
       </footer>
       {newNote && <NewNoteDialog request={newNote} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
-        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} onCreate={create} onCancel={() => setNewNote(null)} />}
+        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} onCreate={create} onCancel={() => { newNote.onDone?.(); setNewNote(null); }} />}
       {switcher && <QuickSwitcher vault={vault} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
       {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}
       {exportOpen && mapInfo && <ExportDialog vault={gm} version={gmVersion} map={mapInfo} cursor={mapCursor} lens={players.lens}

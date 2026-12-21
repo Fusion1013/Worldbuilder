@@ -9,6 +9,12 @@ export interface NewNoteRequest {
   props?: Record<string, unknown>;
   /** Shown in the title: "from 1039 to 1041". */
   what?: string;
+  /** The name to start with (a link's text, in the Text view). */
+  name?: string;
+  /** Keep the current note selected after creating (a note made from a link while writing). */
+  stay?: boolean;
+  /** Runs when the dialog closes, created or not. */
+  onDone?: () => void;
 }
 
 interface Props {
@@ -25,7 +31,7 @@ interface Props {
 export function NewNoteDialog({ request, types, exists, templateFor, isMap, onCreate, onCancel }: Props) {
   useEscape(onCancel);
   const placed = request.x !== undefined;
-  const [name, setName] = useState("");
+  const [name, setName] = useState(request.name ?? "");
   const [type, setType] = useState(request.type ?? (placed ? (types.includes("city") ? "city" : "place") : "note"));
   const template = templateFor(type.trim());
   const [folder, setFolder] = useState(request.folder ?? (placed ? "Places" : ""));

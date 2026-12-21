@@ -14,6 +14,9 @@ import { syncPreviewToSource, syncSourceToPreview } from "./scrollsync.ts";
 import { formatKeymap, pasteLinks } from "./formatting.ts";
 import { insertEntries, slashMenu } from "./inserts.ts";
 import { NO_FORMAT, Toolbar, type ToolbarState } from "./Toolbar.tsx";
+import { linkAtPoint, linkCompletion, linkHealth, refreshLinks, type LinkEnv } from "./links.ts";
+import { LinkCard, type CardAt } from "./LinkCard.tsx";
+import type { LinkIssue, LinkSpan } from "@worldbuilder/core";
 
 export type TextLayout = "split" | "source" | "preview";
 export interface TextPrefs { layout: TextLayout; ratio: number; sync: boolean }
@@ -33,7 +36,14 @@ interface Props {
   onPrefs: (p: TextPrefs) => void;
   /** The time cursor's date in the vault's calendar, for the World date insert (null: no cursor). */
   worldDate: string | null;
+  /** Create a note a link names; `done` runs when the dialog closes, to give the editor focus back. */
+  onCreateNote: (name: string, done: () => void) => void;
 }
+
+/** Notes opened in the Text view this session, newest first (for ranking link completions). */
+const recent: string[] = [];
+const HOVER_DELAY = 400;
+type Card = CardAt & { span?: LinkSpan; key: string };
 
 const LAYOUTS: [TextLayout, string, string][] = [
   ["source", "Source", "Only the Markdown source"],
@@ -88,7 +98,13 @@ function NoteWriter(p: Props & { path: string }) {
   const [text, setText] = useState(body);
   const [line, setLine] = useState(1);
   const textTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => { setText(body); setLine(1); }, [p.path]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setText(body); setLine(1);
+    const i = recent.indexOf(p.path);
+    if (i >= 0) recent.splice(i, 1);
+    recent.unshift(p.path);
+    recent.length = Math.min(recent.length, 20);
+  }, [p.path]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (textTimer.current) clearTimeout(textTimer.current); }, []);
   const onChange = useCallback((t: string) => {
     if (textTimer.current) clearTimeout(textTimer.current);
@@ -103,12 +119,45 @@ function NoteWriter(p: Props & { path: string }) {
   env.current = { vault, path: p.path, worldDate: p.worldDate };
   const entries = useCallback(() => insertEntries(env.current), []);
 
+  // ---- links: completion, health underlines and the hover card
+  const refocus = useCallback(() => setTimeout(() => ed.view.current?.focus(), 0), []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const createNote = useRef(p.onCreateNote);
+  createNote.current = p.onCreateNote;
+  const linkEnv = useRef<LinkEnv>(null!);
+  linkEnv.current = { vault, path: p.path, recent: recent.slice(1), onCreate: (name) => createNote.current(name, refocus) };
+  const health = useRef(linkHealth(() => linkEnv.current)).current;
+  const [card, setCard] = useState<Card | null>(null);
+  const cardRef = useRef<Card | null>(null);
+  cardRef.current = card;
+  const timers = useRef<{ show?: ReturnType<typeof setTimeout>; hide?: ReturnType<typeof setTimeout> }>({});
+  const want = useCallback((next: Card | null) => {
+    const t = timers.current;
+    if (next && cardRef.current?.key === next.key) { clearTimeout(t.hide); t.hide = undefined; return; }
+    clearTimeout(t.show); t.show = undefined;
+    if (next) { t.show = setTimeout(() => { clearTimeout(t.hide); setCard(next); }, HOVER_DELAY); return; }
+    if (!t.hide && cardRef.current) t.hide = setTimeout(() => { t.hide = undefined; setCard(null); }, 250);
+  }, []);
+  useEffect(() => () => { clearTimeout(timers.current.show); clearTimeout(timers.current.hide); }, []);
+  useEffect(() => { setCard(null); }, [p.path]);
+
   const ed = useNoteEditor({
     path: p.path, body, onSave: p.onSaveBody, onChange,
     extensions: () => [
       formatKeymap(), basicSetup, markdown(), EditorView.lineWrapping, pasteLinks, slashMenu(entries),
+      linkCompletion(() => linkEnv.current), health,
+      EditorView.domEventHandlers({
+        mousemove: (e, view) => {
+          const hit = linkAtPoint(view, e.clientX, e.clientY, linkEnv.current.vault, health);
+          // problems show on a plain hover; previews need Ctrl, so typing isn't interrupted
+          const fix = hit?.issue && hit.issue.kind !== "leak";
+          if (!hit || !(fix || e.ctrlKey || e.metaKey)) { want(null); return; }
+          want({ key: `s${hit.span.from}-${hit.span.to}`, rect: hit.rect, target: hit.span.target, heading: hit.span.heading, path: hit.path, issue: hit.issue, span: hit.span });
+        },
+        mouseleave: () => { want(null); },
+      }),
       EditorView.contentAttributes.of({ spellcheck: "true", "aria-label": "Note text" }),
       EditorView.updateListener.of((u) => {
+        if (u.docChanged && cardRef.current) setCard(null);
         if (!u.selectionSet && !u.docChanged) return;
         const head = u.state.selection.main.head;
         setLine(u.state.doc.lineAt(head).number);
@@ -118,6 +167,29 @@ function NoteWriter(p: Props & { path: string }) {
       }),
     ],
   });
+
+  // a note was created or renamed: links may resolve now
+  useEffect(() => { ed.view.current?.dispatch({ effects: refreshLinks.of(null) }); }, [p.version]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the card's fix for a shared title: point the link at the chosen note
+  const retarget = (target: string) => {
+    const c = cardRef.current, v = ed.view.current;
+    if (!c?.span || !v) return;
+    const s = c.span;
+    const text = `${s.embed ? "!" : ""}[[${target}${s.heading ? "#" + s.heading : ""}${s.display !== undefined ? "|" + s.display : ""}]]`;
+    v.dispatch({ changes: { from: s.from, to: s.to, insert: text }, userEvent: "input.link" });
+    setCard(null);
+    v.focus();
+  };
+  // the preview: hovering a link shows the card too
+  const previewHover = (e: React.MouseEvent) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-link], [data-missing]");
+    if (!el) { want(null); return; }
+    const r = el.getBoundingClientRect();
+    const missing = el.dataset.missing;
+    const issue = missing !== undefined ? ({ kind: "missing", from: 0, to: 0, target: missing, embed: false, secret: false } as LinkIssue) : undefined;
+    want({ key: "p" + (el.dataset.link ?? missing) + (el.dataset.heading ?? ""), rect: { left: r.left, top: r.top, bottom: r.bottom }, target: missing ?? "", path: el.dataset.link, heading: el.dataset.heading, issue });
+  };
 
   // ---- layout: the split ratio, and stacking when narrow
   const box = useRef<HTMLDivElement>(null);
@@ -240,10 +312,17 @@ function NoteWriter(p: Props & { path: string }) {
         </div>
         {layout === "split" && <div className="tv-divider" role="separator" aria-orientation={stacked ? "horizontal" : "vertical"} onPointerDown={startDrag} title="Drag to resize" />}
         <div ref={preview} className="tv-preview" hidden={layout === "source"} data-testid="tv-preview"
-          onClick={(e) => toSource(e, false)} onDoubleClick={(e) => toSource(e, true)}>
+          onClick={(e) => toSource(e, false)} onDoubleClick={(e) => toSource(e, true)} onMouseOver={previewHover} onMouseLeave={() => want(null)}>
           <Markdown text={text} ctx={ctx} lines activeLine={layout === "split" ? line : undefined} className="md-preview" />
         </div>
       </div>
+      {card && (
+        <LinkCard vault={vault} version={p.version} card={card}
+          onOpen={(path) => { setCard(null); p.onOpen(path); }}
+          onCreate={(name) => { setCard(null); p.onCreateNote(name, refocus); }}
+          onRetarget={card.span ? retarget : undefined}
+          onEnter={() => want(cardRef.current)} onLeave={() => want(null)} />
+      )}
     </div>
   );
 }

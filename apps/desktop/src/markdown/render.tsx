@@ -398,8 +398,8 @@ function wikilink(inner: string, embed: boolean, ctx: MdContext, key: string): R
   if (!target) return <span key={key} className="md-heading-link">{label}</span>;   // [[#Heading]]: this note
   const p = ctx.vault.resolve(target);
   return p
-    ? <button key={key} className="linkish" onClick={() => ctx.onOpen(p)} data-link={p}>{label}</button>
-    : <span key={key} className="link-missing" title="No note with this name yet">{label}</span>;
+    ? <button key={key} className="linkish" onClick={() => ctx.onOpen(p)} data-link={p} data-heading={tp.includes("#") ? tp.slice(tp.indexOf("#") + 1).trim() : undefined}>{label}</button>
+    : <span key={key} className="link-missing" title="No note with this name yet" data-missing={target}>{label}</span>;
 }
 
 // ---------------------------------------------------------------- the root
