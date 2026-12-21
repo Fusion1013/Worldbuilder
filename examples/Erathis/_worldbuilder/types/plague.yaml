@@ -1,0 +1,7 @@
+name: Plague
+extends: event
+icon: skull
+color: "#6a994e"
+fields:
+  affects: { type: text }
+  pop-mortality: { type: number }

@@ -50,6 +50,48 @@ export interface ServiceDef {
 }
 export interface ServiceSettings { rangeKm: number; table: Map<string, ServiceDef> }
 
+/** Population over time (POPULATION.md §6). */
+export const GROWTH_MODELS = ["exponential", "logistic", "components"] as const;
+export type GrowthModel = (typeof GROWTH_MODELS)[number];
+export const FIT_BY = ["rate", "migration"] as const;
+export type FitBy = (typeof FIT_BY)[number];
+export interface GrowthSettings {
+  model: GrowthModel;
+  /** What the fit between dated values solves for. */
+  fit: FitBy;
+  /** Natural increase per year with room to grow (r), and the birth rate it splits into (components). */
+  rate: number;
+  birth: number;
+  /** Cities above urbanAbove people lose this much natural increase a year (the urban graveyard). */
+  urbanGraveyard: number;
+  urbanAbove: number;
+  /** K: the people the land within this many km can feed. */
+  capacityKm: number;
+  /** Years the curve runs past the last date. */
+  horizonYears: number;
+  /** Hints above this rate sustained for a century. */
+  plausibleRate: number;
+  /** Events this close to a settlement (km) affect it. */
+  eventRadiusKm: number;
+}
+/** An effect amount and how long it lasts: years, or the event's own span. */
+export interface TimedEffect { value: number; years: number | "duration" }
+export interface EventEffectDef {
+  /** Share killed or fled at once. */
+  instant?: number;
+  /** Extra deaths a year, as a share. */
+  mortality?: TimedEffect;
+  /** Extra births a year, as a share (a rebound). */
+  birth?: TimedEffect;
+  /** Harvest multiplier (moves K). */
+  yield?: TimedEffect;
+  /** Grain import share while it lasts (moves K). */
+  imports?: TimedEffect;
+  /** Words in a note's title that make it this kind ("Plague of Varn"). */
+  words: string[];
+}
+export const EFFECT_KEYS = ["instant", "mortality", "birth", "yield", "imports"] as const;
+
 /** How much of a kind of land each use can take (0–1), and how hard it is to cross (POPULATION.md §5.3). */
 export interface LandEntry { settle?: number; arable?: number; pasture?: number; woodland?: number; cost?: number }
 export const RING_MODES = ["auto", "circles", "terrain"] as const;
@@ -77,6 +119,9 @@ export interface PopulationProfile {
   techs: Map<string, PresetDef>;
   modifiers: Map<string, ModifierDef>;
   services: ServiceSettings;
+  growth: GrowthSettings;
+  /** Default effects per event kind (a type name, or a word in the title). */
+  events: Map<string, EventEffectDef>;
   /** World-wide defaults (lowest priority after the built-in values). */
   defaults: Record<string, number | string | Record<string, number>>;
   /** True when there was no population.yaml and the starter profile stands in. */
@@ -236,6 +281,37 @@ services:
   magic-shop:     { sv: 2800, category: magic, requires: "magic >= 3" }
   alchemist:      { sv: 4000, category: magic, min: 2000 }
   enchanter:      { sv: 8000, category: magic, min: 5000, scale: 1.15, requires: "magic >= 3" }
+
+# Population over time (POPULATION.md §6). model: exponential, logistic (growth slows as people near K,
+# what the land within capacity-km can feed) or components (births and deaths shown apart). Between
+# two dated values the curve is fitted by the growth rate, or by migration (fit: migration).
+growth:
+  model: logistic
+  fit: rate
+  rate: 0.005               # natural increase a year with room to grow
+  birth: 0.04               # components: births a year; deaths make up the rest
+  urban-graveyard: -0.005   # cities above urban-above lose this from natural increase, and draw migrants
+  urban-above: 10000
+  capacity-km: 25           # K: the people the land within this reach can feed
+  horizon-years: 60         # the curve runs this far past the last date
+  plausible-rate: 0.01      # hint when a rate above this lasts a century
+  event-radius-km: 10       # events this close to a settlement affect it
+
+# What events do to a settlement, by kind: the note's pop-kind, a word in its title, or its type.
+# instant: share lost at once. mortality and birth: extra a year, for [amount, how long]. yield and
+# imports: moves what the land can feed while it lasts. "duration" is the event's own span.
+# A note overrides any of them with pop-instant, pop-mortality (and pop-mortality-years), and so on.
+event-effects:
+  plague:  { instant: 0, mortality: [0.12, 2y], birth: [0.01, 10y], words: [plague, pox, pestilence] }
+  famine:  { mortality: [0.05, 1y], yield: [0.5, 1y], words: [famine, hunger] }
+  siege:   { instant: 0.05, yield: [0.3, 1y], imports: [0, duration], words: [siege] }
+  sack:    { instant: 0.3, words: [sack, sacking, burning, razing] }
+  battle:  { instant: 0.01, words: [battle] }
+  war:     { yield: [0.85, duration], mortality: [0.005, duration], words: [war] }
+  fire:    { instant: 0.01, words: [fire] }
+  flood:   { instant: 0.01, yield: [0.7, 1y], words: [flood] }
+  storm:   { yield: [0.9, 1y], words: [storm] }
+  harvest: { yield: [1.15, 1y], words: [harvest] }
 `;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -296,7 +372,7 @@ function readValues(d: any, where: string, errors: string[]): Record<string, num
 
 export function parsePopulationProfile(text: string | null | undefined): PopulationProfile {
   const starter = text === null || text === undefined;
-  const p: PopulationProfile = { map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), services: { rangeKm: 30, table: new Map() }, defaults: {}, starter, errors: [] };
+  const p: PopulationProfile = { map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), services: { rangeKm: 30, table: new Map() }, growth: defaultGrowth(), events: new Map(), defaults: {}, starter, errors: [] };
   let raw: any;
   try { raw = parseYaml(starter ? STARTER_POPULATION : text) ?? {}; } catch (e) { p.errors.push("population.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return p; }
   if (!raw || typeof raw !== "object") return p;
@@ -332,6 +408,8 @@ export function parsePopulationProfile(text: string | null | undefined): Populat
     return { id, label: label(d.label, id), ops, services, secret: d.secret === true };
   });
   if (raw.map !== undefined) readMapSettings(raw.map, p.map, E);
+  if (raw.growth !== undefined) readGrowth(raw.growth, p.growth, E);
+  if (raw["event-effects"] !== undefined) p.events = readEvents(raw["event-effects"], E);
   p.services.rangeKm = posOf(raw["services-range-km"], "services-range-km", "the profile", E) ?? p.services.rangeKm;
   p.services.table = readServices(raw.services, E);
   for (const sv of p.services.table.values()) for (const m of sv.modifiers) if (!p.modifiers.has(m)) E.push(`services.${sv.id} names modifier "${m}", which the profile doesn't define`);
@@ -407,4 +485,62 @@ function readServices(raw: unknown, E: string[]): Map<string, ServiceDef> {
     });
   }
   return out;
+}
+
+const defaultGrowth = (): GrowthSettings => ({
+  model: "logistic", fit: "rate", rate: 0.005, birth: 0.04, urbanGraveyard: -0.005, urbanAbove: 10000,
+  capacityKm: 25, horizonYears: 60, plausibleRate: 0.01, eventRadiusKm: 10,
+});
+
+function readGrowth(raw: any, g: GrowthSettings, E: string[]) {
+  if (!raw || typeof raw !== "object") { E.push("growth should be a map of settings"); return; }
+  if (raw.model !== undefined) { if ((GROWTH_MODELS as readonly string[]).includes(raw.model)) g.model = raw.model; else E.push(`growth.model should be one of ${GROWTH_MODELS.join(", ")}`); }
+  if (raw.fit !== undefined) { if ((FIT_BY as readonly string[]).includes(raw.fit)) g.fit = raw.fit; else E.push(`growth.fit should be rate or migration`); }
+  const num = (k: string, min = -Infinity) => { const v = raw[k]; if (v === undefined) return undefined; if (!isNum(v) || v < min) { E.push(`growth: ${k} should be a number${min > -Infinity ? ` of ${min} or more` : ""}`); return undefined; } return v; };
+  g.rate = num("rate") ?? g.rate;
+  g.birth = num("birth", 0) ?? g.birth;
+  g.urbanGraveyard = num("urban-graveyard") ?? g.urbanGraveyard;
+  g.urbanAbove = num("urban-above", 0) ?? g.urbanAbove;
+  g.capacityKm = num("capacity-km", 0) ?? g.capacityKm;
+  g.horizonYears = num("horizon-years", 0) ?? g.horizonYears;
+  g.plausibleRate = num("plausible-rate", 0) ?? g.plausibleRate;
+  g.eventRadiusKm = num("event-radius-km", 0) ?? g.eventRadiusKm;
+  for (const k of Object.keys(raw)) if (!["model", "fit", "rate", "birth", "urban-graveyard", "urban-above", "capacity-km", "horizon-years", "plausible-rate", "event-radius-km"].includes(k)) E.push(`growth: "${k}" isn't a growth setting`);
+}
+
+/** "3y", 3 or "duration". */
+export function parseYears(v: unknown): number | "duration" | undefined {
+  if (v === "duration") return "duration";
+  if (isNum(v) && v >= 0) return v;
+  const m = typeof v === "string" ? /^\s*(\d+(?:\.\d+)?)\s*(y|yr|yrs|years?)?\s*$/i.exec(v) : null;
+  return m ? Number(m[1]) : undefined;
+}
+
+function readEvents(raw: unknown, E: string[]): Map<string, EventEffectDef> {
+  const out = new Map<string, EventEffectDef>();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) { E.push("event-effects should map event kinds to effects"); return out; }
+  for (const [kind, d] of Object.entries<any>(raw)) {
+    const where = `event-effects.${kind}`;
+    if (!d || typeof d !== "object" || Array.isArray(d)) { E.push(`${where} should be a map like { instant: 0.1 }`); continue; }
+    const def: EventEffectDef = { words: [] };
+    for (const [k, v] of Object.entries<any>(d)) {
+      if (k === "words") { def.words = (Array.isArray(v) ? v : [v]).filter((w): w is string => typeof w === "string").map((w) => w.toLowerCase()); continue; }
+      if (k === "instant") { const x = shareOf(v, k, where, E); if (x !== undefined) def.instant = x; continue; }
+      if ((EFFECT_KEYS as readonly string[]).includes(k)) {
+        const t = readTimed(v);
+        if (t) def[k as "mortality"] = t; else E.push(`${where}: ${k} should be [amount, how long], like [0.15, 3y]`);
+        continue;
+      }
+      E.push(`${where}: "${k}" isn't one of ${[...EFFECT_KEYS, "words"].join(", ")}`);
+    }
+    out.set(kind, def);
+  }
+  return out;
+}
+
+export function readTimed(v: unknown): TimedEffect | undefined {
+  if (isNum(v)) return { value: v, years: 1 };
+  if (!Array.isArray(v) || v.length < 1 || !isNum(v[0])) return undefined;
+  const years = v.length > 1 ? parseYears(v[1]) : 1;
+  return years === undefined ? undefined : { value: v[0], years };
 }

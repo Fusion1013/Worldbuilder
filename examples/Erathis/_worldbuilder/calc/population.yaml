@@ -150,3 +150,34 @@ services:
   magic-shop:     { sv: 2800, category: magic, requires: "magic >= 3" }
   alchemist:      { sv: 4000, category: magic, min: 2000 }
   enchanter:      { sv: 8000, category: magic, min: 5000, scale: 1.15, requires: "magic >= 3" }
+
+# Population over time (POPULATION.md §6). model: exponential, logistic (growth slows as people near K,
+# what the land within capacity-km can feed) or components (births and deaths shown apart). Between
+# two dated values the curve is fitted by the growth rate, or by migration (fit: migration).
+growth:
+  model: logistic
+  fit: rate
+  rate: 0.005               # natural increase a year with room to grow
+  birth: 0.04               # components: births a year; deaths make up the rest
+  urban-graveyard: -0.005   # cities above urban-above lose this from natural increase, and draw migrants
+  urban-above: 10000
+  capacity-km: 25           # K: the people the land within this reach can feed
+  horizon-years: 60         # the curve runs this far past the last date
+  plausible-rate: 0.01      # hint when a rate above this lasts a century
+  event-radius-km: 10       # events this close to a settlement affect it
+
+# What events do to a settlement, by kind: the note's pop-kind, a word in its title, or its type.
+# instant: share lost at once. mortality and birth: extra a year, for [amount, how long]. yield and
+# imports: moves what the land can feed while it lasts. "duration" is the event's own span.
+# A note overrides any of them with pop-instant, pop-mortality (and pop-mortality-years), and so on.
+event-effects:
+  plague:  { instant: 0, mortality: [0.12, 2y], birth: [0.01, 10y], words: [plague, pox, pestilence] }
+  famine:  { mortality: [0.05, 1y], yield: [0.5, 1y], words: [famine, hunger] }
+  siege:   { instant: 0.05, yield: [0.3, 1y], imports: [0, duration], words: [siege] }
+  sack:    { instant: 0.3, words: [sack, sacking, burning, razing] }
+  battle:  { instant: 0.01, words: [battle] }
+  war:     { yield: [0.85, duration], mortality: [0.005, duration], words: [war] }
+  fire:    { instant: 0.01, words: [fire] }
+  flood:   { instant: 0.01, yield: [0.7, 1y], words: [flood] }
+  storm:   { yield: [0.9, 1y], words: [storm] }
+  harvest: { yield: [1.15, 1y], words: [harvest] }

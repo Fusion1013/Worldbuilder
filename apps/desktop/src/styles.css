@@ -1172,3 +1172,32 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .svc-edit-table tr.deleted input, .svc-edit-table tr.deleted select { text-decoration: line-through; opacity: 0.5; }
 .svc-edit-table tr.bad td input { border-color: #e06666; }
 .services-line { display: flex; flex-direction: column; gap: 2px; }
+
+/* ---- population over time (POPULATION.md §6) ---- */
+.pop-timeline { display: flex; flex-direction: column; gap: 8px; }
+.pop-chart { width: 100%; height: auto; background: #14171b; border: 1px solid var(--line); border-radius: 6px; cursor: crosshair; }
+.pop-chart text { fill: #9aa3ad; font-size: 11px; }
+.pop-chart .grid { stroke: #2a3037; stroke-width: 1; }
+.pop-chart .p-line { fill: none; stroke: #e8c46a; stroke-width: 2; }
+.pop-chart .k-line { fill: none; stroke: #6fa27a; stroke-width: 1.4; stroke-dasharray: 5 4; }
+.pop-chart .anchor { fill: #fff; stroke: #e8c46a; stroke-width: 2; }
+.pop-chart .span-label { fill: #e8c46a; font-size: 11px; }
+.pop-chart .ev-mark { cursor: pointer; }
+.pop-chart .ev-mark line { stroke-width: 1; opacity: 0.55; }
+.pop-chart .ev-mark:hover line { opacity: 1; stroke-width: 2; }
+.pop-chart .cursor-line { stroke: var(--accent); stroke-width: 1.5; }
+.pop-chart .c-births { fill: none; stroke: #6fbf73; stroke-width: 1.5; }
+.pop-chart .c-deaths { fill: none; stroke: #e06666; stroke-width: 1.5; }
+.pop-chart .c-mig { fill: none; stroke: #4ea8de; stroke-width: 1.5; }
+.pop-chart .c-loss { stroke: #b71c1c; stroke-width: 3; }
+.pop-legend { display: flex; gap: 14px; flex-wrap: wrap; }
+.pop-legend .sw { display: inline-block; width: 16px; height: 3px; vertical-align: middle; margin-right: 4px; }
+.pop-legend .sw.p { background: #e8c46a; } .pop-legend .sw.k { background: repeating-linear-gradient(90deg, #6fa27a 0 5px, transparent 5px 9px); }
+.pop-legend .sw.a { background: #fff; height: 8px; width: 8px; border-radius: 50%; border: 2px solid #e8c46a; }
+.pop-legend .sw.b { background: #6fbf73; } .pop-legend .sw.d { background: #e06666; } .pop-legend .sw.m { background: #4ea8de; } .pop-legend .sw.l { background: #b71c1c; }
+.pop-spans { display: flex; flex-direction: column; gap: 6px; }
+.pop-span { border-left: 3px solid #e8c46a; padding: 2px 8px; }
+.pop-span .mini { margin-left: 4px; }
+.pop-events summary { cursor: pointer; }
+.pop-events > div { padding: 1px 0; }
+.pop-apply { border-top: 1px solid var(--line); padding-top: 6px; }

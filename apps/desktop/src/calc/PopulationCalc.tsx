@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ServicesPanel } from "./ServicesPanel.tsx";
 import { ServiceTableEditor } from "./ServiceTableEditor.tsx";
+import { PopulationTimeline } from "./PopulationTimeline.tsx";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import {
   capacityOf, COEFFS, formatHa, haPerSquareUnit, HINTERLAND_MODES, landNeeded, noteInputs, populationKind, populationNotes,
@@ -25,6 +26,7 @@ interface Props {
   onShowRings?: (path: string) => void;
   onNewNote?: (r: NewNoteRequest) => void;
   onStatus?: (text: string) => void;
+  onCursor?: (t: number) => void;
 }
 
 type Direction = "land" | "capacity";
@@ -87,8 +89,8 @@ function RingDiagram({ r }: { r: PopulationResult }) {
 }
 const niceKm = (max: number) => [1, 2, 5, 10, 20, 50, 100].find((x) => x >= max / 3) ?? 100;
 
-export function PopulationCalc({ vault, version, cursor, selected, onSelect, run, onShowRings, onNewNote, onStatus }: Props) {
-  const [tab, setTab] = useState<"land" | "services" | "table">("land");
+export function PopulationCalc({ vault, version, cursor, selected, onSelect, run, onShowRings, onNewNote, onStatus, onCursor }: Props) {
+  const [tab, setTab] = useState<"land" | "services" | "time" | "table">("land");
   const subjects = useMemo(() => populationNotes(vault), [vault, version]);
   const fromSelected = selected && vault.get(selected) && populationKind(vault, vault.get(selected)!) ? selected : null;
   const [subjectRaw, setSubject] = useState<string | null>(fromSelected);
@@ -278,11 +280,13 @@ export function PopulationCalc({ vault, version, cursor, selected, onSelect, run
           <div className="seg calc-tabs" role="tablist" aria-label="Results">
             <button role="tab" aria-selected={tab === "land"} className={tab === "land" ? "on" : ""} onClick={() => setTab("land")} data-testid="tab-land">Land</button>
             {kind !== "region" && direction === "land" && <button role="tab" aria-selected={tab === "services"} className={tab === "services" ? "on" : ""} onClick={() => setTab("services")} data-testid="tab-services">Services</button>}
+            {kind !== "region" && note && <button role="tab" aria-selected={tab === "time"} className={tab === "time" ? "on" : ""} onClick={() => setTab("time")} data-testid="tab-time">Timeline</button>}
             <button role="tab" aria-selected={tab === "table"} className={tab === "table" ? "on" : ""} onClick={() => setTab("table")} data-testid="tab-table" title="Edit the world's service table">Service table</button>
           </div>
           {tab === "services" && kind !== "region" && direction === "land" ? <>
             <ServicesPanel vault={vault} version={version} cursor={cursor} note={note} over={over} population={pop} onExplain={setExplain} onSelect={onSelect} onNewNote={onNewNote} onStatus={onStatus} />
-          </> : tab === "table" ? <ServiceTableEditor vault={vault} version={version} run={run} /> : <>
+          </> : tab === "time" && kind !== "region" && note ? <PopulationTimeline vault={vault} version={version} cursor={cursor} note={note} run={run} onSelect={onSelect} onCursor={onCursor} />
+          : tab === "table" ? <ServiceTableEditor vault={vault} version={version} run={run} /> : <>
           <h3>{direction === "land" ? "Land needed" : "Population the land can feed"}</h3>
           <div className="cards">
             {direction === "capacity" && kind === "region" && <div className="card"><span>People the land feeds</span><Num big e={r.totalFed} onExplain={setExplain} /><span className="muted">{r.urbanShare ? `${fmtValue(result.population, "people")} of them in towns` : "everyone farms"}</span></div>}
