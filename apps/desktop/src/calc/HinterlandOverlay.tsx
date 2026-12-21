@@ -90,6 +90,9 @@ export function HinterlandOverlay(p: Props) {
     const map = handle.map;
     const pane = map.getPane("wbHinterland") ?? map.createPane("wbHinterland");
     pane.style.zIndex = "420"; pane.style.pointerEvents = "none";
+    // labels in their own pane above: in the same pane the rings' renderer is added after them and covers them
+    const lp = map.getPane("wbHinterlandLabels") ?? map.createPane("wbHinterlandLabels");
+    lp.style.zIndex = "430"; lp.style.pointerEvents = "none";
     const g = L.layerGroup().addTo(map);
     groupRef.current = g;
     return () => { g.remove(); groupRef.current = null; };
@@ -130,13 +133,13 @@ export function HinterlandOverlay(p: Props) {
       }
       for (const ring of rings.slice(2)) {
         const a = -Math.PI / 4, at = toLL(origin[0] + Math.cos(a) * ring.outer, origin[1] + Math.sin(a) * ring.outer);
-        L.marker(at, { pane: "wbHinterland", interactive: false, icon: L.divIcon({ className: "hinterland-label", html: `${ring.label} · ${formatHa(ring.ha)} · ${round(ring.outerKm, 1)} km`, iconSize: undefined as any }) }).addTo(g);
+        L.marker(at, { pane: "wbHinterlandLabels", interactive: false, icon: L.divIcon({ className: "hinterland-label", html: `${ring.label} · ${formatHa(ring.ha)} · ${round(ring.outerKm, 1)} km`, iconSize: undefined as any }) }).addTo(g);
       }
     }
     if (state.walk) {
       for (const [km, label] of [[settings.walkKm, "walk to the fields"], [settings.marketKm, "half a day to market"]] as const) {
         L.polygon(polyLL(circlePoly(origin, km * upk, 96)), { pane: "wbHinterland", interactive: false, color: "#fff", weight: 1.2, opacity: 0.8, dashArray: "5 5", fill: false }).addTo(g);
-        L.marker(toLL(origin[0], origin[1] - km * upk), { pane: "wbHinterland", interactive: false, icon: L.divIcon({ className: "hinterland-label walk", html: `${km} km · ${label}`, iconSize: undefined as any }) }).addTo(g);
+        L.marker(toLL(origin[0], origin[1] - km * upk), { pane: "wbHinterlandLabels", interactive: false, icon: L.divIcon({ className: "hinterland-label walk", html: `${km} km · ${label}`, iconSize: undefined as any }) }).addTo(g);
       }
     }
     for (const c of conts) L.polygon(polyLL(c.polys), { pane: "wbHinterland", interactive: false, color: "#ff6b6b", weight: 1.5, dashArray: "3 4", fillColor: "#ff6b6b", fillOpacity: 0.25 }).addTo(g);
