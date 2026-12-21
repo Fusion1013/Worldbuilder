@@ -59,7 +59,7 @@ export function WriteSidebar(p: Props) {
     <aside className="note-panel write-sidebar" data-testid="write-sidebar">
       {p.minimap}
       {fold("properties", "Properties",
-        <PropertiesForm vault={p.vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges}
+        <PropertiesForm vault={p.vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onOpen={p.onOpen}
           onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />)}
       {fold("outline", "Outline", <Outline text={text} line={p.line ?? 1} editor={p.editor} />)}
       {fold("links", "Links", <NoteLinks vault={p.vault} note={note} onOpen={p.onOpen} context />)}

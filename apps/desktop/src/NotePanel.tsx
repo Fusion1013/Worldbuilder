@@ -157,7 +157,7 @@ export function NotePanel(p: Props) {
           {p.onPreviewAt && <div><button onClick={() => p.onPreviewAt!(note.path)} title="What players knew after this session">Preview as players saw it then</button></div>}
         </section>
       )}
-      {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere}
+      {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen}
         onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />}
       {!only && <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
         dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />}

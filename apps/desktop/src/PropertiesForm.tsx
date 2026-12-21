@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
 import { compileWhere, FOUND_IN, formatArea, NOT_FOUND_IN, rangeOf, rangeRegions, splitClause } from "@worldbuilder/core";
-import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
+import type { Calendar, Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
+import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
 
 interface Props {
   vault: Vault;
@@ -20,6 +21,8 @@ interface Props {
   onRanges?: (paths: string[]) => void;
   /** "Pick from map": add a clause built from a clicked locality to this where field. */
   onPickWhere?: (key: string) => void;
+  /** Open a linked note (link fields and chips). */
+  onOpen?: (path: string) => void;
 }
 
 const DATE_KEYS = new Set(["fc-date", "fc-start", "fc-end"]);
@@ -56,8 +59,6 @@ export function textToValue(text: string, previous: unknown): unknown {
   try { return parseYaml(text); } catch { return text; }
 }
 
-const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
-const asLink = (s: string) => { const t = s.trim(); return !t ? "" : /^\[\[.*\]\]$/.test(t) ? t : `[[${t}]]`; };
 
 /** Typed value from a field's widget text. */
 function fieldValue(f: FieldDef, text: string, previous: unknown): unknown {
@@ -84,38 +85,83 @@ interface RowExtras {
   asText?: boolean;
 }
 
-function TextRow({ k, value, disabled, field, hints, suggest, onSet, onDelete, ghost, extra, notes, label, asText, gm }: {
-  k: string; value: unknown; disabled: boolean; field?: FieldDef; hints: Hint[]; suggest?: string; ghost?: boolean;
+/** What the form edits a value with: from the schema's field type, else from the key and the value. */
+type Kind = "enum" | "bool" | "number" | "link" | "links" | "date" | "coords" | "image" | "tags" | "chips" | "text";
+
+const isScalarList = (v: unknown): v is (string | number)[] => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" || typeof x === "number");
+const isLinkText = (x: unknown) => typeof x === "string" && /^\s*\[\[[^\]]+\]\]\s*$/.test(x) && startsWithLink(x);
+
+export function kindOf(k: string, f: FieldDef | undefined, value: unknown): Kind {
+  const base = k.split("@")[0];
+  if (f) {
+    switch (f.type) {
+      case "enum": case "bool": case "number": case "link": case "links": case "date": case "coords": case "image": return f.type;
+      case "text": return DATE_KEYS.has(base) ? "date" : "text";
+      default: return "text";
+    }
+  }
+  if (DATE_KEYS.has(base)) return "date";
+  if (base === "coords") return Array.isArray(value) && value.length >= 2 && value.every((x) => typeof x === "number") || value === undefined ? "coords" : "text";
+  if (base === "tags") return value === undefined || Array.isArray(value) || typeof value === "string" ? "tags" : "text";
+  if (base === "aliases" || base === "cssclasses") return value === undefined || isScalarList(value) || typeof value === "string" ? "chips" : "text";
+  if (base === "image" || base === "banner" || base === "portrait") return typeof value === "string" || value === undefined ? "image" : "text";
+  if (typeof value === "boolean") return "bool";
+  if (typeof value === "number") return "number";
+  if (isLinkText(value)) return "link";
+  if (isScalarList(value)) return value.every(isLinkText) ? "links" : "chips";
+  return "text";
+}
+
+/** What the row's inputs need beyond the value: the note, its calendar, the time cursor. */
+interface RowCtx { vault: Vault; path: string; cal: Calendar; cursor: Cursor; onOpen?: (path: string) => void }
+
+function TextRow({ ctx, k, value, disabled, field, hints, onSet, onDelete, ghost, extra, notes, label, asText, gm }: {
+  ctx: RowCtx; k: string; value: unknown; disabled: boolean; field?: FieldDef; hints: Hint[]; ghost?: boolean;
   onSet: Props["onSet"]; onDelete: Props["onDelete"];
 } & RowExtras) {
-  const shown = field?.type === "link" ? linkName(value) : valueToText(value);
-  const [draft, setDraft] = useState(shown);
-  useEffect(() => setDraft(shown), [shown]);
-  const commit = () => {
-    if (draft === shown) return;
+  const kind = kindOf(k, field, value);
+  const set = (v: unknown) => { if (ghost && (v === null || v === "" || (Array.isArray(v) && !v.length))) return; onSet(k, v); };
+  const del = () => { if (!ghost) onDelete(k); };
+  const commitText = (draft: string) => {
     if (ghost && !draft.trim()) return;
-    if (asText) { onSet(k, draft.trim() === "" ? null : draft.trim()); return; }
-    onSet(k, field ? fieldValue(field, draft, value) : textToValue(draft, value));
+    if (asText || kind === "date") { set(draft.trim() === "" ? null : draft.trim()); return; }
+    set(field ? fieldValue(field, draft, value) : textToValue(draft, value));
   };
-  const input = field?.type === "enum"
-    ? (
-      <select value={String(value ?? "")} disabled={disabled} aria-label={k} onChange={(e) => onSet(k, e.target.value || null)}>
-        <option value="">—</option>
-        {value !== undefined && value !== null && value !== "" && !field.values?.includes(String(value)) && <option value={String(value)}>{String(value)}</option>}
-        {field.values?.map((v) => <option key={v} value={v}>{v}</option>)}
-      </select>
-    )
-    : field?.type === "bool"
-      ? <input type="checkbox" checked={value === true} disabled={disabled} aria-label={k} onChange={(e) => onSet(k, e.target.checked)} />
-      : (
-        <input value={draft} disabled={disabled} aria-label={k} list={suggest} inputMode={field?.type === "number" ? "decimal" : undefined}
-          placeholder={ghost ? (field?.type === "link" ? `link to ${field.target?.join(" or ") ?? "a note"}` : field?.type ?? "") : undefined}
-          onChange={(e) => setDraft(e.target.value)} onBlur={commit}
-          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setDraft(shown); }} />
+  const placeholder = ghost ? (kind === "link" ? `link to ${field?.target?.join(" or ") ?? "a note"}` : field?.type ?? "") : undefined;
+  const base = k.split("@")[0];
+  let input: React.ReactNode;
+  switch (kind) {
+    case "enum":
+      input = (
+        <select value={String(value ?? "")} disabled={disabled} aria-label={k} onChange={(e) => set(e.target.value || null)}>
+          <option value="">—</option>
+          {value !== undefined && value !== null && value !== "" && !field?.values?.includes(String(value)) && <option value={String(value)}>{String(value)}</option>}
+          {field?.values?.map((v) => <option key={v} value={v}>{v}</option>)}
+        </select>
       );
+      break;
+    case "bool":
+      input = (
+        <label className="bool-input">
+          <input type="checkbox" checked={value === true} disabled={disabled} aria-label={k} onChange={(e) => set(e.target.checked)} />
+          <span className="muted">{value === true ? "yes" : value === false ? "no" : "not set"}</span>
+        </label>
+      );
+      break;
+    case "number": input = <NumberInput k={k} value={value} disabled={disabled} placeholder={placeholder} onSet={set} />; break;
+    case "link": input = <LinkInput vault={ctx.vault} from={ctx.path} k={k} value={value} target={field?.target} disabled={disabled} placeholder={placeholder} onSet={set} onOpen={ctx.onOpen} />; break;
+    case "links": input = <LinkChips vault={ctx.vault} from={ctx.path} k={k} value={value} target={field?.target} disabled={disabled} onSet={set} onDelete={del} onOpen={ctx.onOpen} />; break;
+    case "date": input = <DateInput vault={ctx.vault} k={k} value={valueToText(value)} cal={ctx.cal} cursor={ctx.cursor} disabled={disabled} placeholder={ghost ? "date" : undefined} onCommit={commitText} />; break;
+    case "coords": input = <CoordsInput k={k} value={value} disabled={disabled} onSet={set} />; break;
+    case "image": input = <ImageInput vault={ctx.vault} k={k} value={value} disabled={disabled} onSet={set} />; break;
+    case "tags": case "chips": input = <ChipList vault={ctx.vault} k={k} value={value} disabled={disabled} tags={kind === "tags"} onSet={set} onDelete={del} />; break;
+    default:
+      input = <TextInput k={k} value={valueToText(value)} disabled={disabled} placeholder={placeholder} onCommit={commitText}
+        list={base === "type" ? "wb-type-list" : base === "space" ? "wb-space-list" : undefined} />;
+  }
   return (
     <>
-      <div className={"prop-row" + (ghost ? " ghost" : "") + (hints.length ? " has-hint" : "")}>
+      <div className={"prop-row kind-" + kind + (ghost ? " ghost" : "") + (hints.length ? " has-hint" : "")}>
         <label title={field?.relation ? `${k} (${field.relation})` : label ? `${k} (${label})` : k}>{k}{label && <span className="rel-label">{label}</span>}{(field?.secret || gm) && <span className="gm" title={field?.secret ? "GM-only field" : "GM-only: listed in secret-properties in the config"}>GM</span>}</label>
         <div className="prop-input">{input}{extra}</div>
         {ghost ? <span /> : <button className="icon" title={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
@@ -203,34 +249,6 @@ function HistoryRow({ k, date, value, words, now, disabled, onDate, onValue, onD
     </tr>
   );
 }
-
-function LinksRow({ k, value, disabled, field, hints, suggest, onSet, onDelete, ghost }: {
-  k: string; value: unknown; disabled: boolean; field: FieldDef; hints: Hint[]; suggest?: string; ghost?: boolean;
-  onSet: Props["onSet"]; onDelete: Props["onDelete"];
-}) {
-  const list = (Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value]).map(String);
-  const [add, setAdd] = useState("");
-  const commitAdd = () => { const l = asLink(add); if (l) onSet(k, [...list, l]); setAdd(""); };
-  return (
-    <>
-      <div className={"prop-row" + (ghost ? " ghost" : "") + (hints.length ? " has-hint" : "")}>
-        <label title={field.relation ? `${k} (${field.relation})` : k}>{k}{field.secret && <span className="gm">GM</span>}</label>
-        <div className="link-chips">
-          {list.map((l, i) => (
-            <span key={i} className="link-chip">{linkName(l)}
-              {!disabled && <button className="x" title="Remove" onClick={() => { const next = list.filter((_, j) => j !== i); next.length ? onSet(k, next) : onDelete(k); }}>×</button>}
-            </span>
-          ))}
-          {!disabled && <input value={add} list={suggest} placeholder="add…" aria-label={`Add to ${k}`} onChange={(e) => setAdd(e.target.value)}
-            onBlur={() => add.trim() && commitAdd()} onKeyDown={(e) => { if (e.key === "Enter") commitAdd(); }} />}
-        </div>
-        {ghost ? <span /> : <button className="icon" title={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
-      </div>
-      {hints.map((h, i) => <div key={i} className="hint">{h.message}</div>)}
-    </>
-  );
-}
-
 
 // ---------- where fields (GEOGRAPHY.md §7.2) ----------
 
@@ -353,7 +371,7 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
   );
 }
 
-export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, run, mapSpace, ranges, onRanges, onPickWhere }: Props) {
+export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, run, mapSpace, ranges, onRanges, onPickWhere, onOpen }: Props) {
   const [newKey, setNewKey] = useState("");
   const [newVal, setNewVal] = useState("");
   const disabled = note.errors.length > 0;
@@ -361,16 +379,6 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
   const hints = useMemo(() => vault.hints(note), [vault, version, note]);
   const fields = schema?.fields ?? [];
   const fieldNames = new Set(fields.map((f) => f.name));
-  // link suggestions per field target: notes whose type fits
-  const suggestions = useMemo(() => {
-    const m = new Map<string, string[]>();
-    for (const f of fields) {
-      if (f.type !== "link" && f.type !== "links") continue;
-      const id = "wb-sug-" + f.name.replace(/\W/g, "_");
-      m.set(id, [...vault.notes.values()].filter((n) => !f.target?.length || f.target.some((t) => vault.schemas.isA(n.type, t))).map((n) => n.title).sort().slice(0, 500));
-    }
-    return m;
-  }, [vault, version, note.type]);
   const add = () => {
     const k = newKey.trim();
     if (!k || k in note.data) return;
@@ -380,11 +388,13 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
   };
   const hintsFor = (k: string) => hints.filter((h) => h.key === k);
   const nt = vault.time.noteTime(note);
+  const ctx: RowCtx = { vault, path: note.path, cal: nt.calendar, cursor, onOpen };
+  const allTypes = useMemo(() => [...new Set([...vault.schemas.types(), ...[...vault.notes.values()].map((n) => n.type)])].sort(), [vault, version]);
+  const spaces = useMemo(() => vault.spaces(), [vault, version]);
   const datedBases = [...nt.changes.keys()];
   const datesLabels = schema?.dates;
   const row = (k: string, f: FieldDef | undefined, ghost = false) => {
-    const sid = f && (f.type === "link" || f.type === "links") ? "wb-sug-" + f.name.replace(/\W/g, "_") : undefined;
-    const common = { k, value: note.data[k], disabled, hints: hintsFor(k), suggest: sid, onSet, onDelete, ghost };
+    const common = { ctx, k, value: note.data[k], disabled, hints: hintsFor(k), onSet, onDelete, ghost };
     const extras: RowExtras = { notes: [] };
     // dates: checked against the note's calendar, written as text, shown in words
     if (DATE_KEYS.has(k) || f?.type === "date") {
@@ -426,7 +436,7 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
       const voc = vault.environment;
       f = { ...f, values: from === "abundance" ? voc.abundance : voc.attributes.get(from)?.values ?? f.values };
     }
-    return f?.type === "links" ? <LinksRow key={k} {...common} field={f} /> : <TextRow key={k} {...common} field={f} {...extras} />;
+    return <TextRow key={k} {...common} field={f} {...extras} />;
   };
   // `key@date` rows are folded into their property's history popover
   const isFolded = (k: string) => { const at = k.indexOf("@"); return at > 0 && datedBases.includes(k.slice(0, at)); };
@@ -454,7 +464,8 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
         </div>
       )}
       <datalist id="wb-prop-keys">{[...fieldNames].filter((k) => !(k in note.data)).map((k) => <option key={k} value={k} />)}</datalist>
-      {[...suggestions].map(([id, titles]) => <datalist key={id} id={id}>{titles.map((t) => <option key={t} value={t} />)}</datalist>)}
+      <datalist id="wb-type-list">{allTypes.map((t) => <option key={t} value={t} />)}</datalist>
+      <datalist id="wb-space-list">{spaces.map((t) => <option key={t} value={t} />)}</datalist>
     </section>
   );
 }

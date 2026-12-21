@@ -165,6 +165,8 @@ tags: [ux, review, worldbuilder]
 - **Numbers**: show formatted (`84,000`) and validate on blur.
 - A **raw YAML** toggle for the whole form, for power users.
 
+*Status: built* (2026-12-21) in [PropertyInputs.tsx](../apps/desktop/src/PropertyInputs.tsx), except the minimap preview for location and the raw YAML toggle. Inputs are chosen from the schema's field type, or for keys without a field, from the key (`tags`, `aliases`, `coords`, `fc-*`, `image`) and the value (booleans, numbers, links, lists): link picker with completion filtered by `target` and an open button, link and tag chips, numbers with separators that refuse non-numbers, `x`/`y` boxes for coordinates, a date picker in the note's calendar (day, month or year, or the time cursor's date), an image box with a thumbnail, and text that grows as it wraps (Shift+Enter for a new line). Esc puts the saved value back without saving.
+
 ### 4.2 The form shows every key in one list (P2)
 
 **Problem.** System keys (`type`, `space`, `coords`, `fc-date`), schema fields, GM-only fields, empty suggested fields (`shape`, `allies`, `fc-end`) and the *new property* row are all in one list, about 20 rows for Varn. The body and links are below the fold.

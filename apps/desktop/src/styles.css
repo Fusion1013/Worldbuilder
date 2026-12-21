@@ -1000,3 +1000,55 @@ details.callout > summary { cursor: pointer; }
 .tv-cm .cm-search button[name=close] { color: var(--muted); background: none; border: 0; font-size: 16px; }
 .tv-cm .cm-searchMatch { background: #e0b25c33; outline: 1px solid #e0b25c77; }
 .tv-cm .cm-searchMatch-selected { background: #e0b25c77; }
+
+/* ---------- property inputs by field type (UX-REVIEW.md §4.1) ---------- */
+.prop-input > .link-input, .prop-input > .link-chips, .prop-input > .num-input, .prop-input > .coords-input,
+.prop-input > .date-input, .prop-input > .image-input, .prop-input > textarea { flex: 1; min-width: 0; }
+.prop-input textarea.grow { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; resize: none; overflow-y: auto; line-height: 1.45; display: block; }
+.prop-input textarea.grow:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+/* fade the box only: opacity on a wrapper would fade its suggestion list and trap it under the rows below */
+.prop-row.ghost textarea, .prop-row.ghost .date-input input { opacity: .6; border-style: dashed; }
+input.bad, .link-input.unresolved input { border-color: var(--danger); }
+.link-input.unresolved input { border-style: dashed; color: #ff9b9b; }
+
+.link-picker { position: relative; flex: 1; min-width: 0; display: flex; }
+.link-picker:focus-within { z-index: 20; }
+.link-picker > input { flex: 1; min-width: 0; }
+.link-chips .link-picker > input { border: 0; padding: 2px; min-width: 60px; background: none; }
+.pick-menu { position: absolute; top: calc(100% + 2px); left: 0; min-width: 220px; max-width: 320px; z-index: 1300; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px #000a; padding: 3px; display: flex; flex-direction: column; }
+.pick-menu button { display: flex; align-items: center; gap: 6px; border: 0; background: none; text-align: left; padding: 3px 6px; border-radius: 5px; }
+.pick-menu button.on { background: var(--panel-2); }
+.pick-menu .pm-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-menu .pm-type { color: var(--muted); font-size: 11px; }
+
+.link-input { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.link-input > .dot { margin-left: 2px; }
+.link-input .icon.open { padding: 2px 6px; }
+.link-chip { gap: 4px; }
+.link-chip .chip-open { border: 0; background: none; padding: 0; color: var(--text); }
+.link-chip .chip-open:hover { text-decoration: underline; }
+.link-chip.unresolved { outline: 1px dashed var(--danger); color: #ff9b9b; }
+.link-chip.tag { color: var(--accent); }
+
+.num-input { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.num-input input { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.coords-input { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.coords-input .num-input { flex: 1; }
+.bool-input { display: inline-flex; align-items: center; gap: 6px; color: inherit !important; overflow: visible !important; }
+
+.image-input { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.image-input > input, .image-input > textarea { flex: 1; min-width: 0; }
+.image-input .thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); flex: none; }
+.image-input .thumb.empty { display: inline-flex; align-items: center; justify-content: center; color: var(--danger); background: var(--bg); }
+
+.date-input { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.date-input > input { flex: 1; min-width: 0; }
+.date-picker { right: 0; left: auto; min-width: 250px; }
+.dp-head { display: flex; gap: 4px; align-items: center; }
+.dp-head select { flex: 1; min-width: 0; }
+.dp-year { width: 70px; }
+.dp-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.dp-days button { padding: 2px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dp-days button.on { background: var(--accent); color: #1b1f24; border-color: var(--accent); }
+.dp-foot { display: flex; gap: 4px; flex-wrap: wrap; }
+
