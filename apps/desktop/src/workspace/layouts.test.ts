@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUILTINS, fromOldView, kindsIn, validateDock } from "./layouts.ts";
+import { arrangementKey, BUILTINS, dockToBuiltin, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
 
 const KNOWN = new Set(["explorer", "map", "timeline", "table", "graph", "calculators", "text", "inspector", "features", "locality", "outline", "battle"]);
 const leaf = (id: string, views: string[], activeView = views[0], size = 100) => ({ type: "leaf", data: { id, views, activeView }, size });
@@ -82,4 +82,76 @@ test("floating and pop-out groups are not carried over", () => {
   const r = validateDock(d, KNOWN);
   assert.equal((r.dock as any).floatingGroups, undefined);
   assert.equal((r.dock as any).popoutGroups, undefined);
+});
+
+const branch = (data: unknown[], size = 600) => ({ type: "branch", data, size });
+// Explorer over Inspector | Map, Timeline (tabs) | Features
+const nested = () => ({
+  ...dock(branch([branch([leaf("1", ["explorer"], "explorer", 300), leaf("2", ["inspector"], "inspector", 300)], 200), leaf("3", ["map", "timeline"], "timeline", 500), leaf("4", ["features"], "features", 300)]),
+    ["explorer", "inspector", "map", "timeline", "features"]),
+  activeGroup: "3",
+});
+
+test("the arrangement key ignores sizes and the tab in front, not order or splits", () => {
+  const a = nested() as any;
+  assert.equal(arrangementKey(a), "(([explorer]/[inspector])|[map,timeline]|[features])");
+  const b = nested() as any; b.grid.root.data[1].size = 123; b.grid.root.data[1].data.activeView = "map";
+  assert.equal(arrangementKey(b), arrangementKey(a));
+  const c = nested() as any; c.grid.root.data[1].data.views = ["timeline", "map"];
+  assert.notEqual(arrangementKey(c), arrangementKey(a));
+  // a branch with one child is the same as the child
+  const d = dock(branch([branch([branch([leaf("1", ["explorer"]), leaf("2", ["map"])])])]), ["explorer", "map"]) as any;
+  assert.equal(arrangementKey(d), "([explorer]|[map])");
+});
+
+test("a saved dock becomes placement steps, outer splits first", () => {
+  const b = dockToBuiltin(nested() as any, "user:x", "x");
+  assert.deepEqual(b.slots.map((s) => [s.kind, s.ref, s.dir]), [
+    ["explorer", undefined, undefined],
+    ["map", "explorer", "right"],
+    ["features", "map", "right"],
+    ["inspector", "explorer", "below"],
+    ["timeline", "map", "within"],
+  ]);
+  const ex = b.slots[0], map = b.slots[1], insp = b.slots[3];
+  assert.equal(Math.round(ex.width!(2000)), 400, "200 of 1000 px, scaled to the dock's width");
+  assert.equal(Math.round(map.width!(1000)), 500);
+  assert.equal(b.slots[2].width, undefined, "the last column takes what's left");
+  assert.equal(ex.height, 0.5, "the Explorer's row is 300 of 600");
+  assert.equal(insp.height, undefined);
+  assert.deepEqual(b.active, ["timeline", "timeline"], "the multi-tab group's front tab, and the focused group's last");
+  // every ref was placed before
+  const seen = new Set<string>();
+  for (const s of b.slots) { if (s.ref) assert.ok(seen.has(s.ref)); seen.add(s.kind); }
+});
+
+test("names: built-ins are refused, existing ones found whatever the case", () => {
+  const lib = { Writing: {} as NamedLayout };
+  assert.ok(nameProblem("  ", lib).error);
+  assert.ok(nameProblem("map", lib).error);
+  assert.ok(nameProblem("Map + Timeline", lib).error);
+  assert.ok(nameProblem("default", lib).error);
+  assert.deepEqual(nameProblem("writing", lib), { name: "Writing", exists: true });
+  assert.deepEqual(nameProblem("  Table   night ", lib), { name: "Table night" });
+  assert.deepEqual(sortedLayouts({ b: {} as NamedLayout, A: {} as NamedLayout, c: {} as NamedLayout }), ["A", "b", "c"]);
+});
+
+test("a layout file round-trips, and unknown panels are left out", () => {
+  const l: NamedLayout = { version: 1, name: "Writing", dock: nested() as any, closed: { locality: { tabWith: "inspector" } } };
+  const back = parseLayoutFile(layoutFile(l), KNOWN);
+  assert.equal(back.error, undefined);
+  assert.equal(back.layout!.name, "Writing");
+  assert.equal(arrangementKey(back.layout!.dock), arrangementKey(l.dock));
+  assert.deepEqual(back.layout!.closed, l.closed);
+  const future = JSON.parse(layoutFile(l));
+  future.dock.panels.loom = { id: "loom", contentComponent: "loom", title: "Loom" };
+  future.dock.grid.root.data[1].data.views.push("loom");
+  future.closed.loom = { tabWith: "map" };
+  const f = parseLayoutFile(JSON.stringify(future), KNOWN);
+  assert.deepEqual(f.dropped, ["loom"]);
+  assert.ok(!kindsIn(f.layout!.dock).includes("loom"));
+  assert.equal(f.layout!.closed.loom, undefined);
+  assert.ok(parseLayoutFile("{nope", KNOWN).error);
+  assert.ok(parseLayoutFile(JSON.stringify({ format: "other" }), KNOWN).error);
+  assert.ok(parseLayoutFile(JSON.stringify({ ...future, version: 2 }), KNOWN).error);
 });

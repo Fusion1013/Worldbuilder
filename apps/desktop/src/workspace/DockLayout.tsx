@@ -3,8 +3,8 @@
 import { memo, useEffect, useMemo, useState, type FunctionComponent } from "react";
 import { DockviewReact, themeDark, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanel, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { applyBuiltin, applyConstraints, reveal, rememberPlace } from "./dock.ts";
-import { fromOldView, validateDock, type SavedDock } from "./layouts.ts";
+import { applyBuiltin, applyConstraints, ensureRequired, reveal, rememberPlace } from "./dock.ts";
+import { arrangementKey, DEFAULT_LAYOUT, fromOldView, validateDock, type SavedDock } from "./layouts.ts";
 import { MenuList } from "./Menu.tsx";
 import { closePanel, tabMenu, toggleMaximize } from "./menus.ts";
 import { PANELS } from "./panels.ts";
@@ -69,19 +69,27 @@ function GroupActions(props: IDockviewHeaderActionsProps) {
   );
 }
 
-/** Put a saved layout back, or the built-in matching the old View switch; returns a message if it had to repair. */
+/**
+ * Put the vault's layout back (§7.5): the saved one if it reads and loads, else the built-in matching
+ * the old View switch. Returns a message for the status bar when it had to fall back or repair.
+ */
 function restore(api: DockviewApi, ws: Ws): string | null {
   const root = ws.info.root;
   const skip = new URLSearchParams(location.search).has("resetLayout");
-  const saved = skip ? null : store.get<SavedDock | null>(dockKey(root), null);
-  let msg: string | null = skip ? "Started with the default layout (?resetLayout)." : null;
-  if (saved && saved.version === 1) {
-    const v = validateDock(saved.dock, KNOWN);
+  let msg: string | null = skip ? "Started with the default layout (?resetLayout); your saved layouts are kept." : null;
+  let saved: SavedDock | null = null;
+  const raw = skip ? null : localStorage.getItem(dockKey(root));
+  if (raw) {
+    try { saved = JSON.parse(raw); } catch { msg = "The saved layout couldn't be read, so the default one is used."; }
+  }
+  if (saved) {
+    const v = saved.version === 1 ? validateDock(saved.dock, KNOWN) : { dock: null, dropped: [] };
     if (v.dock) {
       try {
         api.fromJSON(v.dock);
         ws.closedPlaces.current = saved.closed ?? {};
-        ws.setWorkspace(saved.workspace ?? null);
+        // before 11c the built-in chosen was kept with the dock
+        if (!ws.chosen && saved.workspace) ws.setChosen({ kind: "builtin", id: saved.workspace, key: arrangementKey(v.dock) });
         if (v.dropped.length) msg = `The saved layout had panels this version doesn't know (${[...new Set(v.dropped)].join(", ")}); they were left out.`;
       } catch (e) {
         api.clear();
@@ -90,14 +98,13 @@ function restore(api: DockviewApi, ws: Ws): string | null {
     } else msg = "The saved layout couldn't be read, so the default one is used.";
   }
   if (!api.panels.length) {
-    const { layout, reveal: also } = fromOldView(store.get<string | null>(`wb.view:${root}`, null));
+    // the first start after docking keeps the old View choice, so nobody's workspace jumps; a broken layout gets Default
+    const { layout, reveal: also } = msg && !skip ? { layout: DEFAULT_LAYOUT, reveal: undefined } : fromOldView(store.get<string | null>(`wb.view:${root}`, null));
     applyBuiltin(api, layout, (p) => rememberPlace(p, ws.closedPlaces.current));
-    ws.setWorkspace(layout.id);
+    ws.setChosen({ kind: "builtin", id: layout.id, key: arrangementKey(api.toJSON()) });
     if (also) reveal(api, also, ws.closedPlaces.current, { focus: true });
   }
-  // panels a workspace can't do without
-  if (!api.getPanel("explorer")) reveal(api, "explorer", ws.closedPlaces.current);
-  if (!api.getPanel("inspector") && !api.getPanel("outline")) reveal(api, "inspector", ws.closedPlaces.current);
+  ensureRequired(api, ws.closedPlaces.current);
   return msg;
 }
 
@@ -112,11 +119,11 @@ export const DockLayout = memo(function DockLayout() {
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
     const save = () => {
       const w = get();
-      const data: SavedDock = { version: 1, dock: api.toJSON(), closed: w.closedPlaces.current, workspace: w.workspace ?? undefined };
+      const data: SavedDock = { version: 1, dock: api.toJSON(), closed: w.closedPlaces.current };
       store.set(dockKey(w.info.root), data);
     };
     const publish = () => queueMicrotask(() => {
-      get().setDock({ visible: api.panels.filter((p) => p.api.isVisible).map((p) => p.id), active: api.activePanel?.id ?? null });
+      get().setDock({ visible: api.panels.filter((p) => p.api.isVisible).map((p) => p.id), active: api.activePanel?.id ?? null, key: arrangementKey(api.toJSON()) });
     });
     const prepare = (p: IDockviewPanel) => { if (PANELS[p.id]?.keepAlive && p.api.renderer !== "always") p.api.setRenderer("always"); };
     api.panels.forEach(prepare);

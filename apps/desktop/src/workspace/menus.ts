@@ -5,6 +5,7 @@ import type { Ws } from "./model.ts";
 import { moveToEdge, rememberPlace } from "./dock.ts";
 import { SEP, type MenuItem } from "./Menu.tsx";
 import { PANELS } from "./panels.ts";
+import { BUILTINS, DEFAULT_LAYOUT, sortedLayouts } from "./layouts.ts";
 
 /** Close a panel, remembering where it was. The Battle tab ends the battle; the Explorer can't be closed. */
 export function closePanel(ws: Ws, p: IDockviewPanel) {
@@ -58,10 +59,25 @@ export function windowMenu(ws: Ws): MenuItem[] {
   }));
 }
 
-/** Phase 11b: Reset to default. Named layouts come with Phase 11c. */
-export function layoutMenu(ws: Ws): MenuItem[] {
-  return [{
-    label: "Reset to default", testid: "reset-layout", title: "Explorer, Map and Inspector, as when the app was first opened",
-    onClick: () => { if (confirm("Reset the panels to the default layout? Open panels other than the Explorer, Map and Inspector close.")) ws.applyWorkspace("map"); },
-  }];
+/** The Layouts menu (§7.1): built-ins, the user's layouts, save, rename, delete, export, import, reset. */
+export function layoutMenu(ws: Ws, pickImport: () => void): MenuItem[] {
+  const mine = sortedLayouts(ws.library);
+  const isChosen = (kind: "builtin" | "user", id: string) => ws.chosen?.kind === kind && ws.chosen.id === id;
+  const star = (kind: "builtin" | "user", id: string) => (isChosen(kind, id) && ws.layoutModified ? " (changed: choose it again to go back)" : "");
+  return [
+    ...BUILTINS.map((b): MenuItem => ({ label: b.title + (b.id === DEFAULT_LAYOUT.id ? " (default)" : ""), checked: isChosen("builtin", b.id), testid: "layout-builtin-" + b.id, title: "Built-in" + star("builtin", b.id), onClick: () => ws.applyWorkspace(b.id) })),
+    ...(mine.length ? [SEP, ...mine.map((n): MenuItem => ({ label: n, checked: isChosen("user", n), testid: "layout-user-" + n, title: (ws.library[n]?.saved ? "Saved " + ws.library[n].saved!.slice(0, 10) : "") + star("user", n), onClick: () => ws.applyLayout(n) }))] : []),
+    SEP,
+    { label: "Save layout…", testid: "save-layout", title: "Keep the panels as they are now, under a name, for every vault", onClick: () => ws.saveLayout() },
+    { label: "Rename layout", disabled: !mine.length, items: mine.map((n) => ({ label: n, testid: "rename-layout-" + n, onClick: () => ws.renameLayout(n) })) },
+    { label: "Delete layout", disabled: !mine.length, items: mine.map((n) => ({ label: n, testid: "delete-layout-" + n, onClick: () => ws.deleteLayout(n) })) },
+    SEP,
+    { label: "Export layout…", testid: "export-layout", title: "The panels as they are now, as a .wblayout.json file", onClick: () => ws.exportLayout() },
+    { label: "Import layout…", testid: "import-layout", title: "A .wblayout.json file: it's added to your layouts and applied", onClick: pickImport },
+    SEP,
+    {
+      label: "Reset to default", testid: "reset-layout", title: "Explorer, Map and Inspector, as when the app was first opened. Your saved layouts are kept.",
+      onClick: () => { if (confirm("Reset the panels to the default layout? Open panels other than the Explorer, Map and Inspector close; your saved layouts are kept.")) ws.applyWorkspace(DEFAULT_LAYOUT.id); },
+    },
+  ];
 }

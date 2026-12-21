@@ -110,3 +110,9 @@ export function applyConstraints(api: DockviewApi) {
     if (min) g.api.setConstraints({ minimumWidth: min });
   }
 }
+
+/** The panels a workspace can't do without: the Explorer, and an Inspector unless an Outline stands in. */
+export function ensureRequired(api: DockviewApi, closed: ClosedPlaces) {
+  if (!api.getPanel("explorer")) reveal(api, "explorer", closed);
+  if (!api.getPanel("inspector") && !api.getPanel("outline")) reveal(api, "inspector", closed);
+}

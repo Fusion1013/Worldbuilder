@@ -21,13 +21,14 @@ import { rewrite, shapeIssues } from "../editor/checks.ts";
 import { useTabs } from "../write/tabs.tsx";
 import { useVaultVersion } from "../util.ts";
 import type { DockviewApi } from "dockview-react";
-import { applyBuiltin, reveal as revealIn, rememberPlace } from "./dock.ts";
-import { builtin, type ClosedPlaces } from "./layouts.ts";
+import { reveal as revealIn } from "./dock.ts";
+import { type ClosedPlaces } from "./layouts.ts";
+import { useLayouts } from "./useLayouts.ts";
 import { imageSize, layersKey, loadLayers, MAP_BOUNDS, newMapSpace, store, DEFAULT_LINKS } from "./prefs.ts";
 
 export type Status = { text: string; kind: "info" | "error" } | null;
-/** The dock as the workspace sees it: the panels whose tabs are in front, and the focused one. */
-export interface DockState { visible: string[]; active: string | null }
+/** The dock as the workspace sees it: the panels whose tabs are in front, the focused one, and its arrangement (`arrangementKey`, for the asterisk). */
+export interface DockState { visible: string[]; active: string | null; key: string }
 /** Panels that take the keyboard themselves: the map's shortcuts stay quiet while one is focused (§5.5). */
 const KEYBOARD_PANELS = ["text", "timeline", "table", "graph", "calculators", "battle"];
 
@@ -73,8 +74,8 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   // ---- the dock (DOCKING.md §5): the panels in front, the focused one, Reveal and the workspace switch
   const dockApi = useRef<DockviewApi | null>(null);
   const closedPlaces = useRef<ClosedPlaces>({});
-  const [dock, setDockRaw] = useState<DockState>({ visible: [], active: null });
-  const setDock = useCallback((d: DockState) => setDockRaw((o) => (o.active === d.active && o.visible.join() === d.visible.join() ? o : d)), []);
+  const [dock, setDockRaw] = useState<DockState>({ visible: [], active: null, key: "" });
+  const setDock = useCallback((d: DockState) => setDockRaw((o) => (o.active === d.active && o.key === d.key && o.visible.join() === d.visible.join() ? o : d)), []);
   const dockRef = useRef(dock);
   dockRef.current = dock;
   const shown = (kind: string) => dock.visible.includes(kind);
@@ -85,14 +86,14 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     if (kind === "text" && api.getPanel("outline")) revealIn(api, "outline", closedPlaces.current);
     revealIn(api, kind, closedPlaces.current, opts);
   }, []);
-  /** The built-in last chosen in the workspace switch (§5.4). */
-  const [workspace, setWorkspace] = useState<string | null>(null);
-  const applyWorkspace = useCallback((id: string) => {
-    const api = dockApi.current, b = builtin(id);
-    if (!api || !b) return;
-    applyBuiltin(api, b, (p) => rememberPlace(p, closedPlaces.current));
-    setWorkspace(id);
-  }, []);
+  // named layouts (§7): the built-ins, the user's own, and the one this vault chose last
+  const sayLayout = useCallback((text: string, kind: "info" | "error" = "info") => setStatus({ text, kind }), [setStatus]);
+  const layouts = useLayouts(info.root, dockApi, closedPlaces, sayLayout);
+  const { library, chosen, setChosen, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout } = layouts;
+  /** The built-in the workspace switch shows as chosen. */
+  const workspace = chosen?.kind === "builtin" ? chosen.id : null;
+  /** The current arrangement differs from the layout last chosen: its name shows an asterisk. */
+  const layoutModified = !!chosen && !!dock.key && dock.key !== chosen.key;
   // the last of Map and Timeline to be focused: what Ctrl+Shift+E goes back to, and what the player window shows
   const lastMain = useRef<"map" | "timeline">("map");
   if (dock.active === "map" || dock.active === "timeline") lastMain.current = dock.active;
@@ -594,7 +595,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const configErrors = vault.config.errors;
 
   return {
-    gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, workspace, setWorkspace, applyWorkspace, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, checksOpen, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+    gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, workspace, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, checksOpen, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
   };
 }
 

@@ -1,5 +1,5 @@
 // The top bar, the filter bar and the banners: not dockable, so they are always there.
-import { memo } from "react";
+import { memo, useRef } from "react";
 import { FilterBar } from "../../FilterBar.tsx";
 import { HistoryMenu } from "../../HistoryMenu.tsx";
 import { LAYOUTS, type PaneLayout, compareDates, withLayout } from "../../MapPanes.tsx";
@@ -10,6 +10,7 @@ import { isTauri } from "../../platform.ts";
 import { useWorkspaceStore, useWs } from "../store.ts";
 import { MenuButton } from "../Menu.tsx";
 import { layoutMenu, windowMenu } from "../menus.ts";
+import { chosenName } from "../layouts.ts";
 
 /** The workspace switch: built-in arrangements (DOCKING.md §5.4, §7.2). Table and Graph are in the Window menu. */
 const WORKSPACES: [string, string, string, string][] = [
@@ -21,7 +22,8 @@ const WORKSPACES: [string, string, string, string][] = [
 ];
 
 export const TopBar = memo(function TopBar() {
-  const { allMaps, applyWorkspace, battle, chain, compare, configErrors, currentView, drift, filter, gm, gmVersion, goMap, goSpace, hinterland, info, layers, layout, lensLbl, link, links, mapCursor, mapInfo, mapsShown, onOpenVault, panes, placedHere, players, previewing, pv, queryError, ranges, redo, selected, setAssets, setCalendarEditor, setExportOpen, setFilter, setLayers, setLinks, setPanes, setPlayers, setRanges, setSchemaEditor, setSentView, setStatus, setSwitcher, setWhere, space, spaces, switcher, timeErrors, title, typeCounts, undo, vault, version, workspace } = useWs();
+  const { allMaps, applyWorkspace, battle, chain, chosen, compare, configErrors, currentView, drift, filter, gm, gmVersion, goMap, goSpace, hinterland, importLayout, info, layers, layout, layoutModified, lensLbl, link, links, mapCursor, mapInfo, mapsShown, onOpenVault, panes, placedHere, players, previewing, pv, queryError, ranges, redo, selected, setAssets, setCalendarEditor, setExportOpen, setFilter, setLayers, setLinks, setPanes, setPlayers, setRanges, setSchemaEditor, setSentView, setStatus, setSwitcher, setWhere, space, spaces, switcher, timeErrors, title, typeCounts, undo, vault, version, workspace } = useWs();
+  const importRef = useRef<HTMLInputElement>(null);
   const snapshot = useWorkspaceStore().getState;
   return (
     <>
@@ -71,7 +73,10 @@ export const TopBar = memo(function TopBar() {
           ))}
         </div>
         <MenuButton label="Window ▾" title="Open or bring forward any panel" testid="window-menu" items={() => windowMenu(snapshot())} />
-        <MenuButton label="Layout ▾" title="The arrangement of the panels" testid="layout-menu" items={() => layoutMenu(snapshot())} />
+        <MenuButton label={<>{chosenName(chosen)}{layoutModified ? "*" : ""} ▾</>} title={"Layouts: the arrangement of the panels" + (layoutModified ? ". Changed since it was chosen (*)." : "")} testid="layout-menu"
+          items={() => layoutMenu(snapshot(), () => importRef.current?.click())} />
+        <input ref={importRef} type="file" accept=".json,application/json" hidden data-testid="import-layout-file"
+          onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) void importLayout(f); }} />
         <PlayersMenu gm={gm} version={gmVersion} state={players} onChange={setPlayers} connected={link.connected} onSendView={() => setSentView(currentView)}
           onClosePlayer={link.close} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
         <button onClick={undo} disabled={!vault.canUndo()} title={vault.canUndo() ? `Undo: ${vault.undoLabel()} (Ctrl+Z)` : "Nothing to undo"}>Undo</button>
