@@ -7,7 +7,7 @@ import { EMPTY_FILTER, type FilterState, buildQuery } from "../FilterBar.tsx";
 import { type EditorView } from "@codemirror/view";
 import { HINTERLAND_DEFAULT, type HinterlandState } from "../calc/HinterlandOverlay.tsx";
 import { type LayerState, type LinkSettings, type MapTarget } from "../MapView.tsx";
-import { MAIN, NO_PANES, type PaneInfo, type PaneLayout, type PaneState, type PanesState, extentMutation, paneBus, useFootprint, usePaneLinks } from "../MapPanes.tsx";
+import { MAIN, NO_PANES, type PaneInfo, type PaneLayout, type PaneState, type PanesState, defaultPane, extentMutation, paneBus, useFootprint, usePaneLinks, withLayout } from "../MapPanes.tsx";
 import { type MapHandle, fromLL, toLL } from "../mapcoords.ts";
 import { type NewNoteRequest } from "../NewNoteDialog.tsx";
 import { type PlayerViewState } from "../player/channel.ts";
@@ -21,15 +21,16 @@ import { rewrite, shapeIssues } from "../editor/checks.ts";
 import { useTabs } from "../write/tabs.tsx";
 import { useVaultVersion } from "../util.ts";
 import type { DockviewApi } from "dockview-react";
-import { reveal as revealIn } from "./dock.ts";
-import { type ClosedPlaces } from "./layouts.ts";
+import { isDockedLayout, reveal as revealIn } from "./dock.ts";
+import { kindOf, type ClosedPlaces } from "./layouts.ts";
 import { useLayouts } from "./useLayouts.ts";
 import { imageSize, layersKey, loadLayers, MAP_BOUNDS, newMapSpace, store, DEFAULT_LINKS } from "./prefs.ts";
 import { winOff, winOn } from "./windows.ts";
 
 export type Status = { text: string; kind: "info" | "error" } | null;
 /** The dock as the workspace sees it: the panels whose tabs are in front, the focused one, and its arrangement (`arrangementKey`, for the asterisk). */
-export interface DockState { visible: string[]; active: string | null; key: string }
+/** What the dock publishes: panel ids in front, open, and focused, and the arrangement's key. */
+export interface DockState { visible: string[]; open: string[]; active: string | null; key: string }
 /** Panels that take the keyboard themselves: the map's shortcuts stay quiet while one is focused (§5.5). */
 const KEYBOARD_PANELS = ["text", "timeline", "table", "graph", "calculators", "battle"];
 
@@ -75,11 +76,12 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   // ---- the dock (DOCKING.md §5): the panels in front, the focused one, Reveal and the workspace switch
   const dockApi = useRef<DockviewApi | null>(null);
   const closedPlaces = useRef<ClosedPlaces>({});
-  const [dock, setDockRaw] = useState<DockState>({ visible: [], active: null, key: "" });
-  const setDock = useCallback((d: DockState) => setDockRaw((o) => (o.active === d.active && o.key === d.key && o.visible.join() === d.visible.join() ? o : d)), []);
+  const [dock, setDockRaw] = useState<DockState>({ visible: [], open: [], active: null, key: "" });
+  const setDock = useCallback((d: DockState) => setDockRaw((o) => (o.active === d.active && o.key === d.key && o.visible.join() === d.visible.join() && o.open.join() === d.open.join() ? o : d)), []);
   const dockRef = useRef(dock);
   dockRef.current = dock;
-  const shown = (kind: string) => dock.visible.includes(kind);
+  /** Some panel of this kind is in front. */
+  const shown = (kind: string) => dock.visible.some((id) => kindOf(id) === kind);
   /** Bring a panel to the front, opening it where it was if it's closed (§5.4). The Text panel brings its Outline if open. */
   const reveal = useCallback((kind: string, opts?: { focus?: boolean }) => {
     const api = dockApi.current;
@@ -97,11 +99,12 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const layoutModified = !!chosen && !!dock.key && dock.key !== chosen.key;
   // the last of Map and Timeline to be focused: what Ctrl+Shift+E goes back to, and what the player window shows
   const lastMain = useRef<"map" | "timeline">("map");
-  if (dock.active === "map" || dock.active === "timeline") lastMain.current = dock.active;
+  const activeKind = dock.active ? kindOf(dock.active) : null;
+  if (activeKind === "map" || activeKind === "timeline") lastMain.current = activeKind;
   else if (!shown(lastMain.current) && shown(lastMain.current === "map" ? "timeline" : "map")) lastMain.current = lastMain.current === "map" ? "timeline" : "map";
   const textShown = shown("text");
   /** The map's keys (E, I, tools) are off while a panel that types is focused. */
-  const mapKeys = !KEYBOARD_PANELS.includes(dock.active ?? "");
+  const mapKeys = !KEYBOARD_PANELS.includes(activeKind ?? "");
   const [textPrefs, setTextPrefsRaw] = useState<TextPrefs>(() => ({ ...DEFAULT_TEXT_PREFS, ...store.get(`wb.text:${info.root}`, {}) }));
   const setTextPrefs = (x: TextPrefs) => { setTextPrefsRaw(x); store.set(`wb.text:${info.root}`, x); };
   const initialCursor = (): Cursor => mapStartCursor(vault, mapInfo?.date) ?? vault.present() ?? null;
@@ -192,7 +195,11 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   useEffect(() => { if (textShown && selected) store.set(`wb.textNote:${info.root}`, selected); }, [textShown, selected, info.root]);
   // nothing can be edited while previewing: only the inspector stays
   useEffect(() => { if (previewing) { setEditModeRaw(false); setTool((t) => (t.kind === "inspect" ? t : { kind: "none" })); } }, [previewing]);
-  const [checksOpen, setChecksOpen] = useState(false);
+  /** The Checks panel (region, shape and history checks): it used to be a dialog. */
+  const setChecksOpen = useCallback((on: boolean) => {
+    if (on) { reveal("checks", { focus: true }); return; }
+    dockApi.current?.getPanel("checks")?.api.close();
+  }, [reveal]);
   const [exportOpen, setExportOpen] = useState(false);
   // the battle view: a history note's scenario on its map; where to go back to afterwards
   const [battle, setBattle] = useState<{ path: string; atWorld?: number; ret: { space: string; mapPath?: string }; nonce: number } | null>(null);
@@ -283,6 +290,8 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     return { ...NO_PANES, ...saved, panes: ps };
   });
   const setPanes = useCallback((x: PanesState) => { setPanesRaw(x); store.set(`wb.panes:${info.root}`, x); }, [info.root]);
+  /** For changes that may come several in a row before a render (panels closing together). */
+  const updatePanes = useCallback((f: (x: PanesState) => PanesState) => setPanesRaw((o) => { const n = f(o); store.set(`wb.panes:${info.root}`, n); return n; }), [info.root]);
   const [paneHandles, setPaneHandles] = useState<Map<string, MapHandle>>(() => new Map());
   const setPaneHandle = useCallback((id: string, h: MapHandle | null) => setPaneHandles((m) => {
     if ((m.get(id) ?? null) === h) return m;
@@ -373,7 +382,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     if (!textShown) return;
     // capture: Alt+← is CodeMirror's own "word left" on Windows
     const onKey = (e: KeyboardEvent) => {
-      const a = dockRef.current.active;
+      const a = dockRef.current.active && kindOf(dockRef.current.active);
       if (a && a !== "text" && KEYBOARD_PANELS.includes(a)) return;   // the timeline, a table… has the keyboard
       const t = tabsRef.current;
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.stopPropagation(); t.go(e.key === "ArrowLeft" ? -1 : 1); return; }
@@ -529,9 +538,29 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
 
   // ---- panes: what each one shows, the links between them, and the focused one (the tools' UI is there)
   const mapsShown = shown("map");
-  const extras = mapsShown ? panes.panes : [];
+  // the panes besides the main map: while the main Map panel is open, even behind another tab
+  const extras = dock.open.includes("map") ? panes.panes : [];
   const layout: PaneLayout = extras.length ? panes.layout : "single";
   const floating = layout === "overlay" || layout === "inset";
+  /** Side by side, stacked and grid are docking now (§9): each extra pane is a Map panel of its own, `map:<pane id>`. */
+  const docked = extras.length > 0 && !floating;
+  /** Window ▸ New panel ▸ Map: another docked Map, on the main map's parent map or the same one. */
+  const newMapPanel = () => {
+    const main = { space, mapPath: mapInfo?.path };
+    if (panes.layout === "single" || panes.layout === "overlay" || panes.layout === "inset" || !panes.panes.length) {
+      setPanes(withLayout(vault, panes, "side", main));
+      return;
+    }
+    const p = defaultPane(vault, main, panes.panes.length);
+    setPanes({ ...panes, panes: [...panes.panes, p], focused: p.id });
+    if (panes.panes.length + 2 > 4) setStatus({ text: `${panes.panes.length + 2} maps are open; each one draws on every change, so many can be slow.`, kind: "info" });
+  };
+  /** Map panels from a restored or applied layout with no pane of their own get one (the main map's parent map, or the same map). */
+  const adoptPanes = (ids: string[]) => updatePanes((o) => {
+    const main = { space, mapPath: mapInfo?.path };
+    const add = ids.filter((id) => !o.panes.some((y) => y.id === id)).map((id, i) => ({ ...defaultPane(vault, main, o.panes.length + i), id }));
+    return add.length ? { ...o, layout: isDockedLayout(o.layout) ? o.layout : "side", panes: [...o.panes, ...add] } : o;
+  });
   const paneInfos = useMemo<PaneInfo[]>(() => [
     { id: MAIN, space, title: mapInfo?.title ?? space, linked: panes.mainLinked, cursor: mapCursor, locked: panes.mainLocked, info: mapInfo },
     ...extras.map((ps) => {
@@ -544,7 +573,10 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const focusInfo = paneInfos.find((x) => x.id === focusedId)!;
   const focusPane = (id: string) => { if (panes.focused !== id) setPanes({ ...panes, focused: id }); };
   const updatePane = (x: PaneState) => setPanes({ ...panes, panes: panes.panes.map((y) => (y.id === x.id ? x : y)) });
-  const closePane = (id: string) => { const rest = panes.panes.filter((y) => y.id !== id); setPanes({ ...panes, panes: rest, layout: rest.length ? panes.layout : "single", focused: MAIN }); };
+  const closePane = (id: string) => updatePanes((o) => {
+    const rest = o.panes.filter((y) => y.id !== id);
+    return { ...o, panes: rest, layout: rest.length ? o.layout : "single", focused: rest.some((y) => y.id === o.focused) ? o.focused : MAIN };
+  });
   const compare = extras[0];
   const diff = panes.diff && compare && compare.own && paneInfos[1]?.space === space ? { space, t1: mapCursor, t2: compare.at } : null;
   const diffs = usePaneLinks(vault, version, paneInfos, allHandles, { selected, diff });
@@ -596,7 +628,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const configErrors = vault.config.errors;
 
   return {
-    gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, workspace, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, checksOpen, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+    gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, workspace, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
   };
 }
 

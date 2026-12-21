@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arrangementKey, BUILTINS, clampBox, popoutPanels, dockToBuiltin, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
+import { arrangementKey, BUILTINS, clampBox, popoutPanels, dockToBuiltin, kindOf, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
 
 const KNOWN = new Set(["explorer", "map", "timeline", "table", "graph", "calculators", "text", "inspector", "features", "locality", "outline", "battle"]);
 const leaf = (id: string, views: string[], activeView = views[0], size = 100) => ({ type: "leaf", data: { id, views, activeView }, size });
@@ -174,4 +174,24 @@ test("a layout file round-trips, and unknown panels are left out", () => {
   assert.ok(parseLayoutFile("{nope", KNOWN).error);
   assert.ok(parseLayoutFile(JSON.stringify({ format: "other" }), KNOWN).error);
   assert.ok(parseLayoutFile(JSON.stringify({ ...future, version: 2 }), KNOWN).error);
+});
+
+test("second panels of a kind: their id names the kind, and their own state goes with a layout", () => {
+  assert.equal(kindOf("inspector"), "inspector");
+  assert.equal(kindOf("inspector:2"), "inspector");
+  assert.equal(kindOf("map:p1x"), "map");
+  const d = dock({ type: "branch", data: [leaf("g1", ["explorer"]), leaf("g2", ["map", "map:p1"]), leaf("g3", ["inspector", "inspector:2"])], size: 600 }, ["explorer", "map", "map:p1", "inspector"]);
+  (d.panels as Record<string, unknown>)["map:p1"] = panel("map:p1", "map");
+  (d.panels as Record<string, unknown>)["inspector:2"] = { ...panel("inspector:2", "inspector"), params: { note: "Places/Aldor.md" } };
+  // an id that claims another kind's prefix is not trusted
+  (d.panels as Record<string, unknown>)["map:bad"] = panel("map:bad", "inspector");
+  (d.grid.root as { data: { data: { views: string[] } }[] }).data[2].data.views.push("map:bad");
+  const r = validateDock(d, KNOWN);
+  assert.ok(r.dock);
+  assert.deepEqual(Object.keys(r.dock!.panels).sort(), ["explorer", "inspector", "inspector:2", "map", "map:p1"]);
+  assert.deepEqual(r.dropped, ["inspector"]);
+  const b = dockToBuiltin(r.dock!, "x", "X");
+  assert.deepEqual(b.slots.find((s) => s.kind === "inspector:2")?.params, { note: "Places/Aldor.md" });
+  assert.equal(b.slots.find((s) => s.kind === "map:p1")?.ref, "map");
+  assert.equal(b.slots.find((s) => s.kind === "map")?.params, undefined);
 });

@@ -1,0 +1,22 @@
+{
+	"nodes":[
+		{"id":"355dba7b88ab7e83","x":40,"y":-260,"width":250,"height":420,"type":"text","text":"House Dorofei\n\n**Ideals:**\n- Order\n- Tradition\n- Conservatism\n\n**Power & Influence:**\n- Military\n- Wrigord City Council\n- Landholding"},
+		{"id":"9157ff6409dde90b","x":-410,"y":-840,"width":250,"height":223,"color":"1","type":"text","text":"House Matfey\n\n**Ideals:**\n- Progressive"},
+		{"id":"7da3cf3f568354d2","x":760,"y":-438,"width":250,"height":397,"type":"text","text":"House Gerasim\n\n**Ideals:**\n- Family\n- Pure Bloodline\n- Staunch Conservatism\n\n**Power & Influence:**\n- Logging\n\n**Rivalries & Conflicts:**\n- House Dorofei - Has blocked Gerasim trade access to the capital"},
+		{"id":"a864ea113fec2d24","x":290,"y":-933,"width":250,"height":410,"type":"text","text":"House Vikentiv\n\n**Ideals:**\n- Progressive\n- Freedom of Self\n\n**Power & Influence:**\n- Wrigord Trade Routes - Dock, River\n\n**Rivalries & Conflicts:**\n- House Dorofei - Clashing Ideals, History (Matfey Incident)\n- House Gerasim - Strongly clashing ideals"},
+		{"id":"eccb3007d06c20cc","x":-760,"y":-460,"width":250,"height":270,"type":"text","text":"House Terenti\n\n**Ideals:**\n- Conservatism\n\n**Power & Influence:**\n- Treasury (Master of Coin)\n- Many minor positions"},
+		{"id":"b0c986a6ab81b74d","x":-320,"y":280,"width":250,"height":180,"type":"text","text":"House Oxana\n\n**Power & Influence:**\n- Spice Industry"}
+	],
+	"edges":[
+		{"id":"dd4e76ad76e45c50","fromNode":"355dba7b88ab7e83","fromSide":"left","toNode":"eccb3007d06c20cc","toSide":"right","toEnd":"none","color":"4","label":"Allies"},
+		{"id":"260788a21d8c6a1d","fromNode":"355dba7b88ab7e83","fromSide":"right","toNode":"7da3cf3f568354d2","toSide":"left","toEnd":"none","color":"1","label":"Rivals - History"},
+		{"id":"4da2a12e2e4aeb17","fromNode":"a864ea113fec2d24","fromSide":"bottom","toNode":"355dba7b88ab7e83","toSide":"top","toEnd":"none","color":"1","label":"Rivals - Ideals, History"},
+		{"id":"46b874c14f9753ff","fromNode":"355dba7b88ab7e83","fromSide":"top","toNode":"9157ff6409dde90b","toSide":"bottom","toEnd":"none","color":"1","label":"Rivals - History"},
+		{"id":"4b52d45fcbda1a13","fromNode":"355dba7b88ab7e83","fromSide":"left","toNode":"b0c986a6ab81b74d","toSide":"top","toEnd":"none","color":"4","label":"Allies"},
+		{"id":"2184fddf97cb758f","fromNode":"a864ea113fec2d24","fromSide":"bottom","toNode":"7da3cf3f568354d2","toSide":"left","toEnd":"none","color":"1","label":"Rivals - Ideals"},
+		{"id":"12e60913dd6b08c9","fromNode":"9157ff6409dde90b","fromSide":"right","toNode":"a864ea113fec2d24","toSide":"left","toEnd":"none","color":"4","label":"Allies"},
+		{"id":"8f37e2f06d4d4ced","fromNode":"9157ff6409dde90b","fromSide":"bottom","toNode":"eccb3007d06c20cc","toSide":"right","toEnd":"none","color":"1","label":"Rivals - Ideals"},
+		{"id":"22c9b6f85d6e1cea","fromNode":"b0c986a6ab81b74d","fromSide":"top","toNode":"eccb3007d06c20cc","toSide":"bottom","toEnd":"none","color":"1","label":"Rivals"},
+		{"id":"a0cfad0192428d58","fromNode":"b0c986a6ab81b74d","fromSide":"right","toNode":"7da3cf3f568354d2","toSide":"bottom","toEnd":"none","color":"4","label":"Allies"}
+	]
+}

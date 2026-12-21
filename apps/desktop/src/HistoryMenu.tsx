@@ -6,9 +6,8 @@ import type { Vault } from "@worldbuilder/core";
  * the steps that can be redone. Clicking a step undoes (or redoes) back to it. It is a view of the
  * vault's undo stack, not a new mechanism.
  */
-export function HistoryMenu({ vault, version, onStatus }: { vault: Vault; version: number; onStatus: (text: string, kind?: "error") => void }) {
+export function HistoryMenu({ vault, version, onStatus, onPanel }: { vault: Vault; version: number; onStatus: (text: string, kind?: "error") => void; onPanel?: () => void }) {
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -16,6 +15,24 @@ export function HistoryMenu({ vault, version, onStatus }: { vault: Vault; versio
     window.addEventListener("mousedown", off);
     return () => window.removeEventListener("mousedown", off);
   }, [open]);
+  const h = vault.history();
+  return (
+    <div className="history-menu" ref={ref}>
+      <button className={open ? "on" : ""} aria-expanded={open} data-testid="history" disabled={!h.undo.length && !h.redo.length}
+        title="Edit history: every step of this session; click one to go back to it" onClick={() => setOpen(!open)}>History ▾</button>
+      {open && (
+        <div className="history-pop" role="listbox" aria-label="Edit history" data-testid="history-list">
+          <HistoryList vault={vault} version={version} onStatus={onStatus} />
+          {onPanel && <button className="history-row" data-testid="history-as-panel" onClick={() => { setOpen(false); onPanel(); }} title="Keep the history open beside the map">⧉ Open as a panel</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The steps themselves: in the History ▾ menu, and in the Edit history panel. */
+export function HistoryList({ vault, version, onStatus }: { vault: Vault; version: number; onStatus: (text: string, kind?: "error") => void }) {
+  const [busy, setBusy] = useState(false);
   void version;
   const h = vault.history();
   const undone = h.undo.length;
@@ -32,11 +49,7 @@ export function HistoryMenu({ vault, version, onStatus }: { vault: Vault; versio
   };
 
   return (
-    <div className="history-menu" ref={ref}>
-      <button className={open ? "on" : ""} aria-expanded={open} data-testid="history" disabled={!undone && !h.redo.length}
-        title="Edit history: every step of this session; click one to go back to it" onClick={() => setOpen(!open)}>History ▾</button>
-      {open && (
-        <div className="history-pop" role="listbox" aria-label="Edit history" data-testid="history-list">
+        <>
           {h.redo.length > 0 && <div className="history-head">Undone (click to redo up to it)</div>}
           {[...h.redo].reverse().map((e, i) => ({ e, k: undone + h.redo.length - i })).map(({ e, k }) => (
             <button key={"r" + k} className="history-row undone" disabled={busy} data-testid="history-redo" onClick={() => void goTo(k)} title={`Redo up to here (${e.files} file${e.files === 1 ? "" : "s"})`}>{e.label}</button>
@@ -47,8 +60,6 @@ export function HistoryMenu({ vault, version, onStatus }: { vault: Vault; versio
               onClick={() => void goTo(k)} title={k === undone ? "The latest step" : `Undo the ${undone - k} step${undone - k === 1 ? "" : "s"} after this one`}>{e.label}<span className="muted">{e.files} file{e.files === 1 ? "" : "s"}</span></button>
           ))}
           <button className="history-row" disabled={busy || !undone} data-testid="history-start" onClick={() => void goTo(0)} title="Undo every step of this session">⟲ The start of the session</button>
-        </div>
-      )}
-    </div>
+        </>
   );
 }

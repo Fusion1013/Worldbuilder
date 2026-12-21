@@ -1,17 +1,45 @@
-// Inspector: the selected note (read-only while previewing).
-import { memo } from "react";
+// Inspector: the selected note (read-only while previewing). Several may be open (DOCKING.md §4.1):
+// each follows the selection unless it is locked to a note, which is saved with the layout.
+import { memo, useEffect } from "react";
 import { NotePanel } from "../../NotePanel.tsx";
 import { ReadNote } from "../../player/ReadNote.tsx";
+import { newInstance } from "../dock.ts";
+import type { PanelProps } from "../panels.ts";
 import { useWs } from "../store.ts";
 
-export const InspectorPanel = memo(function InspectorPanel() {
-  const { editMode, goMap, goSpace, mapCursor, onSaveBody, openBattle, openNote, players, previewing, ranges, reveal, run, selected, setEditPanel, setFocus, setMapCursor, setPlayers, setPropertyOf, setRanges, setSelected, setToolMode, showOnTimeline, showRings, space, startPick, title, tool, trash, vault, version } = useWs();
-  return (
-    selected && previewing
-    ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} onClose={() => setSelected(null)} />
-    : selected
-    ? <NotePanel vault={vault} version={version} path={selected} onBack={editMode ? () => setEditPanel("features") : undefined} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
-        mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges} onPickWhere={(k) => startPick(selected, k)}
+export const InspectorPanel = memo(function InspectorPanel({ id, params, setParams, setTitle }: PanelProps) {
+  const { closedPlaces, dockApi, editMode, goMap, goSpace, mapCursor, onSaveBody, openBattle, openNote, players, previewing, ranges, reveal, run, selected, setEditPanel, setFocus, setMapCursor, setPlayers, setPropertyOf, setRanges, setSelected, setToolMode, showOnTimeline, showRings, space, startPick, title, tool, trash, vault, version } = useWs();
+  const lockedTo = typeof params.note === "string" ? params.note : null;
+  const gone = !!lockedTo && !vault.get(lockedTo);
+  const path = lockedTo ? (gone ? null : lockedTo) : selected;
+  useEffect(() => { setTitle(lockedTo ? `Inspector: ${gone ? "gone" : title(lockedTo)}` : "Inspector"); }, [lockedTo, gone, version, setTitle]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const keepInNew = () => {
+    const api = dockApi.current;
+    if (!api || !path) return;
+    const me = api.getPanel(id);
+    newInstance(api, "inspector", closedPlaces.current, { near: me, params: { note: path } }).api.setActive();
+  };
+  const bar = (
+    <div className={"inspector-bar" + (lockedTo ? " locked" : "")} data-testid="inspector-bar">
+      {lockedTo
+        ? <>
+            <span className="muted">🔒 {gone ? "The note it was locked to is gone" : <>Locked to <b>{title(lockedTo)}</b></>}</span>
+            <div className="spacer" />
+            <button onClick={() => setParams({ ...params, note: undefined })} data-testid="inspector-unlock" title="Follow the selection again">Unlock</button>
+          </>
+        : <>
+            <span className="muted">Follows the selection</span>
+            <div className="spacer" />
+            <button disabled={!path} onClick={() => path && setParams({ ...params, note: path })} data-testid="inspector-lock" title="Keep showing this note when the selection changes">🔒 Lock</button>
+            <button disabled={!path} onClick={keepInNew} data-testid="inspector-keep" title="Open this note in another Inspector, locked to it, so this one goes on following the selection">⧉ Keep</button>
+          </>}
+    </div>
+  );
+  const body = path && previewing
+    ? <ReadNote vault={vault} path={path} cursor={mapCursor} onOpen={openNote} onClose={() => (lockedTo ? setParams({ ...params, note: undefined }) : setSelected(null))} />
+    : path
+    ? <NotePanel vault={vault} version={version} path={path} onBack={editMode && !lockedTo ? () => setEditPanel("features") : undefined} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
+        mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges} onPickWhere={(k) => startPick(path, k)}
         onShowOnMap={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }}
         onShowOnTimeline={showOnTimeline} onOpenSpace={goSpace} onOpenMap={goMap}
         onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)}
@@ -19,6 +47,6 @@ export const InspectorPanel = memo(function InspectorPanel() {
         onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
         onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
         onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} onShowRings={showRings} />
-    : <aside className="note-panel"><div className="empty">Pick a note in the list or on the map.</div></aside>
-  );
+    : <aside className="note-panel"><div className="empty">{gone ? "Unlock this Inspector to follow the selection again." : "Pick a note in the list or on the map."}</div></aside>;
+  return <div className="inspector-col">{(path || lockedTo) && bar}{body}</div>;
 });

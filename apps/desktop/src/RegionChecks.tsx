@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { type Cursor, type HistoryIssue, type Mutation, type Pt, type ShapeIssue, type Vault } from "@worldbuilder/core";
 import { issueFixes, shapeIssueId } from "./editor/checks.ts";
 
@@ -23,10 +23,12 @@ interface Props {
   shapes: ShapeIssue[];
   /** Show an issue's place on the map. */
   onShow: (at: Pt, area?: Pt[][][]) => void;
+  /** Shown as a docked panel (DOCKING.md §4.1), not a dialog: no backdrop, no close button. */
+  panel?: boolean;
 }
 
 /** Places whose region property and the drawn region borders disagree, with one-click fixes (§7.6). */
-export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDismissed, space, shapes, onShow }: Props) {
+export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDismissed, space, shapes, onShow, panel }: Props) {
   const issues = vault.regionChecks(cursor);
   const [dismissed, setDismissed] = useState(() => loadDismissed(root));
   const [showDismissed, setShowDismissed] = useState(false);
@@ -48,16 +50,20 @@ export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDism
     const ms: Mutation[] = issues.filter((i) => i.inside).map((i) => ({ kind: "setProperty", path: i.note.path, key: i.key, value: `[[${title(i.inside)}]]` }));
     if (ms.length) void run(`Fix the regions of ${ms.length} places`, ms);
   };
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal wide checks" role="dialog" aria-label="Region checks" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <header className="modal-head"><h3>Checks</h3>
+  const frame = (inner: ReactNode) => panel
+    ? <div className="checks checks-panel" role="region" aria-label="Checks" data-testid="checks-panel">{inner}</div>
+    : <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="modal wide checks" role="dialog" aria-label="Region checks" onKeyDown={(e) => e.key === "Escape" && onClose()}>{inner}</div>
+      </div>;
+  return frame(
+      <>
+        <header className="modal-head">{!panel && <h3>Checks</h3>}
           <div className="seg" role="tablist">
             <button role="tab" className={tab === "regions" ? "on" : ""} onClick={() => setTab("regions")}>Regions ({issues.length})</button>
             <button role="tab" className={tab === "shapes" ? "on" : ""} onClick={() => setTab("shapes")} data-testid="checks-shapes-tab">Shapes ({shapes.length})</button>
             <button role="tab" className={tab === "history" ? "on" : ""} onClick={() => setTab("history")} data-testid="checks-history-tab">History ({history.filter((i) => !dismissed.has(issueId(i))).length})</button>
           </div>
-          {(tab === "regions" || tab === "shapes") && <span className="muted">{when}</span>}<div className="spacer" /><button className="icon" onClick={onClose} aria-label="Close">×</button></header>
+          {(tab === "regions" || tab === "shapes") && <span className="muted">{when}</span>}<div className="spacer" />{!panel && <button className="icon" onClick={onClose} aria-label="Close">×</button>}</header>
         {tab === "shapes" && <>
           <p className="muted">Map features on this map: overlaps in exclusive layers, thin gaps between neighbours, outlines that cross themselves, brush noise, rivers that stop just short of a coast, places in the water. Each fix is one undo step.</p>
           {shapes.length === 0 && <div className="empty" data-testid="shapes-ok">No problems with the shapes on this map.</div>}
@@ -104,7 +110,6 @@ export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDism
         ))}
         {issues.filter((i) => i.inside).length > 1 && <footer><button className="primary" onClick={fixAll}>Fix all ({issues.filter((i) => i.inside).length})</button></footer>}
         </>}
-      </div>
-    </div>
+      </>
   );
 }

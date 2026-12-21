@@ -1,15 +1,15 @@
 // The dock (DOCKING.md §5–§8): dockview renders the panels of the registry, with the app's own tabs and
 // menus, in the main window and in pop-out windows. The layout is saved per vault, pop-outs included,
 // restored on start, and repaired when it can't be.
-import { memo, useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
+import { memo, useEffect, useMemo, useReducer, useRef, useState, type FunctionComponent } from "react";
 import { createPortal } from "react-dom";
 import { DockviewReact, themeDark, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanel, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { applyBuiltin, applyConstraints, ensureRequired, reveal, rememberPlace } from "./dock.ts";
+import { applyBuiltin, applyConstraints, ensureRequired, reveal, rememberPlace, syncMapPanels } from "./dock.ts";
 import { arrangementKey, clampPopouts, DEFAULT_LAYOUT, fromOldView, validateDock, type Box, type SavedDock } from "./layouts.ts";
 import { MenuList } from "./Menu.tsx";
 import { closePanel, tabMenu, toggleMaximize } from "./menus.ts";
-import { PANELS } from "./panels.ts";
+import { kindOf, PANELS } from "./panels.ts";
 import { closeAllPopoutWindows, closeWindow, frameOffset, getScreens, onMainWindowCloseRequested } from "./popoutWindows.ts";
 import { store } from "./prefs.ts";
 import { useWorkspaceStore, useWs } from "./store.ts";
@@ -20,38 +20,44 @@ const KNOWN = new Set(Object.keys(PANELS));
 const dockKey = (root: string) => `wb.dock:${root}`;
 type MenuAt = { x: number; y: number; doc: Document };
 
-/** A panel's body: its component, or a placeholder for a GM-only panel while previewing. */
-function PanelHost({ kind }: { kind: string }) {
+/** A panel's body: its component with its id and own state, or a placeholder for a GM-only panel while previewing. */
+function PanelHost({ kind, props }: { kind: string; props: IDockviewPanelProps }) {
   const previewing = useWs((w) => w.previewing);
   const k = PANELS[kind];
   const C = k.component;
+  const { api } = props;
+  // the panel's own state lives in dockview's params, so it is saved with the layout
+  const [params, setParamsState] = useState<Record<string, unknown>>(() => ({ ...(props.params ?? {}) }));
+  useEffect(() => { const d = api.onDidParametersChange((p) => setParamsState({ ...(p as Record<string, unknown>) })); return () => d.dispose(); }, [api]);
+  const setParams = useMemo(() => (p: Record<string, unknown>) => api.updateParameters(p), [api]);
+  const setTitle = useMemo(() => (t: string) => { if (api.title !== t) api.setTitle(t); }, [api]);
   return (
-    <div className="wb-dock-panel" data-wb-panel={kind}>
+    <div className="wb-dock-panel" data-wb-panel={kind} data-wb-id={api.id}>
       {previewing && k.gmOnly && kind !== "calculators"
         ? <div className="center muted" data-testid="gm-only">{k.title} is for the GM: players don't see it.</div>
-        : <C />}
+        : <C id={api.id} params={params} setParams={setParams} setTitle={setTitle} />}
     </div>
   );
 }
 const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = Object.fromEntries(
-  Object.keys(PANELS).map((kind) => [kind, memo(function DockPanel() { return <PanelHost kind={kind} />; })]),
+  Object.keys(PANELS).map((kind) => [kind, memo(function DockPanel(props: IDockviewPanelProps) { return <PanelHost kind={kind} props={props} />; })]),
 );
 
 /** The app's own tab: icon, title, close; right-click for the tab menu, double-click to maximize. */
 function Tab(props: IDockviewPanelHeaderProps) {
   const ws = useWorkspaceStore();
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const kind = props.api.id;
-  const panel = () => props.containerApi.getPanel(kind);
+  const id = props.api.id, kind = kindOf(id);
+  const panel = () => props.containerApi.getPanel(id);
   const k = PANELS[kind];
   return (
-    <div className="wb-tab" data-testid={"tab-" + kind} title={k?.title}
+    <div className="wb-tab" data-testid={"tab-" + id} title={props.api.title ?? k?.title}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, doc: e.currentTarget.ownerDocument }); }}
       onDoubleClick={() => { const p = panel(); if (p) toggleMaximize(p); }}>
       <span className="wb-tab-icon" aria-hidden>{k?.icon}</span>
       <span className="wb-tab-title">{props.api.title ?? k?.title ?? kind}</span>
       {kind !== "explorer" && (
-        <button className="wb-tab-close" title={kind === "battle" ? "Close the battle" : "Close (Ctrl+W)"} aria-label={"Close " + (k?.title ?? kind)} data-testid={"close-" + kind}
+        <button className="wb-tab-close" title={kind === "battle" ? "Close the battle" : "Close (Ctrl+W)"} aria-label={"Close " + (props.api.title ?? k?.title ?? kind)} data-testid={"close-" + id}
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); const p = panel(); if (p) closePanel(ws.getState(), p); }}>×</button>
       )}
       {menu && panel() && <MenuList items={tabMenu(ws.getState(), props.containerApi, panel()!)} at={menu} doc={menu.doc} onClose={() => setMenu(null)} label={"Tab: " + (k?.title ?? kind)} />}
@@ -79,13 +85,17 @@ function PopoutChrome({ win, api }: { win: Window; api: DockviewApi }) {
   const previewing = useWs((w) => w.previewing);
   const lensLbl = useWs((w) => w.lensLbl);
   const active = useWs((w) => w.dock.active);
+  const open = useWs((w) => w.dock.open.join());
+  // a panel's title can change while it stays in front ("Map: Varn")
+  const [titles, bumpTitles] = useReducer((x: number) => x + 1, 0);
+  useEffect(() => { const ds = api.panels.map((p) => p.api.onDidTitleChange(bumpTitles)); return () => ds.forEach((d) => d.dispose()); }, [api, open]);
   useEffect(() => {
     // the title: the pop-out's front tab
     const here = api.panels.filter((p) => p.group.element.ownerDocument === win.document);
     const front = here.find((p) => p.api.isActive) ?? here.find((p) => p.api.isVisible) ?? here[0];
-    try { win.document.title = (front ? (front.title ?? PANELS[front.id]?.title ?? front.id) + " · " : "") + "Worldbuilder"; } catch { /* closing */ }
+    try { win.document.title = (front ? (front.title ?? PANELS[kindOf(front.id)]?.title ?? front.id) + " · " : "") + "Worldbuilder"; } catch { /* closing */ }
   });
-  void active;
+  void active; void titles;
   if (!previewing) return null;
   return createPortal(<div className="wb-popout-preview" data-testid="popout-preview">Previewing what players see: {lensLbl}</div>, win.document.body);
 }
@@ -160,10 +170,10 @@ export const DockLayout = memo(function DockLayout() {
       store.set(dockKey(w.info.root), data);
     };
     const publish = () => queueMicrotask(() => {
-      get().setDock({ visible: api.panels.filter((p) => p.api.isVisible).map((p) => p.id), active: api.activePanel?.id ?? null, key: arrangementKey(api.toJSON()) });
+      get().setDock({ visible: api.panels.filter((p) => p.api.isVisible).map((p) => p.id), open: api.panels.map((p) => p.id), active: api.activePanel?.id ?? null, key: arrangementKey(api.toJSON()) });
     });
     const later = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); };
-    const prepare = (p: IDockviewPanel) => { if (PANELS[p.id]?.keepAlive && p.api.renderer !== "always") p.api.setRenderer("always"); };
+    const prepare = (p: IDockviewPanel) => { if (PANELS[kindOf(p.id)]?.keepAlive && p.api.renderer !== "always") p.api.setRenderer("always"); };
     api.panels.forEach(prepare);
     applyConstraints(api);
     publish();
@@ -175,9 +185,17 @@ export const DockLayout = memo(function DockLayout() {
       setTimeout(() => void frameOffset(w).then((o) => { offsets.set(w, o); if (import.meta.env.DEV) (w as unknown as { __wbOffset?: unknown }).__wbOffset = o; later(); }), 300);
     };
     api.getPopouts().map((x) => x.window).forEach(opened);
-    const subs = [
+    const subs: { dispose(): void }[] = [
       api.onDidAddPanel((p) => { prepare(p); applyConstraints(api); publish(); }),
-      api.onDidRemovePanel((p) => { publish(); if (p.id === "battle" && get().battle) get().closeBattle(); }),
+      api.onDidRemovePanel((p) => {
+        publish();
+        if (p.id === "battle" && get().battle) get().closeBattle();
+        // a docked map pane's panel closed by the user (its ×, its window): the pane goes too
+        if (kindOf(p.id) === "map" && p.id !== "map" && !syncing && !quiet.current && !frozen) {
+          const id = p.id.slice(4), w = get();
+          if (w.panes.panes.some((x) => x.id === id)) w.closePane(id);
+        }
+      }),
       api.onDidActivePanelChange(publish),
       api.onDidMovePanel(() => { applyConstraints(api); publish(); }),
       api.onDidLayoutChange(() => { publish(); later(); }),
@@ -195,13 +213,13 @@ export const DockLayout = memo(function DockLayout() {
         // dockview puts them back in the grid; closing a pop-out closes them, as in Unity (decision 1)
         setTimeout(() => {
           if (quiet.current) return;
+          const names = inside.map((id) => api.getPanel(id)?.title ?? PANELS[kindOf(id)]?.title ?? id).join(", ");
           for (const id of inside) {
             const p = api.getPanel(id);
             if (!p) continue;
             if (id === "battle") get().closeBattle(); else p.api.close();
           }
           ensureRequired(api, get().closedPlaces.current);
-          const names = inside.map((id) => PANELS[id]?.title ?? id).join(", ");
           get().setStatus({ text: `Closed the window and its panels (${names}). The Window menu reopens them.`, kind: "info" });
         }, 0);
       }),
@@ -209,6 +227,22 @@ export const DockLayout = memo(function DockLayout() {
         get().setStatus({ text: `A pop-out window couldn't open (${f.reason}); its panels stay in the main window.`, kind: "error" });
       }),
     ];
+    // docked map panes (§9): one Map panel per extra pane, kept in step with the workspace's panes.
+    // Panels a restored or applied layout brings with no pane of their own get one (adopt).
+    let syncing = false, lastPanes: unknown = null, lastMain: boolean | null = null;
+    const sync = (adopt: boolean) => {
+      const w = get(), main = !!api.getPanel("map");
+      if (syncing || (!adopt && w.panes === lastPanes && main === lastMain)) return;
+      lastPanes = w.panes; lastMain = main;
+      syncing = true;
+      try { syncMapPanels(api, w, adopt); } finally { syncing = false; }
+    };
+    sync(true);
+    const stopSync = ws.subscribe(() => sync(false));
+    subs.push({ dispose: stopSync }, api.onDidLayoutFromJSON(() => sync(true)),
+      api.onDidAddPanel((p) => { if (kindOf(p.id) === "map") queueMicrotask(() => sync(p.id !== "map")); }),
+      api.onDidRemovePanel((p) => { if (p.id === "map") queueMicrotask(() => sync(false)); }));
+
     // the main window closing or reloading: save with the pop-outs, then close them so none is left without its opener
     const leaving = async () => {
       if (frozen) return;

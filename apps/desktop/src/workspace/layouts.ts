@@ -6,9 +6,18 @@ type SerializedPopoutGroup = NonNullable<SerializedDockview["popoutGroups"]>[num
 
 export type Dir = "left" | "right" | "above" | "below" | "within";
 
+/**
+ * A panel's id is its kind for the first one ("map", "inspector"), and `kind:instance` for the others
+ * ("map:p1k2", "inspector:3"). Saved layouts, Reveal and the menus go by id; the registry by kind.
+ */
+export const kindOf = (id: string) => { const i = id.indexOf(":"); return i < 0 ? id : id.slice(0, i); };
+
 /** One panel of a built-in layout, placed relative to a panel placed before it. */
 export interface Slot {
+  /** The panel's id: its kind, or `kind:instance` for a second one (see `kindOf`). */
   kind: string;
+  /** The panel's own state, from a saved layout. */
+  params?: Record<string, unknown>;
   ref?: string;
   dir?: Dir;
   /** Width in px from the dock's width (columns), or a share of the height (rows). */
@@ -89,7 +98,7 @@ export function validateDock(raw: unknown, known: ReadonlySet<string>): { dock: 
   const panels: SerializedDockview["panels"] = {};
   for (const [id, p] of Object.entries(d.panels)) {
     const kind = (p as { contentComponent?: unknown })?.contentComponent;
-    if (typeof kind === "string" && known.has(kind) && (p as { id?: unknown }).id === id) panels[id] = p;
+    if (typeof kind === "string" && known.has(kind) && (p as { id?: unknown }).id === id && kindOf(id) === kind) panels[id] = p;
     else dropped.push(typeof kind === "string" ? kind : id);
   }
   const walk = (n: GridNode): GridNode | null => {
@@ -238,6 +247,11 @@ export function dockToBuiltin(dock: SerializedDockview, id: string, title: strin
   put({ kind: first(dock.grid.root) });
   walk(dock.grid.root, dock.grid.orientation !== "VERTICAL");
   if (focused) active.push(focused);
+  // each panel's own state goes with it (a locked Inspector's note, a table's columns)
+  for (const [k, s] of slots) {
+    const params = (dock.panels[k] as { params?: unknown } | undefined)?.params;
+    if (params && typeof params === "object" && Object.keys(params).length) s.params = params as Record<string, unknown>;
+  }
   return { id, title, slots: order.map((k) => slots.get(k)!), active };
 }
 
@@ -258,7 +272,7 @@ export function parseLayoutFile(text: string, known: ReadonlySet<string>): { lay
   if (!v.dock) return { dropped: v.dropped, error: "That layout has no panels this version can show." };
   const closed: ClosedPlaces = {};
   if (f.closed && typeof f.closed === "object")
-    for (const [k, c] of Object.entries(f.closed as Record<string, { tabWith?: unknown }>)) if (known.has(k) && typeof c?.tabWith === "string" && known.has(c.tabWith)) closed[k] = { tabWith: c.tabWith };
+    for (const [k, c] of Object.entries(f.closed as Record<string, { tabWith?: unknown }>)) if (known.has(kindOf(k)) && typeof c?.tabWith === "string" && known.has(kindOf(c.tabWith))) closed[k] = { tabWith: c.tabWith };
   const name = typeof f.name === "string" && f.name.trim() ? f.name.trim().slice(0, 60) : "Imported layout";
   return { layout: { version: 1, name, dock: v.dock, closed }, dropped: [...new Set(v.dropped)] };
 }

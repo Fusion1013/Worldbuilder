@@ -1,6 +1,9 @@
-// Map: the map bar's panes, the editor overlays and the map's time bar.
-import { memo, useMemo, useRef } from "react";
-import { AlignMenu, MAIN, OverlayBlend, PaneHeader, type PaneInfo, type PaneState, othersOf, parentPaneOf, withLayout } from "../../MapPanes.tsx";
+// Map: the map's own bar (map picker, breadcrumb, Panes, Layers, Ranges, Links, Export), its panes,
+// the editor overlays and the map's time bar. A second Map panel shows one of the map's extra panes
+// (side by side, stacked, grid are docking now: DOCKING.md §9); overlay and inset stay inside the first.
+import { memo, useEffect, useMemo, useRef } from "react";
+import { AlignMenu, LAYOUTS, MAIN, OverlayBlend, PaneHeader, type PaneInfo, type PaneLayout, type PaneState, compareDates, othersOf, parentPaneOf, withLayout } from "../../MapPanes.tsx";
+import { LayersPanel, LinksPanel, RangesPanel } from "../../LayersPanel.tsx";
 import { HinterlandOverlay } from "../../calc/HinterlandOverlay.tsx";
 import { InlinePlayback } from "../../battle/InlinePlayback.tsx";
 import { type LayerState, type MapTarget, MapView } from "../../MapView.tsx";
@@ -8,11 +11,14 @@ import { MapEditor, type Tool } from "../../MapEditor.tsx";
 import { SKETCH_ACTIVE } from "../../editor/sketches.ts";
 import { TimeBar } from "../../TimeBar.tsx";
 import { rangeColor } from "../../LayersPanel.tsx";
+import { paneIdOf } from "../dock.ts";
+import type { PanelProps } from "../panels.ts";
 import { rewrite } from "../../editor/checks.ts";
 import { loadLayers } from "../prefs.ts";
 import { useWs } from "../store.ts";
 
-export const MapPanel = memo(function MapPanel() {
+/** One of the map's extra panes: in its own Map panel (`docked`), or drawn over the main map (overlay, inset). */
+const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docked?: boolean }) {
   const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
   const alignFor = (me: PaneInfo) => {
     const parent = parentPaneOf(vault, paneInfos, me);
@@ -38,7 +44,6 @@ export const MapPanel = memo(function MapPanel() {
     return paneLayers.current.get(k)!;
   };
   const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
-  const renderExtra = (ps: PaneState) => {
     const x = paneInfos.find((y) => y.id === ps.id);
     if (!x) return null;
     const lyr = layersOf(x);
@@ -47,11 +52,11 @@ export const MapPanel = memo(function MapPanel() {
     const isFocused = focusedId === ps.id;
     const style = layout === "overlay" ? (panes.blend === "swipe" ? { clipPath: `inset(0 0 0 ${panes.swipe * 100}%)` } : { opacity: panes.opacity }) : undefined;
     return (
-      <div key={ps.id} className={"pane pane-extra" + (floating ? ` pane-${layout} corner-${panes.insetCorner}` : "") + (isFocused ? " focused" : "")} style={style}
+      <div key={ps.id} className={"pane pane-extra" + (floating ? ` pane-${layout} corner-${panes.insetCorner}` : "") + (isFocused && !docked ? " focused" : "")} style={style}
         onPointerDownCapture={() => { if (!floating) focusPane(ps.id); }} data-testid="pane" data-pane={ps.id}>
         {layout !== "overlay" && (
           <PaneHeader vault={vault} pane={ps} maps={allMaps} spaces={spaces} mainCursor={mapCursor} editCursor={editCursor} editMode={editMode} title={x.title}
-            focused={isFocused} compact={layout === "inset"} onChange={updatePane} onClose={layout === "inset" ? () => setPanes(withLayout(vault, panes, "single", { space, mapPath: mapInfo?.path })) : () => closePane(ps.id)}>
+            focused={isFocused} compact={layout === "inset"} onChange={updatePane} onClose={docked ? undefined : layout === "inset" ? () => setPanes(withLayout(vault, panes, "single", { space, mapPath: mapInfo?.path })) : () => closePane(ps.id)}>
             {layout !== "inset" && alignFor(x)}
             {layout !== "inset" && ps.own && x.space === space && (
               <label className="opt" title="Hatch the area that changed hands between the main date and this pane's date" data-testid="pane-diff">
@@ -77,10 +82,116 @@ export const MapPanel = memo(function MapPanel() {
         </div>
       </div>
     );
-  };
+  
+});
+
+/** A second (third…) Map panel: one docked extra pane, titled by its map. */
+function MapPanePanel({ paneId, setTitle }: { paneId: string; setTitle: (t: string) => void }) {
+  const ps = useWs((w) => w.panes.panes.find((x) => x.id === paneId));
+  const title = useWs((w) => w.paneInfos.find((x) => x.id === paneId)?.title);
+  const shown = useWs((w) => w.extras.some((x) => x.id === paneId));
+  useEffect(() => { setTitle("Map: " + (title ?? "…")); }, [title, setTitle]);
+  if (!ps || !shown) return <div className="center muted">This map pane follows the main Map panel: open it to see this one.</div>;
   return (
     <div className="map-col">
-      <div className={`panes-area layout-${layout}` + (floating ? " has-float" : "")} data-testid="panes-area">
+      <div className="panes-area layout-single docked" data-testid="panes-area"><ExtraPane ps={ps} docked /></div>
+    </div>
+  );
+}
+
+/** The map's own bar (UX review §1.1): what only the map uses, so it's in the Map panel, not the top bar. */
+const MapBar = memo(function MapBar() {
+  const { allMaps, battle, chain, goMap, goSpace, layers, layout, links, mapCursor, mapInfo, panes, ranges, setExportOpen, setLayers, setLinks, setPanes, setRanges, setWhere, space, spaces, typeCounts, vault, version } = useWs();
+  return (
+    <div className="map-bar" data-testid="map-bar">
+      <label className="space-select">Map
+        <select value={mapInfo ? mapInfo.path : "space:" + space} aria-label="Map"
+          onChange={(e) => { const v = e.target.value; if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }}>
+          {spaces.map((s) => {
+            const maps = allMaps.filter((m) => m.space === s);
+            const units = vault.spaceDef(s).units;
+            return (
+              <optgroup key={s} label={`${s}${units ? ` (${units})` : ""}`}>
+                {maps.map((m) => <option key={m.path} value={m.path}>{m.title}</option>)}
+                {!maps.length && <option value={"space:" + s}>{s} (no map note)</option>}
+              </optgroup>
+            );
+          })}
+        </select>
+      </label>
+      <nav className="crumbs" aria-label="Map breadcrumb">
+        {chain.map((s, i) => {
+          const last = i === chain.length - 1;
+          const label = last ? (mapInfo?.title ?? s) : (vault.maps(s)[0]?.title ?? s);
+          return (
+            <span key={s}>
+              {i > 0 && <span className="sep">›</span>}
+              {last ? <b>{label}</b> : <button className="crumb" onClick={() => goSpace(s)} title={`Up to ${label}`}>{label}</button>}
+            </span>
+          );
+        })}
+        {vault.childSpaces(space).length > 0 && (
+          <select className="drill" value="" aria-label="Open a map inside this one" onChange={(e) => e.target.value && goSpace(e.target.value)}>
+            <option value="">↓ Inside…</option>
+            {vault.childSpaces(space).map((c) => <option key={c.name} value={c.name}>{vault.maps(c.name)[0]?.title ?? c.name}</option>)}
+          </select>
+        )}
+      </nav>
+      <div className="spacer" />
+      <label className="chip panes-control" title="Show several maps at once: side by side, stacked or a grid open more Map panels; an overlay or an inset draws inside this one">Panes
+        <select value={layout} aria-label="Panes layout" data-testid="panes-layout" onChange={(e) => {
+          const v = e.target.value, main = { space, mapPath: mapInfo?.path };
+          if (v === "compare") setPanes(compareDates(vault, panes, main, vault.present() ?? mapCursor));
+          else setPanes(withLayout(vault, panes, v as PaneLayout, main));
+        }}>
+          {LAYOUTS.map(([k, label, t]) => <option key={k} value={k} title={t}>{label}</option>)}
+          <option value="compare" title="This map twice, linked: the main date and another date, with what changed hands hatched">Compare dates…</option>
+        </select>
+      </label>
+      <LayersPanel vault={vault} types={typeCounts} layers={layers} onChange={setLayers} />
+      <RangesPanel vault={vault} version={version} ranges={ranges} onChange={setRanges} />
+      <LinksPanel links={links} onChange={setLinks} />
+      {mapInfo && !battle && <button className="chip" onClick={() => setExportOpen(true)} title="Save this map as SVG or PNG, for the GM or for players" data-testid="export-map">Export map</button>}
+    </div>
+  );
+});
+
+export const MapPanel = memo(function MapPanel({ id, setTitle }: PanelProps) {
+  const paneId = paneIdOf(id);
+  return paneId ? <MapPanePanel paneId={paneId} setTitle={setTitle} /> : <MainMap />;
+});
+
+/** The first Map panel: the main map, with an overlay or inset pane over it. */
+const MainMap = memo(function MainMap() {
+  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
+  const alignFor = (me: PaneInfo) => {
+    const parent = parentPaneOf(vault, paneInfos, me);
+    if (!parent || previewing) return null;
+    const on = footprint?.child === me.space && footprint.parentPane === parent.id;
+    return <AlignMenu vault={vault} version={version} me={me} parent={parent} cursor={me.cursor} run={run} status={paneStatus}
+      footprint={on} onFootprint={(x) => setFootprint(x ? { child: me.space, parentPane: parent.id } : null)} onShow={(m) => showMismatch(m, parent.id)} rewrite={rewriteAt(me.cursor)} />;
+  };
+  // each extra pane's map target and layers keep their identity between renders
+  const targets = useRef(new Map<string, MapTarget>());
+  const targetOf = (x: PaneInfo): MapTarget => {
+    const t = targets.current.get(x.id);
+    if (t && t.space === x.space && t.info === x.info) return t;
+    const n = { space: x.space, info: x.info };
+    targets.current.set(x.id, n);
+    return n;
+  };
+  const paneLayers = useRef(new Map<string, LayerState>());
+  const layersOf = (x: PaneInfo): LayerState => {
+    if (x.info?.path === mapInfo?.path && x.space === space) return layers;
+    const k = x.info?.path ?? "space:" + x.space;
+    if (!paneLayers.current.has(k)) paneLayers.current.set(k, loadLayers(info.root, k, x.info, []));
+    return paneLayers.current.get(k)!;
+  };
+  const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
+  return (
+    <div className="map-col with-bar">
+      <MapBar />
+      <div className={`panes-area layout-${floating ? layout : "single"}` + (floating ? " has-float" : extras.length ? " has-docked" : "")} data-testid="panes-area">
       <div className={"pane pane-main" + (extras.length && focusedId === MAIN ? " focused" : "")} onPointerDownCapture={() => focusPane(MAIN)}>
       {extras.length > 0 && (
         <div className={"pane-header main" + (focusedId === MAIN ? " focused" : "")} data-testid="pane-header-main">
@@ -116,10 +227,9 @@ export const MapPanel = memo(function MapPanel() {
         {!previewing && <HinterlandOverlay vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} selected={selected} state={hinterland} onState={setHinterland}
           toolActive={editMode || tool.kind !== "none"} onSelect={openNote} onNewNote={(r) => setNewNote(r)} onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} />}
         <div className="map-hint" hidden={tool.kind !== "none" || extras.length > 0}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it · Ctrl+Alt+drag moves a map-art layer (with Shift: the map's image; from a corner: scales it)</div>
-        {floating && extras[0] && renderExtra(extras[0])}
+        {floating && extras[0] && <ExtraPane ps={extras[0]} />}
       </div>
       </div>
-      {!floating && extras.map(renderExtra)}
       </div>
       <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
         windowDays={windowDays} onWindow={setWindowDays} what="map" />

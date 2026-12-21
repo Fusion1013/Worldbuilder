@@ -2,9 +2,9 @@
 // Everything dragging does is also here, so docking works from the keyboard and a trackpad.
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import type { Ws } from "./model.ts";
-import { dockBack, isPoppedOut, moveToEdge, popOut, rememberPlace } from "./dock.ts";
+import { dockBack, isPoppedOut, moveToEdge, newInstance, popOut, rememberPlace } from "./dock.ts";
 import { SEP, type MenuItem } from "./Menu.tsx";
-import { PANELS } from "./panels.ts";
+import { kindOf, PANELS, type PanelKind } from "./panels.ts";
 import { BUILTINS, DEFAULT_LAYOUT, sortedLayouts } from "./layouts.ts";
 
 /** Close a panel, remembering where it was. The Battle tab ends the battle; the Explorer can't be closed. */
@@ -22,11 +22,26 @@ export function toggleMaximize(p: IDockviewPanel) {
 const SHORTCUTS: Record<string, string> = { text: "Ctrl+Shift+E" };
 const openable = () => Object.values(PANELS).filter((k) => k.kind !== "battle");
 
+/**
+ * Open another panel of a multi kind. A Map is one of the map's panes (MapPanes), so the workspace
+ * adds the pane and the dock follows; the others are added here.
+ */
+export function openAnother(ws: Ws, api: DockviewApi, k: PanelKind, near?: IDockviewPanel) {
+  // none open yet: the first one, where it belongs
+  if (!api.getPanel(k.kind)) { ws.reveal(k.kind, { focus: true }); return; }
+  if (k.kind === "map") { ws.newMapPanel(); return; }
+  const n = newInstance(api, k.kind, ws.closedPlaces.current, { near });
+  n.api.setActive();
+}
+
 export function tabMenu(ws: Ws, api: DockviewApi, p: IDockviewPanel): MenuItem[] {
-  const open = new Set(api.panels.map((x) => x.id));
-  const add = openable().filter((k) => !open.has(k.kind)).map((k): MenuItem => ({
-    label: k.title, testid: "add-tab-" + k.kind,
-    onClick: () => api.addPanel({ id: k.kind, component: k.kind, title: k.title, position: { referencePanel: p.id, direction: "within" } }),
+  const open = new Set(api.panels.map((x) => kindOf(x.id)));
+  const add = openable().filter((k) => k.multi || !open.has(k.kind)).map((k): MenuItem => ({
+    label: open.has(k.kind) ? "Another " + k.title : k.title, testid: "add-tab-" + k.kind,
+    onClick: () => {
+      if (open.has(k.kind)) openAnother(ws, api, k, k.kind === "map" ? undefined : p);
+      else api.addPanel({ id: k.kind, component: k.kind, title: k.title, position: { referencePanel: p.id, direction: "within" } });
+    },
   }));
   const others = api.groups.filter((g) => g !== p.group).map((g): MenuItem => ({
     label: g.panels.map((x) => x.title ?? x.id).join(" · "),
@@ -42,6 +57,7 @@ export function tabMenu(ws: Ws, api: DockviewApi, p: IDockviewPanel): MenuItem[]
       : { label: "Pop out into a window", testid: "tab-pop-out", title: "A window of its own, for a second screen; closing the window closes its panels", onClick: () => void popOut(api, p) },
     ...(out && here.length > 1 ? [{ label: "Dock all back", testid: "group-dock-back", onClick: () => [...here].forEach((x) => dockBack(api, x, ws.closedPlaces.current)) }] : []),
     ...(p.id === "explorer" ? [] : [{ label: p.id === "battle" ? "Close the battle" : "Close tab", hint: "Ctrl+W", testid: "tab-close", onClick: () => closePanel(ws, p) }]),
+    ...(PANELS[kindOf(p.id)]?.multi ? [{ label: "Another " + PANELS[kindOf(p.id)].title, testid: "tab-another", title: "A second panel of this kind, with its own state", onClick: () => openAnother(ws, api, PANELS[kindOf(p.id)], kindOf(p.id) === "map" ? undefined : p) }] : []),
     SEP,
     { label: "Add tab", items: add, disabled: !add.length },
     {
@@ -56,13 +72,24 @@ export function tabMenu(ws: Ws, api: DockviewApi, p: IDockviewPanel): MenuItem[]
   ];
 }
 
-/** Every panel kind: choosing one reveals it (§6.4). */
+/** Every panel kind: choosing one reveals it (§6.4). "New panel" opens another of a multi kind. */
 export function windowMenu(ws: Ws): MenuItem[] {
-  return openable().map((k) => ({
-    label: k.title, hint: SHORTCUTS[k.kind], checked: ws.dock.visible.includes(k.kind),
-    testid: k.kind === "table" ? "view-table" : k.kind === "graph" ? "view-graph" : "window-" + k.kind,
-    onClick: () => ws.reveal(k.kind, { focus: true }),
-  }));
+  const api = ws.dockApi.current;
+  const multi = openable().filter((k) => k.multi);
+  return [
+    ...openable().map((k): MenuItem => ({
+      label: k.title, hint: SHORTCUTS[k.kind], checked: ws.dock.visible.some((id) => kindOf(id) === k.kind),
+      testid: k.kind === "table" ? "view-table" : k.kind === "graph" ? "view-graph" : "window-" + k.kind,
+      onClick: () => ws.reveal(k.kind, { focus: true }),
+    })),
+    SEP,
+    {
+      label: "New panel", testid: "window-new", disabled: !api, items: multi.map((k): MenuItem => ({
+        label: k.title, testid: "window-new-" + k.kind, title: "Another " + k.title + " panel, with its own state",
+        onClick: () => { if (api) openAnother(ws, api, k); },
+      })),
+    },
+  ];
 }
 
 /** The Layouts menu (§7.1): built-ins, the user's layouts, save, rename, delete, export, import, reset. */
