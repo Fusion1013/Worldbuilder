@@ -34,6 +34,8 @@ interface Props {
   /** The place to pulse. */
   pulse: string | null;
   onOpen: (path: string) => void;
+  /** Ctrl+click: open in a new tab. */
+  onOpenTab?: (path: string) => void;
   /** Write a link to a note at the editor's cursor, or where the pointer is when dropped. */
   onInsertLink: (path: string, at?: { x: number; y: number }) => void;
   /** Show the Map view here. */
@@ -101,7 +103,7 @@ export function Minimap(p: Props) {
   // a press on a marker: a click opens the note (Alt+click links it), a drag into the source links it
   const [ghost, setGhost] = useState<{ title: string; x: number; y: number } | null>(null);
   const onMarkerDown = (path: string, e: MouseEvent) => {
-    const x0 = e.clientX, y0 = e.clientY, alt = e.altKey;
+    const x0 = e.clientX, y0 = e.clientY, alt = e.altKey, ctrl = e.ctrlKey || e.metaKey;
     const title = vault.get(path)?.title ?? path;
     let dragging = false;
     handle?.map.dragging.disable();
@@ -114,7 +116,7 @@ export function Minimap(p: Props) {
       document.removeEventListener("mouseup", up);
       handle?.map.dragging.enable();
       setGhost(null);
-      if (!dragging) { if (alt) p.onInsertLink(path); else p.onOpen(path); return; }
+      if (!dragging) { if (alt) p.onInsertLink(path); else if (ctrl && p.onOpenTab) p.onOpenTab(path); else p.onOpen(path); return; }
       const over = document.elementFromPoint(ev.clientX, ev.clientY);
       if (over?.closest(".tv-cm")) p.onInsertLink(path, { x: ev.clientX, y: ev.clientY });
     };

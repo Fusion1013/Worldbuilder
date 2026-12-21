@@ -1,4 +1,4 @@
-import { formatArea, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { backlinkLines, formatArea, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
@@ -37,6 +37,8 @@ interface Props {
   onPickWhere?: (key: string) => void;
   /** Back to the Features panel (edit mode). */
   onBack?: () => void;
+  /** Only the sections that aren't text (battle, reveals, timeline, shape), for the Text view's sidebar. */
+  sectionsOnly?: boolean;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -90,10 +92,12 @@ export function NotePanel(p: Props) {
     if (await p.run(`New border for ${note.title} from ${vault.calendars.format(Math.floor(p.cursor))}`, ms)) p.onTool({ kind: "edit-shape", path: note.path });
   };
 
+  const only = p.sectionsOnly === true;
+  const Box = only ? "div" : "aside";
   return (
-    <aside className="note-panel" data-testid="note-panel">
+    <Box className={only ? "note-sections" : "note-panel"} data-testid={only ? "note-sections" : "note-panel"}>
       {p.onBack && <button className="linkish back-to-features" onClick={p.onBack} data-testid="back-to-features">← Features</button>}
-      <header className="note-head">
+      {!only && <header className="note-head">
         <div>
           <h2>{note.title}</h2>
           <div className="note-meta">
@@ -112,7 +116,7 @@ export function NotePanel(p: Props) {
           {(note.place || placeNow) && <button onClick={() => p.onShowOnMap(note.path)}>Show on map</button>}
           <button className="danger" onClick={() => p.onTrash(note.path)} title="Moves the file to the vault's .trash folder">Delete</button>
         </div>
-      </header>
+      </header>}
       {p.onOpenBattle && (scenario || ["battle", "war", "journey", "spread"].some((t) => vault.schemas.isA(note.type, t))) && (
         <section className="note-battle" data-testid="note-battle">
           {scenario?.compiled
@@ -153,10 +157,10 @@ export function NotePanel(p: Props) {
           {p.onPreviewAt && <div><button onClick={() => p.onPreviewAt!(note.path)} title="What players knew after this session">Preview as players saw it then</button></div>}
         </section>
       )}
-      <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere}
-        onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />
-      <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
-        dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />
+      {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere}
+        onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />}
+      {!only && <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
+        dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />}
       {(nt.dated || changes.length > 0 || history.length > 0) && (
         <section className="note-time" data-testid="note-time">
           <h3>Timeline</h3>
@@ -211,13 +215,17 @@ export function NotePanel(p: Props) {
           {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
         </section>
       )}
-      <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />
-    </aside>
+      {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />}
+    </Box>
   );
 }
 
 /** A note's outgoing links (with the relation their schema gives them) and its backlinks. */
-export function NoteLinks({ vault, note, onOpen }: { vault: Vault; note: NoteRecord; onOpen: (path: string) => void }) {
+/** Link syntax as it reads: [[A|b]] → b, [[A#h]] → A > h, and **, *, ` marks dropped. */
+const plainLinks = (t: string) => t.replace(/!?\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]/g, (_, a: string, b?: string) => b || a.replace("#", " > ")).replace(/(\*\*|__|==|~~|`)/g, "");
+
+/** Outgoing links and backlinks. With `context` (the Text view), each backlink shows the lines that link here. */
+export function NoteLinks({ vault, note, onOpen, context }: { vault: Vault; note: NoteRecord; onOpen: (path: string) => void; context?: boolean }) {
   // outgoing links, with the relation their schema gives them
   const seen = new Set<string>();
   const outgoing = note.links.filter((l) => !l.embed).map((l) => {
@@ -231,8 +239,9 @@ export function NoteLinks({ vault, note, onOpen }: { vault: Vault; note: NoteRec
       .map((l) => vault.schemas.field(b.type, l.source.slice(9))?.relation ?? l.source.slice(9));
     return { b, rel: [...new Set(rels)].join(", ") };
   });
+  const lines = context ? new Map(backlinkLines(vault, note.path).map((b) => [b.path, b.lines])) : null;
   return (
-    <section className="links">
+    <section className={"links" + (context ? " with-context" : "")}>
       <h3>Links</h3>
       {outgoing.length === 0 && <div className="muted">None</div>}
       {outgoing.map(({ l, rel }) => {
@@ -245,11 +254,21 @@ export function NoteLinks({ vault, note, onOpen }: { vault: Vault; note: NoteRec
       })}
       <h3>Backlinks</h3>
       {backlinks.length === 0 && <div className="muted">None</div>}
-      {backlinks.map(({ b, rel }) => (
-        <button key={b.path} className="link" onClick={() => onOpen(b.path)} title={rel ? `${b.title}: ${rel} ${note.title}` : undefined}>
-          {b.title}{rel && <span className="rel after">{rel}</span>}
-        </button>
-      ))}
+      {backlinks.map(({ b, rel }) => {
+        const btn = (
+          <button key={b.path} className="link" onClick={() => onOpen(b.path)} title={rel ? `${b.title}: ${rel} ${note.title}` : undefined}>
+            {b.title}{rel && <span className="rel after">{rel}</span>}
+          </button>
+        );
+        const ls = lines?.get(b.path);
+        if (!lines) return btn;
+        return (
+          <div key={b.path} className="backlink" data-testid="backlink">
+            {btn}
+            {ls?.map((l) => <div key={l.line} className="backlink-line" title={`Line ${l.line}`}>{plainLinks(l.text)}</div>)}
+          </div>
+        );
+      })}
     </section>
   );
 }

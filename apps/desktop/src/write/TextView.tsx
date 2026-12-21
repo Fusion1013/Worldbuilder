@@ -2,11 +2,18 @@
  * The Text view (TEXT-EDITOR.md): the selected note's body in a split editor, the Markdown source
  * on the left and the formatted note on the right, kept in step while typing and scrolling.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EditorView, basicSetup } from "codemirror";
+import { Compartment, EditorState } from "@codemirror/state";
+import { keymap } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
 import { undoDepth, redoDepth } from "@codemirror/commands";
-import { formatAt, splitNote, wordCount, type Vault } from "@worldbuilder/core";
+import {
+  attachmentFolder, attachmentName, formatAt, Redactor, splitNote, stripForPlayers, taskLines, toggleTask, wordCount,
+  type Lens, type Vault,
+} from "@worldbuilder/core";
+import { NOTE_DRAG_TYPE } from "../MapView.tsx";
+import { focusDim } from "./comfort.ts";
 import { colorOf } from "../mapstyle.ts";
 import { Markdown, type MdContext } from "../markdown/render.tsx";
 import { saveLabel, useNoteEditor, type SaveFn } from "./useNoteEditor.ts";
@@ -23,8 +30,14 @@ export interface TextPrefs {
   layout: TextLayout; ratio: number; sync: boolean;
   /** The minimap (TEXT-EDITOR.md §7): follow the note to its map, its height, and whether it's open. */
   follow: boolean; miniHeight: number; miniOpen: boolean;
+  /** Writing comfort (§8.10): keep the cursor line centred, the spellchecker, the text size in px. */
+  typewriter: boolean; spellcheck: boolean; fontSize: number;
+  /** The sidebar's folded sections. */
+  folds?: Record<string, boolean>;
 }
-export const DEFAULT_TEXT_PREFS: TextPrefs = { layout: "split", ratio: 0.5, sync: true, follow: true, miniHeight: 220, miniOpen: true };
+export const DEFAULT_TEXT_PREFS: TextPrefs = {
+  layout: "split", ratio: 0.5, sync: true, follow: true, miniHeight: 220, miniOpen: true, typewriter: false, spellcheck: true, fontSize: 14,
+};
 
 interface Props {
   vault: Vault;
@@ -43,15 +56,29 @@ interface Props {
   /** Create a note a link names; `done` runs when the dialog closes, to give the editor focus back. */
   onCreateNote: (name: string, done: () => void) => void;
   /** What's being written, for the minimap: the text as typed, and the note whose link is under the cursor or the mouse. */
-  onWriting?: (w: { text: string; link: string | null }) => void;
+  onWriting?: (w: { text: string; link: string | null; line: number }) => void;
   /** The editor, so the minimap can write links into it. */
   onEditor?: (v: EditorView | null) => void;
   /** The map space shown (by the minimap): link completion ranks its places higher. */
   mapSpace?: string;
+  /** The player lens and its label, for the player preview (§8.5). */
+  lens?: Lens;
+  lensLabel?: string;
+  /** Messages for the status bar (image paste). */
+  onStatus?: (text: string, kind?: "error") => void;
+  /** Ctrl+click on a link: open it in a new tab. */
+  onOpenTab?: (path: string) => void;
+  /** The tab strip, above the note (§8.9). */
+  tabStrip?: ReactNode;
+  /** Focus mode: everything but the editor hidden, and the other paragraphs dimmed. */
+  focus?: boolean;
+  onFocus?: (on: boolean) => void;
 }
 
 /** Notes opened in the Text view this session, newest first (for ranking link completions). */
 const recent: string[] = [];
+/** Where each note was left (cursor and scroll), so a tab comes back as it was. */
+const places = new Map<string, { anchor: number; head: number; top: number }>();
 const HOVER_DELAY = 400;
 type Card = CardAt & { span?: LinkSpan; key: string };
 
@@ -86,6 +113,7 @@ export function TextView(p: Props) {
   if (!p.path || !note) {
     return (
       <div className="text-view" data-testid="text-view">
+        {p.tabStrip}
         <div className="tv-empty">
           {p.path ? <p>This note isn't in the vault any more. It was deleted, renamed or undone.</p> : <p>Pick a note in the list to write in it.</p>}
           <div className="tv-empty-actions">
@@ -153,9 +181,62 @@ function NoteWriter(p: Props & { path: string }) {
   useEffect(() => () => { clearTimeout(timers.current.show); clearTimeout(timers.current.hide); }, []);
   useEffect(() => { setCard(null); }, [p.path]);
 
+  // ---- writing comfort: reconfigured in place when the settings change
+  const comp = useRef({ spell: new Compartment(), type: new Compartment(), dim: new Compartment() }).current;
+  const spellExt = (on: boolean) => EditorView.contentAttributes.of({ spellcheck: on ? "true" : "false" });
+  // room under the text, so the last lines can come up to the middle too
+  const typeExt = (on: boolean) => (on ? [EditorView.theme({ ".cm-content": { paddingBottom: "45vh" } }), EditorState.transactionExtender.of((tr) => (tr.selection && tr.isUserEvent("select") || tr.docChanged
+    ? { effects: EditorView.scrollIntoView(tr.newSelection.main.head, { y: "center" }) } : null))] : []);
+  const dimExt = (on: boolean) => (on ? focusDim : []);
+  const [selWords, setSelWords] = useState(0);
+  const setSize = (d: number) => {
+    const cur = prefsRef.current;
+    onPrefsRef.current({ ...cur, fontSize: Math.max(10, Math.min(28, cur.fontSize + d)) });
+  };
+  const prefsRef = useRef(p.prefs);
+  prefsRef.current = p.prefs;
+  const onPrefsRef = useRef(p.onPrefs);
+  onPrefsRef.current = p.onPrefs;
+  const focusRef = useRef(p.focus);
+  focusRef.current = p.focus;
+
+  // ---- images pasted or dropped into the source, and notes dropped from the list
+  const statusRef = useRef(p.onStatus);
+  statusRef.current = p.onStatus;
+  const attachSetting = useRef<string | undefined | null>(null);
+  const putImages = async (view: EditorView, files: File[], pos: number) => {
+    const v = linkEnv.current.vault, path = linkEnv.current.path;
+    const n = v.get(path);
+    if (!n) return;
+    if (attachSetting.current === null) {
+      // Obsidian's attachment folder, if the vault says
+      try { const f = await v.fs.read(".obsidian/app.json"); attachSetting.current = f && "text" in f && f.text ? JSON.parse(f.text).attachmentFolderPath : undefined; }
+      catch { attachSetting.current = undefined; }
+    }
+    const folder = attachmentFolder(attachSetting.current ?? undefined, path);
+    const made: string[] = [];
+    for (const file of files) {
+      const ext = (/\.(\w+)$/.exec(file.name)?.[1] ?? file.type.split("/")[1] ?? "png").toLowerCase().replace("jpeg", "jpg");
+      const name = attachmentName((q) => v.assetMtime.has(q) || !!v.get(q) || made.includes(q), folder, n.title, ext);
+      const err = await v.writeAsset(name, new Uint8Array(await file.arrayBuffer()));
+      if (err) { statusRef.current?.(`Couldn't save ${name}: ${err}`, "error"); continue; }
+      made.push(name);
+    }
+    if (!made.length) return;
+    const text = made.map((m) => `![[${m.split("/").pop()}]]`).join("\n");
+    view.dispatch({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length }, userEvent: "input.paste" });
+    statusRef.current?.(made.length === 1 ? `Saved ${made[0]}` : `Saved ${made.length} images in ${folder || "the vault's root"}`);
+  };
+  const imagesOf = (dt: DataTransfer | null) => [...(dt?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+
   const ed = useNoteEditor({
     path: p.path, body, onSave: p.onSaveBody, onChange,
     extensions: () => [
+      comp.spell.of(spellExt(prefsRef.current.spellcheck)), comp.type.of(typeExt(prefsRef.current.typewriter)), comp.dim.of(dimExt(!!focusRef.current)),
+      keymap.of([
+        { key: "Mod-=", run: () => { setSize(1); return true; } }, { key: "Mod-+", run: () => { setSize(1); return true; } },
+        { key: "Mod--", run: () => { setSize(-1); return true; } },
+      ]),
       formatKeymap(), basicSetup, markdown(), EditorView.lineWrapping, pasteLinks, slashMenu(entries),
       linkCompletion(() => linkEnv.current), health,
       EditorView.domEventHandlers({
@@ -168,12 +249,51 @@ function NoteWriter(p: Props & { path: string }) {
           want({ key: `s${hit.span.from}-${hit.span.to}`, rect: hit.rect, target: hit.span.target, heading: hit.span.heading, path: hit.path, issue: hit.issue, span: hit.span });
         },
         mouseleave: () => { want(null); setHoverLink(null); },
+        // Ctrl+click a link: open it in a new tab
+        mousedown: (e, view) => {
+          if (!(e.ctrlKey || e.metaKey) || e.button !== 0 || !openTab.current) return false;
+          const hit = linkAtPoint(view, e.clientX, e.clientY, linkEnv.current.vault, health);
+          if (!hit?.path) return false;
+          e.preventDefault();
+          openTab.current(hit.path);
+          return true;
+        },
+        paste: (e, view) => {
+          const imgs = imagesOf(e.clipboardData);
+          if (!imgs.length) return false;
+          e.preventDefault();
+          void putImages(view, imgs, view.state.selection.main.head);
+          return true;
+        },
+        drop: (e, view) => {
+          const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.head;
+          const note = e.dataTransfer?.getData(NOTE_DRAG_TYPE);
+          if (note) {
+            const v = linkEnv.current.vault;
+            const t = v.get(note);
+            if (!t) return false;
+            e.preventDefault();
+            const text = `[[${t.title}]]`;
+            view.dispatch({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length }, userEvent: "input.drop" });
+            view.focus();
+            return true;
+          }
+          const imgs = imagesOf(e.dataTransfer);
+          if (!imgs.length) return false;
+          e.preventDefault();
+          void putImages(view, imgs, pos);
+          return true;
+        },
+        dragover: (e) => { if (e.dataTransfer?.types.includes(NOTE_DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "link"; return true; } return false; },
       }),
-      EditorView.contentAttributes.of({ spellcheck: "true", "aria-label": "Note text" }),
+      EditorView.contentAttributes.of({ "aria-label": "Note text" }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && cardRef.current) setCard(null);
         if (!u.selectionSet && !u.docChanged) return;
-        const head = u.state.selection.main.head;
+        const sel = u.state.selection.main;
+        places.set(linkEnv.current.path, { anchor: sel.anchor, head: sel.head, top: u.view.scrollDOM.scrollTop });
+        setSelWords(sel.empty ? 0 : wordCount(u.state.sliceDoc(sel.from, sel.to)));
+        const head = sel.head;
         const ln = u.state.doc.lineAt(head);
         setLine(ln.number);
         const at = linkAt(ln.text, head - ln.from);
@@ -185,11 +305,33 @@ function NoteWriter(p: Props & { path: string }) {
     ],
   });
 
+  // back where the note was left
+  useEffect(() => {
+    const v = ed.view.current, pl = places.get(p.path);
+    if (!v || !pl) return;
+    const len = v.state.doc.length;
+    v.dispatch({ selection: { anchor: Math.min(pl.anchor, len), head: Math.min(pl.head, len) } });
+    const top = pl.top;
+    requestAnimationFrame(() => { v.scrollDOM.scrollTop = top; });
+  }, [p.path]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const v = ed.view.current;
+    if (!v) return;
+    const onScroll = () => { const q = places.get(p.path) ?? { anchor: 0, head: 0, top: 0 }; q.top = v.scrollDOM.scrollTop; places.set(p.path, q); };
+    v.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
+    return () => v.scrollDOM.removeEventListener("scroll", onScroll);
+  }, [p.path]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const openTab = useRef(p.onOpenTab);
+  openTab.current = p.onOpenTab;
+  useEffect(() => { ed.view.current?.dispatch({ effects: comp.spell.reconfigure(spellExt(p.prefs.spellcheck)) }); }, [p.prefs.spellcheck]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { ed.view.current?.dispatch({ effects: comp.type.reconfigure(typeExt(p.prefs.typewriter)) }); }, [p.prefs.typewriter]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { ed.view.current?.dispatch({ effects: comp.dim.reconfigure(dimExt(!!p.focus)) }); }, [p.focus]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // tell App what's being written (for the minimap), and give it the editor
   const onWriting = useRef(p.onWriting);
   onWriting.current = p.onWriting;
   const pulse = hoverLink ?? cursorLink;
-  useEffect(() => { onWriting.current?.({ text, link: pulse }); }, [text, pulse]);
+  useEffect(() => { onWriting.current?.({ text, link: pulse, line }); }, [text, pulse, line]);
   const onEditor = useRef(p.onEditor);
   onEditor.current = p.onEditor;
   useEffect(() => {
@@ -284,6 +426,19 @@ function NoteWriter(p: Props & { path: string }) {
   // ---- click to source: a block in the preview puts the cursor on it (double-click selects it)
   const toSource = (e: React.MouseEvent, select: boolean) => {
     const t = e.target as HTMLElement;
+    // a task's box: tick it in the source
+    if (!select && !players && t instanceof HTMLInputElement && t.type === "checkbox" && t.closest("li.task")) {
+      e.preventDefault();
+      const blk = t.closest<HTMLElement>("[data-line]"), v = ed.view.current;
+      if (!blk || !v) return;
+      const [a, b] = blk.dataset.line!.split("-").map(Number);
+      const boxes = [...blk.querySelectorAll("li.task > input[type=checkbox]")];
+      const doc = v.state.doc.toString();
+      const ln = taskLines(doc, a, b)[boxes.indexOf(t)];
+      const ch = ln ? toggleTask(doc, ln) : null;
+      if (ch) v.dispatch({ changes: ch, userEvent: "input.task" });
+      return;
+    }
     if (t.closest("a, button, input, summary, .md-dataview, img")) return;
     if (select && window.getSelection()?.toString()) window.getSelection()?.removeAllRanges();
     const el = t.closest<HTMLElement>("[data-line]");
@@ -296,13 +451,19 @@ function NoteWriter(p: Props & { path: string }) {
     if (layout !== "preview") v.focus();
   };
 
-  const ctx = useMemo<MdContext>(() => ({ vault, note, onOpen: p.onOpen, gm: true, version: p.version }), [vault, note, p.onOpen, p.version]);
+  // ---- the player preview (§8.5): the text being typed, as players would see it under the lens
+  const [players, setPlayers] = useState(false);
+  const lens = p.lens ?? {};
+  const redactor = useMemo(() => (players ? new Redactor(vault, lens) : null), [players, vault, p.version, JSON.stringify(lens)]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => (redactor ? stripForPlayers(vault, p.path, text, lens, redactor) : null), [redactor, text, p.path]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const ctx = useMemo<MdContext>(() => ({ vault, note, onOpen: p.onOpen, gm: !players, version: p.version }), [vault, note, p.onOpen, p.version, players]);
   const words = useMemo(() => wordCount(text), [text]);
   const secret = vault.isSecret(note);
 
   const srcStyle = layout === "split" ? { flexBasis: `${shownRatio * 100}%` } : undefined;
   return (
-    <div className="text-view" data-testid="text-view">
+    <div className={"text-view" + (p.focus ? " focus" : "")} data-testid="text-view">
+      {p.tabStrip}
       <header className="tv-head">
         <div className="tv-title">
           <h2>{note.title}</h2>
@@ -314,13 +475,16 @@ function NoteWriter(p: Props & { path: string }) {
         </div>
         <div className="tv-actions">
           <span className="editor-state" data-state={ed.state} data-testid="tv-save-state">{saveLabel(ed.state)}</span>
-          <span className="muted" data-testid="tv-words">{words.toLocaleString()} word{words === 1 ? "" : "s"}</span>
+          <span className="muted" data-testid="tv-words">{selWords ? `${selWords.toLocaleString()} of ` : ""}{words.toLocaleString()} word{words === 1 ? "" : "s"}</span>
           <div className="seg" role="group" aria-label="Editor layout">
             {LAYOUTS.map(([k, label, title]) => (
               <button key={k} className={layout === k ? "on" : ""} aria-pressed={layout === k} title={`${title} (Ctrl+E cycles)`} data-testid={"tv-layout-" + k}
                 onClick={() => p.onPrefs({ ...p.prefs, layout: k })}>{label}</button>
             ))}
           </div>
+          <button className={"icon" + (players ? " on" : "")} aria-pressed={players} onClick={() => setPlayers(!players)} disabled={layout === "source"}
+            title={`Preview as players see this note (${p.lensLabel ?? "now"}): unrevealed secrets, comments and links to hidden notes left out`} data-testid="tv-players">👁</button>
+          <ComfortMenu prefs={p.prefs} onPrefs={p.onPrefs} focus={!!p.focus} onFocus={p.onFocus} />
           <label className="opt" title="Scroll the source and preview together">
             <input type="checkbox" checked={sync} onChange={(e) => p.onPrefs({ ...p.prefs, sync: e.target.checked })} disabled={layout !== "split"} /> Sync scroll
           </label>
@@ -336,22 +500,64 @@ function NoteWriter(p: Props & { path: string }) {
         </div>
       )}
       {layout !== "preview" && <Toolbar view={() => ed.view.current} state={fmt} entries={entries} />}
-      <div ref={box} className={`tv-split layout-${layout}` + (stacked ? " stacked" : "")}>
+      <div ref={box} className={`tv-split layout-${layout}` + (stacked ? " stacked" : "")} style={{ ["--tv-font" as string]: p.prefs.fontSize + "px" }}>
         <div className="tv-source" style={srcStyle} hidden={layout === "preview"}>
           <div ref={ed.host} className="tv-cm" data-testid="tv-source" />
         </div>
         {layout === "split" && <div className="tv-divider" role="separator" aria-orientation={stacked ? "horizontal" : "vertical"} onPointerDown={startDrag} title="Drag to resize" />}
         <div ref={preview} className="tv-preview" hidden={layout === "source"} data-testid="tv-preview"
+          onClickCapture={(e) => {
+            // Ctrl+click a link in the preview: a new tab
+            const el = (e.target as HTMLElement).closest<HTMLElement>("[data-link]");
+            if (el?.dataset.link && (e.ctrlKey || e.metaKey) && p.onOpenTab) { e.preventDefault(); e.stopPropagation(); p.onOpenTab(el.dataset.link); }
+          }}
           onClick={(e) => toSource(e, false)} onDoubleClick={(e) => toSource(e, true)} onMouseOver={previewHover} onMouseLeave={() => { want(null); setHoverLink(null); }}>
-          <Markdown text={text} ctx={ctx} lines activeLine={layout === "split" ? line : undefined} className="md-preview" />
+          {shown && (
+            <div className="banner preview slim tv-players-banner" data-testid="tv-players-banner">
+              Previewing as players ({p.lensLabel ?? "now"}){shown.hidden ? "." : `: ${shown.secrets} secret block${shown.secrets === 1 ? "" : "s"} and ${shown.comments} comment${shown.comments === 1 ? "" : "s"} left out.`}
+            </div>
+          )}
+          {shown?.hidden
+            ? <div className="tv-empty"><p>Players don't know about this note.</p></div>
+            : <Markdown text={shown ? shown.body : text} ctx={ctx} lines={!shown} activeLine={layout === "split" && !shown ? line : undefined} className="md-preview" />}
         </div>
       </div>
       {card && (
         <LinkCard vault={vault} version={p.version} card={card}
           onOpen={(path) => { setCard(null); p.onOpen(path); }}
+          onOpenTab={p.onOpenTab ? (path) => { setCard(null); p.onOpenTab!(path); } : undefined}
           onCreate={(name) => { setCard(null); p.onCreateNote(name, refocus); }}
           onRetarget={card.span ? retarget : undefined}
           onEnter={() => want(cardRef.current)} onLeave={() => want(null)} />
+      )}
+    </div>
+  );
+}
+
+/** The ⚙ menu: focus mode, typewriter scrolling, spellcheck and text size. */
+function ComfortMenu({ prefs, onPrefs, focus, onFocus }: { prefs: TextPrefs; onPrefs: (p: TextPrefs) => void; focus: boolean; onFocus?: (on: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div className="tv-comfort" ref={ref}>
+      <button className={"icon" + (open ? " on" : "")} onClick={() => setOpen(!open)} title="Writing settings" aria-expanded={open} data-testid="tv-comfort">Aa</button>
+      {open && (
+        <div className="popover tv-comfort-menu" role="menu">
+          {onFocus && <label><input type="checkbox" checked={focus} onChange={(e) => { onFocus(e.target.checked); setOpen(false); }} data-testid="tv-focus" /> Focus mode <span className="muted">F11</span></label>}
+          <label><input type="checkbox" checked={prefs.typewriter} onChange={(e) => onPrefs({ ...prefs, typewriter: e.target.checked })} data-testid="tv-typewriter" /> Typewriter scrolling</label>
+          <label><input type="checkbox" checked={prefs.spellcheck} onChange={(e) => onPrefs({ ...prefs, spellcheck: e.target.checked })} data-testid="tv-spell" /> Check spelling</label>
+          <div className="tv-size">Text size
+            <button className="icon" onClick={() => onPrefs({ ...prefs, fontSize: Math.max(10, prefs.fontSize - 1) })} title="Smaller (Ctrl+-)">−</button>
+            <span data-testid="tv-size">{prefs.fontSize}px</span>
+            <button className="icon" onClick={() => onPrefs({ ...prefs, fontSize: Math.min(28, prefs.fontSize + 1) })} title="Bigger (Ctrl+=)">+</button>
+          </div>
+        </div>
       )}
     </div>
   );

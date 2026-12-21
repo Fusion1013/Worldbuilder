@@ -454,6 +454,7 @@ gantt
 
 **9e. Writing extras.** Outline with section moves; backlink context lines and unlinked mentions with Link; player preview with `stripForPlayers`; image paste and drop; task toggling in the preview; open-note tabs, pinning and history; focus mode, typewriter scrolling, spellcheck, word count and font size; themed search panel.
 *Done when:* unlinked mentions of *Thessa* list the notes naming it without a link, and *Link* fixes one as a single undo step. The player preview of *Queen Isra* hides the *GM only* secret block, and shows the block revealed in Session 5 only under a lens at Session 5 or later. It matches the player window under the same lens, checked by a core test that compares `stripForPlayers` with the player vault. A pasted screenshot lands in the attachments folder and shows in the preview. Tabs survive reopening the vault.
+*Status: built* (2026-12-21, see [PHASE9E.md](PHASE9E.md)). NotePanel's sections are reused through a `sectionsOnly` mode rather than split into components. A pasted image isn't part of the undo step (the file stays when Undo removes its link). The sample world gained one unlinked mention of Thessa, in Saltcliff.
 
 ---
 

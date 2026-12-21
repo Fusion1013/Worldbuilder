@@ -928,3 +928,75 @@ details.callout > summary { cursor: pointer; }
 .mm-resize { position: absolute; left: 0; right: 0; bottom: -3px; height: 7px; cursor: row-resize; z-index: 1001; }
 .mm-resize:hover { background: #e0b25c55; }
 .mm-ghost { position: fixed; z-index: 2000; pointer-events: none; background: var(--panel); border: 1px solid var(--accent); color: var(--accent); border-radius: 5px; padding: 2px 7px; font-size: 12px; box-shadow: 0 4px 14px #0008; }
+
+/* ---------- Phase 9e: writing extras ---------- */
+.write-sidebar .ws-fold { display: flex; flex-direction: column; gap: 6px; }
+.write-sidebar .ws-fold-head { margin: 4px 0 0; }
+.write-sidebar .ws-fold-head .linkish { font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; padding: 0; background: none; border: 0; cursor: pointer; }
+.write-sidebar .ws-fold-head .linkish:hover { color: var(--text); }
+.ws-empty { font-size: 12px; }
+.ws-outline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.ws-outline li { border-radius: 4px; border-top: 2px solid transparent; }
+.ws-outline li .linkish { background: none; border: 0; padding: 2px 6px; color: var(--text); cursor: pointer; text-align: left; width: 100%; font: inherit; }
+.ws-outline li:hover { background: var(--panel-2); }
+.ws-outline li.on > .linkish { color: var(--accent); font-weight: 600; }
+.ws-outline li.drop { border-top-color: var(--accent); }
+.ws-outline-end { padding: 3px 6px; color: var(--muted); font-size: 12px; border: 1px dashed var(--line); }
+.ws-outline-end.drop { border-color: var(--accent); color: var(--accent); }
+.links.with-context { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+.links.with-context > .link, .links.with-context > .muted { align-self: flex-start; }
+.links.with-context > .link + .link { margin-top: 0; }
+.backlink { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 2px 0 4px; }
+.backlink-line, .ws-ctx { font-size: 12px; color: var(--muted); line-height: 1.35; padding-left: 8px; border-left: 2px solid var(--line); }
+.ws-mentions { display: flex; flex-direction: column; gap: 6px; }
+.ws-mention-note { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ws-mention { display: flex; gap: 6px; align-items: flex-start; width: 100%; }
+.ws-mention .ws-ctx { flex: 1; }
+.ws-mention mark { background: #e0b25c44; color: var(--text); border-radius: 2px; }
+.ws-mention .chip { padding: 0 8px; font-size: 12px; }
+.note-sections { display: flex; flex-direction: column; gap: 10px; }
+
+/* tabs */
+.tv-tabs { display: flex; align-items: stretch; gap: 2px; padding: 0 6px; background: var(--panel); border-bottom: 1px solid var(--line); min-height: 30px; }
+.tv-tabs > .icon { background: transparent; border-color: transparent; padding: 0 6px; }
+.tv-tab-list { display: flex; gap: 1px; overflow-x: auto; flex: 1; scrollbar-width: thin; }
+.tv-tab { display: flex; align-items: center; gap: 4px; padding: 0 4px 0 10px; max-width: 200px; cursor: pointer; border-top: 2px solid transparent; color: var(--muted); font-size: 13px; white-space: nowrap; user-select: none; }
+.tv-tab:hover { background: var(--panel-2); color: var(--text); }
+.tv-tab.on { background: var(--bg); color: var(--text); border-top-color: var(--accent); }
+.tv-tab:not(.pinned) .tv-tab-title { font-style: italic; }
+.tv-tab-title { overflow: hidden; text-overflow: ellipsis; }
+.tv-tab-x { background: transparent; border: 0; color: var(--muted); padding: 0 4px; font-size: 14px; line-height: 1; opacity: 0; }
+.tv-tab:hover .tv-tab-x, .tv-tab.on .tv-tab-x { opacity: 1; }
+.tv-tab-x:hover { color: var(--text); }
+
+/* player preview, writing settings */
+.tv-head .icon.on { color: var(--accent); border-color: var(--accent); }
+.tv-players-banner { margin: 0 0 12px; position: sticky; top: 0; z-index: 2; }
+.tv-comfort { position: relative; }
+.tv-comfort-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; min-width: 210px; white-space: nowrap; }
+.tv-comfort-menu label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.tv-size { display: flex; align-items: center; gap: 6px; }
+.tv-size span { min-width: 36px; text-align: center; }
+.tv-split .tv-cm .cm-content, .tv-split .tv-cm .cm-gutters { font-size: var(--tv-font, 14px); }
+.tv-split .tv-preview .md-preview { font-size: var(--tv-font, 14px); }
+.cm-focus-dim { opacity: 0.32; transition: opacity .15s; }
+.tv-preview li.task > input[type=checkbox] { cursor: pointer; }
+
+/* focus mode */
+.app.focus-mode > .toolbar, .app.focus-mode > .toolbar.second, .app.focus-mode .panes > nav, .app.focus-mode .panes > .explorer,
+.app.focus-mode .panes > aside, .app.focus-mode .banner.slim:not(.tv-players-banner) { display: none !important; }
+.app.focus-mode .panes { grid-template-columns: 1fr !important; }
+.app.focus-mode .text-view .tv-split { max-width: 1400px; margin: 0 auto; width: 100%; }
+
+/* the search panel (Ctrl+F) in the app's colours */
+.tv-cm .cm-panels { background: var(--panel); color: var(--text); border-color: var(--line); }
+.tv-cm .cm-panels-bottom { border-top: 1px solid var(--line); }
+.tv-cm .cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 8px; font-size: 13px; }
+.tv-cm .cm-search input.cm-textfield { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; font: inherit; }
+.tv-cm .cm-search input.cm-textfield:focus { border-color: var(--accent); outline: none; }
+.tv-cm .cm-search .cm-button { background: var(--panel-2); background-image: none; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; font: inherit; }
+.tv-cm .cm-search .cm-button:hover { border-color: var(--accent); }
+.tv-cm .cm-search label { display: inline-flex; gap: 3px; align-items: center; color: var(--muted); }
+.tv-cm .cm-search button[name=close] { color: var(--muted); background: none; border: 0; font-size: 16px; }
+.tv-cm .cm-searchMatch { background: #e0b25c33; outline: 1px solid #e0b25c77; }
+.tv-cm .cm-searchMatch-selected { background: #e0b25c77; }

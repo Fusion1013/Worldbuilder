@@ -22,6 +22,7 @@ interface Props {
   version: number;
   card: CardAt;
   onOpen: (path: string) => void;
+  onOpenTab?: (path: string) => void;
   onCreate: (name: string) => void;
   /** Point the link at another note (a shared title's fix), given the new link target. */
   onRetarget?: (target: string) => void;
@@ -29,7 +30,7 @@ interface Props {
   onLeave: () => void;
 }
 
-export function LinkCard({ vault, version, card, onOpen, onCreate, onRetarget, onEnter, onLeave }: Props) {
+export function LinkCard({ vault, version, card, onOpen, onOpenTab, onCreate, onRetarget, onEnter, onLeave }: Props) {
   const { issue } = card;
   const n = card.path ? vault.get(card.path) : undefined;
   const below = card.rect.bottom + 300 < window.innerHeight;
@@ -71,6 +72,7 @@ export function LinkCard({ vault, version, card, onOpen, onCreate, onRetarget, o
             <span className="type-badge" style={{ background: colorOf(vault, n.type) }}>{n.type}</span>
             {vault.isSecret(n) && <span className="gm">GM only</span>}
             <button className="lc-open" onClick={() => onOpen(n.path)}>Open</button>
+            {onOpenTab && <button className="lc-open" onClick={() => onOpenTab(n.path)} title="Ctrl+click a link does the same">Open in new tab</button>}
           </div>
           {excerpt ? <Markdown text={excerpt} ctx={ctx} className="md-preview lc-body" /> : <p className="muted">This note has no text yet.</p>}
         </div>

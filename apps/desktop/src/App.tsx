@@ -33,6 +33,7 @@ import { GraphView } from "./GraphView.tsx";
 import { ExportDialog } from "./ExportDialog.tsx";
 import { DEFAULT_TEXT_PREFS, TextView, type TextPrefs } from "./write/TextView.tsx";
 import { Minimap } from "./write/Minimap.tsx";
+import { TabStrip, useTabs } from "./write/tabs.tsx";
 import type { EditorView } from "@codemirror/view";
 import { WriteSidebar } from "./write/WriteSidebar.tsx";
 import { LocalityPanel } from "./LocalityPanel.tsx";
@@ -381,7 +382,29 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   }, [vault, space, goSpace, viewMode, textPrefs.follow]);
 
   // ---- the Text view's minimap: what's being written, and the editor to write links into
-  const [writing, setWriting] = useState<{ text: string; link: string | null }>({ text: "", link: null });
+  const [writing, setWriting] = useState<{ text: string; link: string | null; line: number }>({ text: "", link: null, line: 1 });
+  // open-note tabs and focus mode (TEXT-EDITOR.md §8.9, §8.10)
+  const tabs = useTabs(vault, info.root, selected, (pth) => (pth ? openNote(pth) : setSelected(null)), viewMode === "text");
+  const [focusMode, setFocusMode] = useState(false);
+  useEffect(() => { if (viewMode !== "text") setFocusMode(false); }, [viewMode]);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  useEffect(() => {
+    if (viewMode !== "text") return;
+    // capture: Alt+← is CodeMirror's own "word left" on Windows
+    const onKey = (e: KeyboardEvent) => {
+      const t = tabsRef.current;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.stopPropagation(); t.go(e.key === "ArrowLeft" ? -1 : 1); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "w" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (t.tabs.length) t.close(t.active); return; }
+      if (e.ctrlKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) { e.preventDefault(); e.stopPropagation(); t.cycle(e.key === "PageUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1); return; }
+      if (e.key === "F11") { e.preventDefault(); setFocusMode((f) => !f); return; }
+      if (e.key === "Escape" && focusModeRef.current && !document.querySelector(".cm-tooltip-autocomplete, .modal, .dialog")) setFocusMode(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [viewMode]);
+  const focusModeRef = useRef(focusMode);
+  focusModeRef.current = focusMode;
   const editorRef = useRef<EditorView | null>(null);
   const insertLink = useCallback((path: string, at?: { x: number; y: number }) => {
     const v = editorRef.current;
@@ -622,7 +645,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const configErrors = vault.config.errors;
 
   return (
-    <div className="app">
+    <div className={"app" + (focusMode && viewMode === "text" ? " focus-mode" : "")}>
       <header className="toolbar">
         <strong className="vault-name" title={info.root}>{info.name}</strong>
         <label className="space-select">Map
@@ -725,7 +748,11 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             ? <div className="text-view read">{selected ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} /> : <div className="tv-empty"><p>Pick a note in the list.</p></div>}</div>
             : <TextView vault={vault} version={version} path={selected} onOpen={openNote} onSaveBody={onSaveBody} onNewNote={() => setNewNote({})} onGoTo={() => setSwitcher(true)}
                 onShowOnMap={(pth) => { setViewMode(lastOther.current === "split" ? "split" : "map"); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
-                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} onCreateNote={createLinked} onWriting={setWriting} mapSpace={space} onEditor={(v) => { editorRef.current = v; }} worldDate={mapCursor === null ? null : vault.calendars.format(Math.floor(mapCursor))} />)}
+                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} onCreateNote={createLinked} onWriting={setWriting} mapSpace={space}
+                lens={players.lens} lensLabel={lensLbl} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onOpenTab={tabs.openTab}
+                focus={focusMode} onFocus={setFocusMode}
+                tabStrip={tabs.tabs.length > 0 && <TabStrip vault={vault} tabs={tabs.tabs} active={tabs.active} onPick={tabs.activate} onClose={tabs.close} onPin={tabs.pin} onBack={() => tabs.go(-1)} onForward={() => tabs.go(1)} />}
+                onEditor={(v) => { editorRef.current = v; }} worldDate={mapCursor === null ? null : vault.calendars.format(Math.floor(mapCursor))} />)}
           {(viewMode === "table" || viewMode === "graph") && (
             <div className="map-col">
               {viewMode === "table"
@@ -796,10 +823,20 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             : <WriteSidebar vault={vault} version={version} path={selected} cursor={mapCursor} run={run} mapSpace={space} onOpen={openNote}
                 onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)} onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
                 ranges={ranges} onRanges={setRanges}
+                text={selected ? writing.text : undefined} line={writing.line} editor={() => editorRef.current}
+                folds={textPrefs.folds} onFolds={(f) => setTextPrefs({ ...textPrefs, folds: f })}
+                sections={selected && <NotePanel sectionsOnly vault={vault} version={version} path={selected} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
+                  mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges}
+                  onShowOnMap={(pth) => { setViewMode(lastOther.current === "split" ? "split" : "map"); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
+                  onOpenSpace={(sp) => { setViewMode(lastOther.current === "split" ? "split" : "map"); goSpace(sp); }} onOpenMap={(m) => { setViewMode(lastOther.current === "split" ? "split" : "map"); goMap(m); }}
+                  onSetProperty={(pth, k, v) => void setPropertyOf(pth, k, v)}
+                  onDeleteProperty={(pth, k) => void run(`Remove ${k} from ${title(pth)}`, [{ kind: "deleteProperty", path: pth, key: k }])}
+                  onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
+                  onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })} />}
                 minimap={<Minimap vault={vault} version={version} space={space} info={mapInfo} maps={allMaps} spaces={spaces}
                   onMap={(v) => { if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }} onDrill={goSpace}
                   cursor={mapCursor} onCursor={setMapCursor} windowDays={windowDays} layers={layers} match={match} filterMode={filter.mode}
-                  path={selected} text={selected ? writing.text : null} pulse={writing.link} onOpen={openNote} onInsertLink={insertLink}
+                  path={selected} text={selected ? writing.text : null} pulse={writing.link} onOpen={openNote} onInsertLink={insertLink} onOpenTab={tabs.openTab}
                   onExpand={() => { setViewMode(lastOther.current === "split" ? "split" : "map"); if (selected) setFocus({ path: selected, nonce: Date.now() }); }}
                   run={run} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })}
                   follow={textPrefs.follow} onFollow={(f) => {
