@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { compileQuery, ENVIRONMENT_PATH, fillTemplate, newNoteText, parseBox, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue } from "@worldbuilder/core";
+import { compileQuery, ENVIRONMENT_PATH, fillTemplate, linkTarget, newNoteText, parseBox, STARTER_ENVIRONMENT, Vault, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue } from "@worldbuilder/core";
 import { rewrite, shapeIssues } from "./editor/checks.ts";
 import {
   AlignMenu, compareDates, extentMutation, LAYOUTS, MAIN, NO_PANES, OverlayBlend, PaneHeader, othersOf, paneBus, parentPaneOf, useFootprint, usePaneLinks, withLayout,
@@ -32,6 +32,8 @@ import { TableView } from "./TableView.tsx";
 import { GraphView } from "./GraphView.tsx";
 import { ExportDialog } from "./ExportDialog.tsx";
 import { DEFAULT_TEXT_PREFS, TextView, type TextPrefs } from "./write/TextView.tsx";
+import { Minimap } from "./write/Minimap.tsx";
+import type { EditorView } from "@codemirror/view";
 import { WriteSidebar } from "./write/WriteSidebar.tsx";
 import { LocalityPanel } from "./LocalityPanel.tsx";
 import { mapStartCursor } from "./timeui.ts";
@@ -373,8 +375,22 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const openNote = useCallback((path: string) => {
     setSelected(path);
     const n = vault.get(path);
+    // in the Text view, the minimap's Follow decides whether the map goes to the note
+    if (viewMode === "text" && !textPrefs.follow) return;
     if (n?.place && n.place.space !== space) goSpace(n.place.space);
-  }, [vault, space, goSpace]);
+  }, [vault, space, goSpace, viewMode, textPrefs.follow]);
+
+  // ---- the Text view's minimap: what's being written, and the editor to write links into
+  const [writing, setWriting] = useState<{ text: string; link: string | null }>({ text: "", link: null });
+  const editorRef = useRef<EditorView | null>(null);
+  const insertLink = useCallback((path: string, at?: { x: number; y: number }) => {
+    const v = editorRef.current;
+    if (!v) return;
+    const pos = at ? v.posAtCoords(at) ?? v.state.selection.main.head : v.state.selection.main.head;
+    const text = `[[${linkTarget(vault, path)}]]`;
+    v.dispatch({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length }, scrollIntoView: true, userEvent: "input.link" });
+    v.focus();
+  }, [vault]);
 
   const title = (path: string) => vault.get(path)?.title ?? path;
   const onMove = useCallback((path: string, x: number, y: number, key: string) =>
@@ -709,7 +725,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             ? <div className="text-view read">{selected ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} /> : <div className="tv-empty"><p>Pick a note in the list.</p></div>}</div>
             : <TextView vault={vault} version={version} path={selected} onOpen={openNote} onSaveBody={onSaveBody} onNewNote={() => setNewNote({})} onGoTo={() => setSwitcher(true)}
                 onShowOnMap={(pth) => { setViewMode(lastOther.current === "split" ? "split" : "map"); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
-                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} onCreateNote={createLinked} worldDate={mapCursor === null ? null : vault.calendars.format(Math.floor(mapCursor))} />)}
+                onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} onCreateNote={createLinked} onWriting={setWriting} mapSpace={space} onEditor={(v) => { editorRef.current = v; }} worldDate={mapCursor === null ? null : vault.calendars.format(Math.floor(mapCursor))} />)}
           {(viewMode === "table" || viewMode === "graph") && (
             <div className="map-col">
               {viewMode === "table"
@@ -779,7 +795,20 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             ? <aside className="note-panel"><div className="empty">Previewing what players see. Nothing can be edited while previewing.</div></aside>
             : <WriteSidebar vault={vault} version={version} path={selected} cursor={mapCursor} run={run} mapSpace={space} onOpen={openNote}
                 onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)} onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
-                ranges={ranges} onRanges={setRanges} />
+                ranges={ranges} onRanges={setRanges}
+                minimap={<Minimap vault={vault} version={version} space={space} info={mapInfo} maps={allMaps} spaces={spaces}
+                  onMap={(v) => { if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }} onDrill={goSpace}
+                  cursor={mapCursor} onCursor={setMapCursor} windowDays={windowDays} layers={layers} match={match} filterMode={filter.mode}
+                  path={selected} text={selected ? writing.text : null} pulse={writing.link} onOpen={openNote} onInsertLink={insertLink}
+                  onExpand={() => { setViewMode(lastOther.current === "split" ? "split" : "map"); if (selected) setFocus({ path: selected, nonce: Date.now() }); }}
+                  run={run} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })}
+                  follow={textPrefs.follow} onFollow={(f) => {
+                    setTextPrefs({ ...textPrefs, follow: f });
+                    const n = f && selected ? vault.get(selected) : undefined;   // turning it on goes to the note's map
+                    if (n?.place && n.place.space !== space) goSpace(n.place.space);
+                  }}
+                  height={textPrefs.miniHeight} onHeight={(h) => setTextPrefs({ ...textPrefs, miniHeight: h })}
+                  open={textPrefs.miniOpen} onToggle={(o) => setTextPrefs({ ...textPrefs, miniOpen: o })} />} />
           : inspect && tool.kind === "inspect" && paneInfos.some((x) => x.space === inspect.space)
           ? <LocalityPanel vault={vault} version={version} space={inspect.space} at={inspect.at} note={inspect.note} cursor={mapCursor} root={info.root}
               grid={mapInfo ? { kind: mapInfo.grid, size: mapInfo.gridSize } : undefined}

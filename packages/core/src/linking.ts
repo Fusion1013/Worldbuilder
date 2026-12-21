@@ -6,6 +6,7 @@
 import { splitNote } from "./frontmatter.ts";
 import { fuzzyScore } from "./search.ts";
 import type { NoteRecord, VaultPath } from "./types.ts";
+import type { Cursor } from "./time.ts";
 import type { Vault } from "./vault.ts";
 
 export interface Heading { level: number; text: string; line: number }
@@ -242,4 +243,28 @@ export function excerptOf(body: string, anchor?: string, maxLines = 14): string 
   }
   if (fence) out.push("```");
   return out.join("\n").trim();
+}
+
+// ---------------------------------------------------------------- the minimap (TEXT-EDITOR.md §7)
+
+/** Notes a body links to (not embeds, not itself), resolved, in order of first mention. */
+export function mentionsOf(vault: Vault, path: VaultPath, body: string): VaultPath[] {
+  const out: VaultPath[] = [];
+  for (const s of wikilinkSpans(body)) {
+    if (s.embed || !s.target) continue;
+    const p = vault.resolve(s.target);
+    if (p && p !== path && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
+/** The link around an offset in a body (the cursor on `[[The Grey]]`), if any. */
+export function linkAt(body: string, offset: number): LinkSpan | undefined {
+  return wikilinkSpans(body).find((s) => s.from <= offset && offset <= s.to);
+}
+
+/** Is a note on this map: placed in its space, or drawn there as a shape at this time? */
+export function onMap(vault: Vault, n: NoteRecord, space: string, cursor: Cursor): boolean {
+  if (n.place?.space === space) return true;
+  return vault.shapeAt(n, cursor)?.space === space;
 }

@@ -52,6 +52,15 @@ interface Props {
   toolActive?: boolean;
   /** Markers neither drag nor open their note (the inspector handles clicks on them). */
   markersInert?: boolean;
+  // ---- the Text view's minimap (TEXT-EDITOR.md §7)
+  /** Places the note being written links to: a thin gold ring. The selected note also gets a gold ring. */
+  mentions?: Set<string>;
+  /** A place to pulse (the link under the cursor or the mouse). */
+  pulse?: string | null;
+  /** Only these places (and the selected one) get labels; null or absent: all. */
+  labelsOnly?: Set<string> | null;
+  /** A press on a marker goes here instead: markers don't drag, and the handler decides what a click or drag does. */
+  onMarkerDown?: (path: string, e: MouseEvent) => void;
 }
 
 // Space coordinates: x right, y down (like images). Leaflet CRS.Simple: lng right, lat up.
@@ -84,6 +93,17 @@ const SafeCanvas = L.Canvas.extend({
       if (k < 1) this._wbAnim = true; else if (o.wbFadeIn) o.wbFadeIn = 0;
     }
     ctx.globalAlpha = (o.wbAlpha ?? 1) * fade;
+    if (o.wbBeat) {   // the minimap's link pulse: a ring that keeps expanding while it's on
+      const ph = (performance.now() % 1100) / 1100;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 4 + ph * 16, 0, Math.PI * 2);
+      ctx.lineWidth = 3; ctx.strokeStyle = "#ffd166"; ctx.globalAlpha = (1 - ph) * fade; ctx.stroke();
+      ctx.globalAlpha = (o.wbAlpha ?? 1) * fade;
+      this._wbAnim = true;
+    }
+    if (o.wbCurrent || o.wbMention) {   // the minimap: the note being written, and the places it mentions
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + (o.wbCurrent ? 5 : 3.5), 0, Math.PI * 2);
+      ctx.lineWidth = o.wbCurrent ? 3 : 1.75; ctx.strokeStyle = "#e0b25c"; ctx.stroke();
+    }
     if (o.wbPulse > 0) {   // a history note the cursor just passed: an expanding ring
       const q = o.wbPulse as number;
       ctx.beginPath(); ctx.arc(p.x, p.y, r + 4 + (1 - q) * 18, 0, Math.PI * 2);
@@ -466,6 +486,7 @@ export function MapView(p: Props) {
         radius: sel ? r + 3 : r, color: sel ? "#ffffff" : "#1b1f24", weight: sel ? 3 : 1.5, fillColor: ts.color, fillOpacity: 1,
         wbAlpha: (dim ? 0.28 : 1) * (layers.opacity[n.type] ?? 1) * alpha, wbPulse: pulse,
         wbRing: anchors, wbSecret: vault.isSecret(n),
+        wbCurrent: sel && !!p.mentions, wbMention: !sel && !!p.mentions?.has(n.path), wbBeat: p.pulse === n.path,
         wbMinZoom: ts.minZoom, wbMaxZoom: ts.maxZoom,
         wbImage: plainDots && !sel ? null : () => s.icons.get(iconName),
       };
@@ -477,6 +498,7 @@ export function MapView(p: Props) {
           if (e.originalEvent.button !== 0) return;
           if (props.current.markersInert) return;   // the inspector has the mouse: no dragging or opening
           L.DomEvent.stop(e);
+          if (props.current.onMarkerDown) { props.current.onMarkerDown(path, e.originalEvent); return; }
           if (!s.draggable.has(path)) { props.current.onSelect(path); return; }   // placed by `at`: follows its place
           s.map.dragging.disable();
           el.current?.classList.add("dragging");
@@ -549,7 +571,8 @@ export function MapView(p: Props) {
     if (!showChildren && s.map.hasLayer(s.children)) s.children.remove();
 
     // ---- labels
-    const items: LabelItem[] = shown.map(({ n, place, dim, r, st: ts, alpha }) => ({
+    const only = p.labelsOnly;
+    const items: LabelItem[] = shown.filter(({ n }) => !only || only.has(n.path) || n.path === selected).map(({ n, place, dim, r, st: ts, alpha }) => ({
       ll: toLL(place.x, place.y), text: n.title, radius: n.path === selected ? r + 3 : r, dim: dim || alpha < 0.9,
       priority: (n.path === selected ? 1e9 : 0) + (dim ? 0 : 1e6) + r * 1000 - n.title.length,
       minZoom: ts.labelZoom, selected: n.path === selected,
@@ -575,7 +598,7 @@ export function MapView(p: Props) {
     const visible = new Map(shown.map((x) => [x.n.path, x.place]));
     s.redrawLinks = () => drawLinks(s, vault, visible, selected, links, cursor, (path) => props.current.onSelect(path));
     s.redrawLinks();
-  }, [p.version, p.target, p.selected, p.match, p.filterMode, p.layers, p.links, p.vault, p.cursor, p.windowDays]);
+  }, [p.version, p.target, p.selected, p.match, p.filterMode, p.layers, p.links, p.vault, p.cursor, p.windowDays, p.mentions, p.pulse, p.labelsOnly]);
 
   // pan to a note on request
   useEffect(() => {
@@ -753,7 +776,7 @@ function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, l
       const lls = pts.map((x) => toLL(x.pl.x, x.pl.y));
       const sel = n.path === f.selected;
       L.polyline(lls, { renderer: s.renderer, color, weight: sel ? 3 : 2, opacity: 0.35 * alpha, dashArray: "4 6", interactive: true, bubblingMouseEvents: false })
-        .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history);
+        .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history).bringToBack();   // under the markers: a route mustn't swallow clicks on the places it passes
       const prog = routeProgress(pts.map((x) => x.st.day), cursor);
       if (!prog) continue;
       const done = [...lls.slice(0, prog.leg + 1)];
@@ -761,7 +784,7 @@ function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, l
       const here = L.latLng(a.lat + (b.lat - a.lat) * prog.f, a.lng + (b.lng - a.lng) * prog.f);
       done.push(here);
       L.polyline(done, { renderer: s.renderer, color, weight: sel ? 4 : 3, opacity: 0.95 * alpha, interactive: true, bubblingMouseEvents: false })
-        .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history);
+        .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history).bringToBack();   // under the markers: a route mustn't swallow clicks on the places it passes
       if (alpha > 0.5) {
         const travelers = (Array.isArray(n.data.travelers) ? n.data.travelers : []).map((x) => String(x).replace(/^\[\[|\]\]$/g, "").split("|")[0]);
         token(here, color, `${travelers.length ? travelers.join(", ") : n.title}${cursor !== null ? " · " + vault.calendars.format(cursor) : ""}`, n.path);

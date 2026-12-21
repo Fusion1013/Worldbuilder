@@ -16,11 +16,15 @@ import { insertEntries, slashMenu } from "./inserts.ts";
 import { NO_FORMAT, Toolbar, type ToolbarState } from "./Toolbar.tsx";
 import { linkAtPoint, linkCompletion, linkHealth, refreshLinks, type LinkEnv } from "./links.ts";
 import { LinkCard, type CardAt } from "./LinkCard.tsx";
-import type { LinkIssue, LinkSpan } from "@worldbuilder/core";
+import { linkAt, type LinkIssue, type LinkSpan } from "@worldbuilder/core";
 
 export type TextLayout = "split" | "source" | "preview";
-export interface TextPrefs { layout: TextLayout; ratio: number; sync: boolean }
-export const DEFAULT_TEXT_PREFS: TextPrefs = { layout: "split", ratio: 0.5, sync: true };
+export interface TextPrefs {
+  layout: TextLayout; ratio: number; sync: boolean;
+  /** The minimap (TEXT-EDITOR.md §7): follow the note to its map, its height, and whether it's open. */
+  follow: boolean; miniHeight: number; miniOpen: boolean;
+}
+export const DEFAULT_TEXT_PREFS: TextPrefs = { layout: "split", ratio: 0.5, sync: true, follow: true, miniHeight: 220, miniOpen: true };
 
 interface Props {
   vault: Vault;
@@ -38,6 +42,12 @@ interface Props {
   worldDate: string | null;
   /** Create a note a link names; `done` runs when the dialog closes, to give the editor focus back. */
   onCreateNote: (name: string, done: () => void) => void;
+  /** What's being written, for the minimap: the text as typed, and the note whose link is under the cursor or the mouse. */
+  onWriting?: (w: { text: string; link: string | null }) => void;
+  /** The editor, so the minimap can write links into it. */
+  onEditor?: (v: EditorView | null) => void;
+  /** The map space shown (by the minimap): link completion ranks its places higher. */
+  mapSpace?: string;
 }
 
 /** Notes opened in the Text view this session, newest first (for ranking link completions). */
@@ -124,9 +134,12 @@ function NoteWriter(p: Props & { path: string }) {
   const createNote = useRef(p.onCreateNote);
   createNote.current = p.onCreateNote;
   const linkEnv = useRef<LinkEnv>(null!);
-  linkEnv.current = { vault, path: p.path, recent: recent.slice(1), onCreate: (name) => createNote.current(name, refocus) };
+  linkEnv.current = { vault, path: p.path, recent: recent.slice(1), space: p.mapSpace, onCreate: (name) => createNote.current(name, refocus) };
   const health = useRef(linkHealth(() => linkEnv.current)).current;
   const [card, setCard] = useState<Card | null>(null);
+  // the minimap pulses the place whose link is under the cursor, or under the mouse
+  const [cursorLink, setCursorLink] = useState<string | null>(null);
+  const [hoverLink, setHoverLink] = useState<string | null>(null);
   const cardRef = useRef<Card | null>(null);
   cardRef.current = card;
   const timers = useRef<{ show?: ReturnType<typeof setTimeout>; hide?: ReturnType<typeof setTimeout> }>({});
@@ -148,25 +161,41 @@ function NoteWriter(p: Props & { path: string }) {
       EditorView.domEventHandlers({
         mousemove: (e, view) => {
           const hit = linkAtPoint(view, e.clientX, e.clientY, linkEnv.current.vault, health);
+          setHoverLink(hit?.path ?? null);
           // problems show on a plain hover; previews need Ctrl, so typing isn't interrupted
           const fix = hit?.issue && hit.issue.kind !== "leak";
           if (!hit || !(fix || e.ctrlKey || e.metaKey)) { want(null); return; }
           want({ key: `s${hit.span.from}-${hit.span.to}`, rect: hit.rect, target: hit.span.target, heading: hit.span.heading, path: hit.path, issue: hit.issue, span: hit.span });
         },
-        mouseleave: () => { want(null); },
+        mouseleave: () => { want(null); setHoverLink(null); },
       }),
       EditorView.contentAttributes.of({ spellcheck: "true", "aria-label": "Note text" }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && cardRef.current) setCard(null);
         if (!u.selectionSet && !u.docChanged) return;
         const head = u.state.selection.main.head;
-        setLine(u.state.doc.lineAt(head).number);
+        const ln = u.state.doc.lineAt(head);
+        setLine(ln.number);
+        const at = linkAt(ln.text, head - ln.from);
+        setCursorLink(at?.target ? linkEnv.current.vault.resolve(at.target) ?? null : null);
         const f: ToolbarState = { ...formatAt(u.state.doc.toString(), head), undo: undoDepth(u.state), redo: redoDepth(u.state) };
         const k = JSON.stringify(f);
         if (k !== fmtKey.current) { fmtKey.current = k; setFmt(f); }
       }),
     ],
   });
+
+  // tell App what's being written (for the minimap), and give it the editor
+  const onWriting = useRef(p.onWriting);
+  onWriting.current = p.onWriting;
+  const pulse = hoverLink ?? cursorLink;
+  useEffect(() => { onWriting.current?.({ text, link: pulse }); }, [text, pulse]);
+  const onEditor = useRef(p.onEditor);
+  onEditor.current = p.onEditor;
+  useEffect(() => {
+    onEditor.current?.(ed.view.current);
+    return () => onEditor.current?.(null);
+  }, [p.path]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // a note was created or renamed: links may resolve now
   useEffect(() => { ed.view.current?.dispatch({ effects: refreshLinks.of(null) }); }, [p.version]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -184,6 +213,7 @@ function NoteWriter(p: Props & { path: string }) {
   // the preview: hovering a link shows the card too
   const previewHover = (e: React.MouseEvent) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-link], [data-missing]");
+    setHoverLink(el?.dataset.link ?? null);
     if (!el) { want(null); return; }
     const r = el.getBoundingClientRect();
     const missing = el.dataset.missing;
@@ -312,7 +342,7 @@ function NoteWriter(p: Props & { path: string }) {
         </div>
         {layout === "split" && <div className="tv-divider" role="separator" aria-orientation={stacked ? "horizontal" : "vertical"} onPointerDown={startDrag} title="Drag to resize" />}
         <div ref={preview} className="tv-preview" hidden={layout === "source"} data-testid="tv-preview"
-          onClick={(e) => toSource(e, false)} onDoubleClick={(e) => toSource(e, true)} onMouseOver={previewHover} onMouseLeave={() => want(null)}>
+          onClick={(e) => toSource(e, false)} onDoubleClick={(e) => toSource(e, true)} onMouseOver={previewHover} onMouseLeave={() => { want(null); setHoverLink(null); }}>
           <Markdown text={text} ctx={ctx} lines activeLine={layout === "split" ? line : undefined} className="md-preview" />
         </div>
       </div>

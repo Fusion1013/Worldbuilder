@@ -18,6 +18,8 @@ export interface LinkEnv {
   path: string;
   /** Recently opened notes, newest first. */
   recent: string[];
+  /** The map space the minimap shows: places on it rank higher. */
+  space?: string;
   /** Create a note for a link that has none (opens the New note dialog). */
   onCreate: (name: string) => void;
 }
@@ -56,7 +58,7 @@ function acceptLink(view: EditorView, from: number, at: number, insert: string) 
 /** The completion source: works out what is being typed from the text before the cursor. */
 function linkSource(env: () => LinkEnv) {
   return (ctx: CompletionContext): CompletionResult | null => {
-    const { vault, path, recent, onCreate } = env();
+    const { vault, path, recent, space, onCreate } = env();
     const line = ctx.state.doc.lineAt(ctx.pos);
     const col = ctx.pos - line.from;
     const before = line.text.slice(0, col), after = line.text.slice(col);
@@ -109,7 +111,7 @@ function linkSource(env: () => LinkEnv) {
         .map((a) => ({ a, s: inner ? fuzzyScore(inner, base(a)) : 0 })).filter((x) => x.s >= 0).sort((x, y) => y.s - x.s).slice(0, 12);
       for (const { a } of imgs) options.push({ label: base(a), detail: folderOf(a), section: { name: "Images", rank: 0 }, apply: accept(base(a)) });
     }
-    const hits = linkCompletions(vault, inner, { from: path, recent });
+    const hits = linkCompletions(vault, inner, { from: path, recent, space });
     for (const h of hits) {
       const n = h.note;
       options.push({

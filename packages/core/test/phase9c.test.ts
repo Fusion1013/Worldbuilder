@@ -123,3 +123,20 @@ test("excerpts skip the title heading, or start at a section", () => {
   assert.ok(excerptOf(body, "Rout").startsWith("## Rout\nNorth."));
   assert.equal(excerptOf("```\ncode", undefined, 5), "```\ncode\n```");
 });
+
+test("minimap: mentions, the link at the cursor, and whether a note is on a map", async () => {
+  const { mentionsOf, linkAt, onMap } = await import("../src/linking.ts");
+  const v = await sample();
+  const body = "Fought at [[Greyford]] on [[The Grey]], see [[Greyford]] and ![[erathis.png]] and [[Battle of Greyford]] and [[Nowhere]].";
+  assert.deepEqual(mentionsOf(v, "History/Battle of Greyford.md", body), ["Places/Greyford.md", "Places/The Grey.md"]);
+  const at = body.indexOf("The Grey") + 3;
+  assert.equal(linkAt(body, at)?.target, "The Grey");
+  assert.equal(linkAt(body, 2), undefined);
+  // the cursor just after ]] still counts as on the link
+  assert.equal(linkAt(body, body.indexOf("]]") + 2)?.target, "Greyford");
+  const gate = v.get("Places/Varn/North Gate.md")!;
+  assert.ok(onMap(v, gate, "varn", null));
+  assert.ok(!onMap(v, gate, "world", null));
+  // The Grey is drawn as a shape (a river) on the world map
+  assert.ok(onMap(v, v.get("Places/The Grey.md")!, "world", null));
+});
