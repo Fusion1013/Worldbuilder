@@ -200,6 +200,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const [hinterland, setHinterlandRaw] = useState<HinterlandState>(() => ({ ...HINTERLAND_DEFAULT, ...store.get(`wb.hinterland:${info.root}`, {}), on: false, probe: null, fit: undefined }));
   const setHinterland = useCallback((h: HinterlandState) => { setHinterlandRaw(h); const { on, probe, fit, ...prefs } = h; void on; void probe; void fit; store.set(`wb.hinterland:${info.root}`, prefs); }, [info.root]);
   const [newNote, setNewNote] = useState<NewNoteRequest | null>(null);
+  /** A fresh dialog for each request, so one made right after another (Create notes) starts clean. */
+  const newNoteKey = useMemo(() => Math.random(), [newNote]);
   const [switcher, setSwitcher] = useState(false);
   const [schemaEditor, setSchemaEditor] = useState<string | null>(null);
   const [assets, setAssets] = useState(false);
@@ -772,7 +774,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             <div className="map-col">
               {previewing
                 ? <div className="center muted" data-testid="calc-gm-only">Calculators are for the GM: players don't see them.</div>
-                : <CalculatorsView vault={vault} version={version} cursor={mapCursor} selected={selected} onSelect={openNote} run={run} onShowRings={showRings} />}
+                : <CalculatorsView vault={vault} version={version} cursor={mapCursor} selected={selected} onSelect={openNote} run={run} onShowRings={showRings} onNewNote={(r) => setNewNote(r)} onStatus={(text) => setStatus({ text, kind: "info" })} />}
               <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
                 windowDays={windowDays} onWindow={setWindowDays} what="map" />
             </div>
@@ -917,8 +919,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
         <div className="spacer" />
         {status && <span className={"status " + status.kind} role="status">{status.text}</span>}
       </footer>
-      {newNote && <NewNoteDialog request={newNote} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
-        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} onCreate={create} onCancel={() => { newNote.onDone?.(); setNewNote(null); }} />}
+      {newNote && <NewNoteDialog key={newNoteKey} request={newNote} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
+        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} onCreate={create} onCancel={() => { const done = newNote.onDone; setNewNote(null); done?.(); }} />}
       {switcher && <QuickSwitcher vault={vault} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
       {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}
       {exportOpen && mapInfo && <ExportDialog vault={gm} version={gmVersion} map={mapInfo} cursor={mapCursor} lens={players.lens}

@@ -1140,3 +1140,35 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .hinterland-label.walk { background: #0008; color: #ddd; }
 .ghost-village { color: #ffe2a8; font-size: 16px; line-height: 18px; text-align: center; text-shadow: 0 0 3px #000; cursor: pointer; }
 .ghost-village:hover { color: var(--accent); }
+
+/* ---- services (POPULATION.md §8) ---- */
+.calc-tabs { margin-bottom: 8px; }
+.services, .svc-editor { display: flex; flex-direction: column; gap: 8px; }
+.svc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.svc-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.svc-cats { display: flex; gap: 4px; flex-wrap: wrap; }
+.svc-cats button { padding: 1px 8px; font-size: 12px; border-radius: 10px; opacity: 0.55; }
+.svc-cats button.on { opacity: 1; border-color: var(--accent); }
+.svc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 14px; align-items: start; }
+@container (max-width: 860px) { .svc-grid { grid-template-columns: 1fr; } }
+.svc-table { border-collapse: collapse; width: 100%; }
+.svc-table td { padding: 2px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.svc-table td.small { white-space: normal; }
+.svc-table td input[type="checkbox"] { margin-right: 6px; }
+.svc-table tr.svc-cat td { font-weight: 600; padding-top: 8px; color: var(--accent); border-bottom: 1px solid var(--accent); }
+.svc-table tr.none td { opacity: 0.6; }
+.svc-table .num { text-align: right; }
+.num-btn { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; }
+.svc-who { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.svc-who h4 { margin: 0 0 4px; }
+.who-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+.who-bar { grid-column: 1 / -1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.who-bar span { display: block; height: 100%; background: var(--accent); }
+.svc-edit-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.svc-edit-table th { text-align: left; font-weight: 600; padding: 2px 4px; white-space: nowrap; }
+.svc-edit-table td { padding: 1px 2px; }
+.svc-edit-table input, .svc-edit-table select { width: 100%; min-width: 50px; font-size: 12px; padding: 1px 4px; }
+.svc-edit-table input[type="number"] { width: 70px; }
+.svc-edit-table tr.deleted input, .svc-edit-table tr.deleted select { text-decoration: line-through; opacity: 0.5; }
+.svc-edit-table tr.bad td input { border-color: #e06666; }
+.services-line { display: flex; flex-direction: column; gap: 2px; }

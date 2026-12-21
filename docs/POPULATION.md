@@ -649,6 +649,8 @@ gantt
 **10c. Services.** The service table and its editor; thresholds, scaling, `requires` queries, served populations; deterministic rounding; served-from links; who-lives-here; Create notes; Copy as Markdown.
 *Done when:* Greyford lists its services with stable counts, a magic shop appears only where `magic >= 3`, and a village without a smith names Greyford as where it goes.
 
+*Status: built* (2026-12-21, see [PHASE10C.md](PHASE10C.md)). `served: region` waits for settlement systems (§9); culture modifiers come from a `culture` link.
+
 **10d. Time, events and migration.** Exponential, logistic and component models; fitting between dated values with hints; event effects from history notes and `affects`; flat and urban-graveyard migration; the Timeline tab and chart; Apply with preview.
 *Done when:* Greyford's curve passes through its four dated values, the 1036–1039 fall is linked to the battle that explains it, and a plague note over Aldor shows its dip and recovery in every Aldor settlement.
 

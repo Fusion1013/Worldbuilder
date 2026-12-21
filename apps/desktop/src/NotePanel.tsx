@@ -1,4 +1,4 @@
-import { backlinkLines, formatArea, formatHa, populationFor, populationKind, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
@@ -190,7 +190,7 @@ export function NotePanel(p: Props) {
           ))}
         </section>
       )}
-      {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} onShowRings={p.onShowRings} />}
+      {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} onShowRings={p.onShowRings} onOpen={p.onOpen} />}
       {canShape && (
         <section className="note-shape" data-testid="note-shape">
           <h3>Shape</h3>
@@ -226,7 +226,7 @@ export function NotePanel(p: Props) {
 }
 
 /** The population calculator's key figures for a settlement, folded (POPULATION.md §11). */
-function PopulationSection({ vault, note, cursor, onOpenCalc, onShowRings }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpenCalc: (path: string) => void; onShowRings?: (path: string) => void }) {
+function PopulationSection({ vault, note, cursor, onOpenCalc, onShowRings, onOpen }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpenCalc: (path: string) => void; onShowRings?: (path: string) => void; onOpen?: (path: string) => void }) {
   if (populationKind(vault, note) !== "settlement") return null;
   const r = populationFor(vault, note, cursor);
   if (!(r.population > 0)) return null;
@@ -240,6 +240,7 @@ function PopulationSection({ vault, note, cursor, onOpenCalc, onShowRings }: { v
           {r.mode === "with-farmers" && <span className="muted"> · {Math.round(r.rural.value).toLocaleString("en-US")} farming people · {round((r.urbanShare?.value ?? 0) * 100)} % urban</span>}
           {r.mode === "farming" && <span className="muted"> · everyone farms</span>}
         </div>}
+        <ServicesLine vault={vault} note={note} cursor={cursor} onOpen={onOpen} />
         {r.hints.slice(0, 2).map((h) => <div key={h} className="hint">{h}</div>)}
       </details>
       <div className="shape-actions">
@@ -247,6 +248,23 @@ function PopulationSection({ vault, note, cursor, onOpenCalc, onShowRings }: { v
         {onShowRings && note.place && <button onClick={() => onShowRings(note.path)} data-testid="show-rings">🌾 Rings on map</button>}
       </div>
     </section>
+  );
+}
+
+/** The settlement's biggest services, and where its people go for the ones it hasn't (POPULATION.md §8.2). */
+function ServicesLine({ vault, note, cursor, onOpen }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpen?: (path: string) => void }) {
+  const s = servicesFor(vault, note, cursor);
+  const top = s.rows.filter((x) => x.unit === "businesses" && x.count > 0 && !x.secret).sort((a, b) => b.count - a.count).slice(0, 5);
+  const away = new Map<string, { title: string; ids: string[] }>();
+  for (const x of s.rows) if (x.count === 0 && x.servedFrom && !x.secret) { const e = away.get(x.servedFrom.path) ?? { title: x.servedFrom.title, ids: [] }; e.ids.push(x.label.toLowerCase()); away.set(x.servedFrom.path, e); }
+  if (!top.length && !away.size) return null;
+  return (
+    <div className="time-row services-line" data-testid="note-services">
+      {top.length > 0 && <div>Services: {top.map((x) => `${x.count.toLocaleString("en-US")} ${x.label.toLowerCase()}${x.count > 1 ? "s" : ""}`).join(", ")}</div>}
+      {[...away].map(([path, e]) => (
+        <div key={path} className="muted">Goes to {onOpen ? <button className="linkish" onClick={() => onOpen(path)}>{e.title}</button> : e.title} for {e.ids.slice(0, 4).join(", ")}{e.ids.length > 4 ? ` and ${e.ids.length - 4} more` : ""}</div>
+      ))}
+    </div>
   );
 }
 

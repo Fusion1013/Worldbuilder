@@ -63,6 +63,11 @@ modifiers:
   preserving-wards:   { label: Preserving wards, losses: "max 0.02" }
   blight:             { label: Blight, yield: ×0.4 }
   cursed-soil:        { label: Cursed soil, yield: ×0.6, secret: true }
+  # services: changes to service counts, by service or by category (a culture note can list these too)
+  pious:              { label: Pious, services: { religion: ×1.5 } }
+  high-magic:         { label: High magic, services: { magic: ×2 } }
+  mage-ban:           { label: Magic banned, services: { magic: "=0" } }
+  seafaring:          { label: Seafaring, services: { maritime: ×1.5 } }
 
 # The hinterland on the map (POPULATION.md §5). land: the share of each kind of land each use can take
 # (settle: built-up and gardens), and cost: how hard it is to cross. Keys are terrain or biome values;
@@ -91,3 +96,57 @@ map:
     grassland: { arable: 0.8, pasture: 1 }
     wetland:   { settle: 0.2, arable: 0.1, pasture: 0.4, cost: 2.5 }
     alpine:    { settle: 0.2, arable: 0.02, pasture: 0.5, cost: 3 }
+
+# Services (POPULATION.md §8): one business per sv people, or for people and households one per per.
+# served: local (the settlement) or catchment (plus its farmers and the villages too small to have one,
+# which come here instead, within range-km). min: none below this many served people.
+# scale: count = (served / sv) ^ scale; above 1 for trades that cluster in cities, below 1 for basics.
+# requires: a where-query (coast, river, magic >= 3). type: the note type Create notes suggests.
+# Counts are rounded the same way every time for a settlement: the fraction is its chance of one more.
+services-range-km: 30
+services:
+  shoemaker:      { sv: 150,  category: trade }
+  tailor:         { sv: 250,  category: trade }
+  carpenter:      { sv: 550,  category: trade }
+  mason:          { sv: 500,  category: trade, min: 400 }
+  weaver:         { sv: 600,  category: trade }
+  potter:         { sv: 800,  category: trade, served: catchment }
+  cooper:         { sv: 700,  category: trade }
+  chandler:       { sv: 700,  category: trade }
+  saddler:        { sv: 1000, category: trade, min: 500 }
+  blacksmith:     { sv: 1500, category: trade, served: catchment, min: 300 }
+  tanner:         { sv: 2000, category: trade, served: catchment, requires: "river or coast or lake" }
+  ropemaker:      { sv: 1900, category: trade, min: 1000 }
+  locksmith:      { sv: 1900, category: trade, min: 1500 }
+  cutler:         { sv: 2300, category: trade, min: 1500 }
+  jeweler:        { sv: 400,  category: trade, min: 2000, scale: 0.9 }
+  baker:          { sv: 800,  category: food }
+  butcher:        { sv: 1200, category: food }
+  miller:         { sv: 1000, category: food, served: catchment }
+  brewer:         { sv: 1400, category: food }
+  fishmonger:     { sv: 1200, category: food, requires: "coast or river or lake" }
+  spice-merchant: { sv: 1400, category: food, min: 3000, scale: 1.15 }
+  tavern:         { sv: 400,  category: hospitality, type: tavern }
+  inn:            { sv: 2000, category: hospitality, served: catchment, requires: "road or river or coast", type: tavern }
+  bathhouse:      { sv: 1900, category: hospitality, min: 1500 }
+  shrine:         { sv: 400,  category: religion, scale: 0.9, type: temple }
+  temple:         { sv: 1500, category: religion, served: catchment, scale: 0.9, min: 800, type: temple }
+  clergy:         { per: 40,  category: religion, unit: people }
+  herbalist:      { sv: 1000, category: health }
+  physician:      { sv: 1700, category: health, min: 1000 }
+  healers-house:  { sv: 6000, category: health, min: 4000 }
+  scribe:         { sv: 2000, category: learning, min: 1000 }
+  bookseller:     { sv: 6300, category: learning, min: 5000, scale: 1.15 }
+  school:         { sv: 3000, category: learning, min: 2000 }
+  university:     { sv: 40000, category: learning, min: 25000, scale: 1.2 }
+  market:         { sv: 5000, category: trade, served: catchment, min: 500, scale: 0.85, type: market }
+  guard:          { per: 150, category: government, unit: people }
+  noble-house:    { per: 200, category: government, unit: households }
+  magistrate:     { sv: 5000, category: government, min: 2000 }
+  shipwright:     { sv: 3000, category: maritime, requires: coast, min: 1000 }
+  sailor:         { per: 40,  category: maritime, unit: people, requires: coast }
+  fisher:         { per: 60,  category: maritime, unit: people, requires: "coast or lake" }
+  hedge-wizard:   { sv: 1500, category: magic, served: catchment, requires: "magic >= 1" }
+  magic-shop:     { sv: 2800, category: magic, requires: "magic >= 3" }
+  alchemist:      { sv: 4000, category: magic, min: 2000 }
+  enchanter:      { sv: 8000, category: magic, min: 5000, scale: 1.15, requires: "magic >= 3" }

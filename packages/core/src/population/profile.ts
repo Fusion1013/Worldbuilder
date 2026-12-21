@@ -20,7 +20,35 @@ export interface PresetDef { label: string; values: Record<string, number | stri
 
 /** One change to one coefficient: base → additions → multipliers → caps → overrides (§7.3). */
 export interface ModOp { coeff: string; op: "add" | "mul" | "max" | "min" | "set"; value: number; text: string }
-export interface ModifierDef { id: string; label: string; ops: ModOp[]; secret: boolean }
+/** `services` ops change service counts; their `coeff` is a service id or a category (§8.1, open question 7). */
+export interface ModifierDef { id: string; label: string; ops: ModOp[]; services: ModOp[]; secret: boolean }
+
+/** Who a service draws its customers from (§8.1). `region` waits for settlement systems (§9). */
+export const SERVED = ["local", "catchment"] as const;
+export type Served = (typeof SERVED)[number];
+export const SERVICE_UNITS = ["businesses", "people", "households"] as const;
+export type ServiceUnit = (typeof SERVICE_UNITS)[number];
+/** One row of the service table: one per `sv` people, or (for people and households) one per `per`. */
+export interface ServiceDef {
+  id: string; label: string; category: string;
+  /** People per one (sv for businesses, per for people and households). */
+  per: number;
+  unit: ServiceUnit;
+  served: Served;
+  /** None below this many served people. */
+  min?: number;
+  /** count = (served / per) ^ scale. */
+  scale: number;
+  /** A where-query against the settlement's locality. */
+  requires?: string;
+  /** Profile modifiers that always apply to this service. */
+  modifiers: string[];
+  /** How far people go for it, in km (default: services-range-km). */
+  rangeKm?: number;
+  /** Note type for Create notes. */
+  type?: string;
+}
+export interface ServiceSettings { rangeKm: number; table: Map<string, ServiceDef> }
 
 /** How much of a kind of land each use can take (0–1), and how hard it is to cross (POPULATION.md §5.3). */
 export interface LandEntry { settle?: number; arable?: number; pasture?: number; woodland?: number; cost?: number }
@@ -48,6 +76,7 @@ export interface PopulationProfile {
   rotations: Map<string, RotationDef>;
   techs: Map<string, PresetDef>;
   modifiers: Map<string, ModifierDef>;
+  services: ServiceSettings;
   /** World-wide defaults (lowest priority after the built-in values). */
   defaults: Record<string, number | string | Record<string, number>>;
   /** True when there was no population.yaml and the starter profile stands in. */
@@ -120,6 +149,11 @@ modifiers:
   preserving-wards:   { label: Preserving wards, losses: "max 0.02" }
   blight:             { label: Blight, yield: ×0.4 }
   cursed-soil:        { label: Cursed soil, yield: ×0.6, secret: true }
+  # services: changes to service counts, by service or by category (a culture note can list these too)
+  pious:              { label: Pious, services: { religion: ×1.5 } }
+  high-magic:         { label: High magic, services: { magic: ×2 } }
+  mage-ban:           { label: Magic banned, services: { magic: "=0" } }
+  seafaring:          { label: Seafaring, services: { maritime: ×1.5 } }
 
 # The hinterland on the map (POPULATION.md §5). land: the share of each kind of land each use can take
 # (settle: built-up and gardens), and cost: how hard it is to cross. Keys are terrain or biome values;
@@ -148,6 +182,60 @@ map:
     grassland: { arable: 0.8, pasture: 1 }
     wetland:   { settle: 0.2, arable: 0.1, pasture: 0.4, cost: 2.5 }
     alpine:    { settle: 0.2, arable: 0.02, pasture: 0.5, cost: 3 }
+
+# Services (POPULATION.md §8): one business per sv people, or for people and households one per per.
+# served: local (the settlement) or catchment (plus its farmers and the villages too small to have one,
+# which come here instead, within range-km). min: none below this many served people.
+# scale: count = (served / sv) ^ scale; above 1 for trades that cluster in cities, below 1 for basics.
+# requires: a where-query (coast, river, magic >= 3). type: the note type Create notes suggests.
+# Counts are rounded the same way every time for a settlement: the fraction is its chance of one more.
+services-range-km: 30
+services:
+  shoemaker:      { sv: 150,  category: trade }
+  tailor:         { sv: 250,  category: trade }
+  carpenter:      { sv: 550,  category: trade }
+  mason:          { sv: 500,  category: trade, min: 400 }
+  weaver:         { sv: 600,  category: trade }
+  potter:         { sv: 800,  category: trade, served: catchment }
+  cooper:         { sv: 700,  category: trade }
+  chandler:       { sv: 700,  category: trade }
+  saddler:        { sv: 1000, category: trade, min: 500 }
+  blacksmith:     { sv: 1500, category: trade, served: catchment, min: 300 }
+  tanner:         { sv: 2000, category: trade, served: catchment, requires: "river or coast or lake" }
+  ropemaker:      { sv: 1900, category: trade, min: 1000 }
+  locksmith:      { sv: 1900, category: trade, min: 1500 }
+  cutler:         { sv: 2300, category: trade, min: 1500 }
+  jeweler:        { sv: 400,  category: trade, min: 2000, scale: 0.9 }
+  baker:          { sv: 800,  category: food }
+  butcher:        { sv: 1200, category: food }
+  miller:         { sv: 1000, category: food, served: catchment }
+  brewer:         { sv: 1400, category: food }
+  fishmonger:     { sv: 1200, category: food, requires: "coast or river or lake" }
+  spice-merchant: { sv: 1400, category: food, min: 3000, scale: 1.15 }
+  tavern:         { sv: 400,  category: hospitality, type: tavern }
+  inn:            { sv: 2000, category: hospitality, served: catchment, requires: "road or river or coast", type: tavern }
+  bathhouse:      { sv: 1900, category: hospitality, min: 1500 }
+  shrine:         { sv: 400,  category: religion, scale: 0.9, type: temple }
+  temple:         { sv: 1500, category: religion, served: catchment, scale: 0.9, min: 800, type: temple }
+  clergy:         { per: 40,  category: religion, unit: people }
+  herbalist:      { sv: 1000, category: health }
+  physician:      { sv: 1700, category: health, min: 1000 }
+  healers-house:  { sv: 6000, category: health, min: 4000 }
+  scribe:         { sv: 2000, category: learning, min: 1000 }
+  bookseller:     { sv: 6300, category: learning, min: 5000, scale: 1.15 }
+  school:         { sv: 3000, category: learning, min: 2000 }
+  university:     { sv: 40000, category: learning, min: 25000, scale: 1.2 }
+  market:         { sv: 5000, category: trade, served: catchment, min: 500, scale: 0.85, type: market }
+  guard:          { per: 150, category: government, unit: people }
+  noble-house:    { per: 200, category: government, unit: households }
+  magistrate:     { sv: 5000, category: government, min: 2000 }
+  shipwright:     { sv: 3000, category: maritime, requires: coast, min: 1000 }
+  sailor:         { per: 40,  category: maritime, unit: people, requires: coast }
+  fisher:         { per: 60,  category: maritime, unit: people, requires: "coast or lake" }
+  hedge-wizard:   { sv: 1500, category: magic, served: catchment, requires: "magic >= 1" }
+  magic-shop:     { sv: 2800, category: magic, requires: "magic >= 3" }
+  alchemist:      { sv: 4000, category: magic, min: 2000 }
+  enchanter:      { sv: 8000, category: magic, min: 5000, scale: 1.15, requires: "magic >= 3" }
 `;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -208,7 +296,7 @@ function readValues(d: any, where: string, errors: string[]): Record<string, num
 
 export function parsePopulationProfile(text: string | null | undefined): PopulationProfile {
   const starter = text === null || text === undefined;
-  const p: PopulationProfile = { map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), defaults: {}, starter, errors: [] };
+  const p: PopulationProfile = { map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), services: { rangeKm: 30, table: new Map() }, defaults: {}, starter, errors: [] };
   let raw: any;
   try { raw = parseYaml(starter ? STARTER_POPULATION : text) ?? {}; } catch (e) { p.errors.push("population.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return p; }
   if (!raw || typeof raw !== "object") return p;
@@ -230,15 +318,23 @@ export function parsePopulationProfile(text: string | null | undefined): Populat
   }));
   p.techs = readMap(raw.tech, "tech", E, (id, d) => ({ label: label(d.label, id), values: readValues(d, `tech.${id}`, E) }));
   p.modifiers = readMap(raw.modifiers, "modifiers", E, (id, d) => {
-    const ops: ModOp[] = [];
+    const ops: ModOp[] = [], services: ModOp[] = [];
     for (const [k, v] of Object.entries<any>(d)) {
       if (k === "label" || k === "secret") continue;
+      if (k === "services") {
+        if (!v || typeof v !== "object" || Array.isArray(v)) { E.push(`modifiers.${id}: services should map services or categories to changes, like { religion: ×1.5 }`); continue; }
+        for (const [sk, sv] of Object.entries<any>(v)) { const op = parseModOp(sk, sv); if (typeof op === "string") E.push(`modifiers.${id}.services: ${op}`); else services.push(op); }
+        continue;
+      }
       const op = parseModOp(k, v);
       if (typeof op === "string") E.push(`modifiers.${id}: ${op}`); else ops.push(op);
     }
-    return { id, label: label(d.label, id), ops, secret: d.secret === true };
+    return { id, label: label(d.label, id), ops, services, secret: d.secret === true };
   });
   if (raw.map !== undefined) readMapSettings(raw.map, p.map, E);
+  p.services.rangeKm = posOf(raw["services-range-km"], "services-range-km", "the profile", E) ?? p.services.rangeKm;
+  p.services.table = readServices(raw.services, E);
+  for (const sv of p.services.table.values()) for (const m of sv.modifiers) if (!p.modifiers.has(m)) E.push(`services.${sv.id} names modifier "${m}", which the profile doesn't define`);
   for (const [where, ref, map] of [["defaults", p.defaults.diet, p.diets], ["defaults", p.defaults.rotation, p.rotations], ["defaults", p.defaults.tech, p.techs]] as const) {
     if (typeof ref === "string" && !map.has(ref)) E.push(`${where} names "${ref}", which the profile doesn't define`);
   }
@@ -279,4 +375,36 @@ function readMapSettings(raw: any, m: MapSettings, E: string[]) {
       m.land.set(id, id === "default" ? { ...m.land.get("default"), ...e } : e);
     }
   }
+}
+
+const SERVICE_KEYS = ["label", "sv", "per", "unit", "category", "served", "min", "scale", "requires", "modifiers", "range-km", "type"];
+
+function readServices(raw: unknown, E: string[]): Map<string, ServiceDef> {
+  const out = new Map<string, ServiceDef>();
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== "object" || Array.isArray(raw)) { E.push("services should map service names to settings"); return out; }
+  for (const [id, d] of Object.entries<any>(raw)) {
+    const where = `services.${id}`;
+    if (!d || typeof d !== "object" || Array.isArray(d)) { E.push(`${where} should be a map like { sv: 1500, category: trade }`); continue; }
+    for (const k of Object.keys(d)) if (!SERVICE_KEYS.includes(k)) E.push(`${where}: "${k}" isn't one of ${SERVICE_KEYS.join(", ")}`);
+    const unit: ServiceUnit = d.unit === undefined ? (d.per !== undefined && d.sv === undefined ? "people" : "businesses") : d.unit === "business" ? "businesses" : d.unit;
+    if (!(SERVICE_UNITS as readonly string[]).includes(unit)) { E.push(`${where}: unit should be one of ${SERVICE_UNITS.join(", ")}`); continue; }
+    const per = d.sv ?? d.per;
+    if (!isNum(per) || per <= 0) { E.push(`${where}: needs sv (people per business) or per (people per one), a number above 0`); continue; }
+    const served = d.served ?? "local";
+    if (!(SERVED as readonly string[]).includes(served)) E.push(`${where}: served should be local or catchment${served === "region" ? " (region comes with settlement systems)" : ""}`);
+    const scale = d.scale === undefined ? 1 : d.scale;
+    if (!isNum(scale) || scale <= 0) E.push(`${where}: scale should be a number above 0`);
+    const mods = d.modifiers === undefined ? [] : Array.isArray(d.modifiers) ? d.modifiers : [d.modifiers];
+    out.set(id, {
+      id, label: label(d.label, id), category: typeof d.category === "string" && d.category.trim() ? d.category.trim() : "other",
+      per, unit, served: (SERVED as readonly string[]).includes(served) ? served : "local",
+      min: posOf(d.min, "min", where, E), scale: isNum(scale) && scale > 0 ? scale : 1,
+      requires: typeof d.requires === "string" && d.requires.trim() ? d.requires.trim() : undefined,
+      modifiers: mods.filter((m: unknown): m is string => typeof m === "string"),
+      rangeKm: posOf(d["range-km"], "range-km", where, E),
+      type: typeof d.type === "string" && d.type.trim() ? d.type.trim() : undefined,
+    });
+  }
+  return out;
 }

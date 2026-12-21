@@ -109,6 +109,8 @@ export interface NoteInputs {
   values: Record<string, number>;
   choices: Partial<Record<(typeof CHOICE_KEYS)[number], unknown>>;
   modifiers: string[];
+  /** Modifiers listed on the notes the note's `culture` links to (open question 7). */
+  cultureModifiers?: { id: string; path: VaultPath; title: string }[];
   yieldMod?: number;
 }
 
@@ -121,7 +123,15 @@ export function noteInputs(vault: Vault, n: NoteRecord, t: Cursor): NoteInputs {
   const mods = at("modifiers");
   const modifiers = (Array.isArray(mods) ? mods : mods === undefined || mods === null ? [] : [mods]).map(nameOf).filter((x): x is string => !!x);
   const pop = toNum(at("population"));
-  return { path: n.path, population: pop === undefined ? undefined : Math.round(pop), size: nameOf(at("size")), values, choices, modifiers, yieldMod: toNum(at("yield-mod")) };
+  const list = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).map(nameOf).filter((x): x is string => !!x);
+  const cultureModifiers: NonNullable<NoteInputs["cultureModifiers"]> = [];
+  for (const name of list(at("culture"))) {
+    const cp = vault.resolveLoose(name);
+    const cn = cp ? vault.get(cp) : undefined;
+    if (!cn || cn.path === n.path) continue;
+    for (const id of list(vault.time.valueAt(cn, "modifiers", t))) cultureModifiers.push({ id, path: cn.path, title: cn.title });
+  }
+  return { path: n.path, population: pop === undefined ? undefined : Math.round(pop), size: nameOf(at("size")), values, choices, modifiers, cultureModifiers, yieldMod: toNum(at("yield-mod")) };
 }
 
 /**
@@ -240,7 +250,11 @@ export function resolveCoefficients(profile: PopulationProfile, note: NoteInputs
   const mods: Coefficients["modifiers"] = [];
   const opsBy = new Map<string, { op: ModOp; source: Source }[]>();
   const useOps = (ops: ModOp[], source: Source) => { for (const op of ops) { const l = opsBy.get(op.coeff) ?? []; l.push({ op, source }); opsBy.set(op.coeff, l); } };
-  const ids = [...(note?.modifiers ?? []).map((id) => ({ id, from: noteSrc("modifiers") })), ...(over.modifiers ?? []).map((id) => ({ id, from: whatIf("modifiers") }))];
+  const ids = [
+    ...(note?.modifiers ?? []).map((id) => ({ id, from: noteSrc("modifiers") })),
+    ...(note?.cultureModifiers ?? []).map((m) => ({ id: m.id, from: { kind: "note", label: `culture: ${m.title}`, path: m.path, key: "modifiers" } as Source })),
+    ...(over.modifiers ?? []).map((id) => ({ id, from: whatIf("modifiers") })),
+  ];
   const seenIds = new Set<string>();
   for (const { id, from } of ids) {
     if (seenIds.has(id)) continue;
