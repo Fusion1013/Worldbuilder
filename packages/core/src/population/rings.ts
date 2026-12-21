@@ -74,7 +74,7 @@ export function rasterPolys(polys: MultiPoly, f: { x0: number; y0: number; cell:
 }
 
 /** Shares of a cell each use can take, and the cost of crossing it; water cells can't be used or crossed. */
-interface CellLand { settle: number; arable: number; pasture: number; woodland: number; cost: number }
+export interface CellLand { settle: number; arable: number; pasture: number; woodland: number; cost: number }
 const USE_KEY: Record<RingUse, keyof CellLand> = { core: "settle", gardens: "settle", arable: "arable", pasture: "pasture", woodland: "woodland" };
 
 /** The land entry for an environment value: the value itself, else its nearest ancestor in the taxonomy. */
@@ -87,7 +87,7 @@ function entryFor(vault: Vault, land: Map<string, LandEntry>, attr: string, valu
   return undefined;
 }
 
-function cellLand(vault: Vault, s: MapSettings, terrain?: string, biome?: string): CellLand {
+export function cellLand(vault: Vault, s: MapSettings, terrain?: string, biome?: string): CellLand {
   const def = s.land.get("default") ?? {};
   const es = [entryFor(vault, s.land, "terrain", terrain), entryFor(vault, s.land, "biome", biome)].filter((e): e is LandEntry => !!e);
   const pick = (k: keyof LandEntry, fallback: number) => {

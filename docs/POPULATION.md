@@ -654,7 +654,7 @@ gantt
 **10d. Time, events and migration.** *(Built: [PHASE10D.md](PHASE10D.md).)* Exponential, logistic and component models; fitting between dated values with hints; event effects from history notes and `affects`; flat and urban-graveyard migration; the Timeline tab and chart; Apply with preview.
 *Done when:* Greyford's curve passes through its four dated values, the 1036–1039 fall is linked to the battle that explains it, and a plague note over Aldor shows its dip and recovery in every Aldor settlement.
 
-**10e. Trade, regions and extras.** Import caps from locality, traced import sources over routes; modifier notes with `affects`; regional capacity, rank-size and spacing checks; gravity migration within a region; variance, food security and Monte Carlo; cohort model and species; Sankey, tornado, benchmark, pyramid and `wb-population` blocks.
+**10e. Trade, regions and extras.** *(Built: [PHASE10E.md](PHASE10E.md).)* Import caps from locality, traced import sources over routes; modifier notes with `affects`; regional capacity, rank-size and spacing checks; gravity migration within a region; variance, food security and Monte Carlo; cohort model and species; Sankey, tornado, benchmark, pyramid and `wb-population` blocks.
 *Done when:* Aldor's region view shows its capacity, a blockade of Port Salen visibly starves the inland towns that depend on it, and the Monte Carlo band narrows when a weather-magic modifier is added.
 
 ---

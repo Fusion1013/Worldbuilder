@@ -9,6 +9,8 @@
 import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
 import type { Cursor } from "../time.ts";
+import { resolveLocality } from "../locality.ts";
+import { compileWhere, testWhere } from "../where.ts";
 import { HINTERLAND_MODES, POPULATION_PATH, type HinterlandMode, type ModOp, type PopulationProfile } from "./profile.ts";
 
 // ---------- coefficients ----------
@@ -47,6 +49,9 @@ export const COEFFS: CoeffDef[] = [
   { key: "pasture-ratio", label: "Pasture and meadow", unit: "× arable", group: "Land", step: 0.05, help: "Grazing and hay land per hectare of arable." },
   { key: "woodland", label: "Woodland", unit: "ha/person", group: "Land", step: 0.05, help: "Managed woodland for fuel and timber per person fed." },
   { key: "imports", label: "Grain imports", share: true, group: "Trade", step: 0.05, help: "Share of the town's grain brought in from elsewhere." },
+  { key: "exports", label: "Grain exports", share: true, group: "Trade", step: 0.05, help: "Grain grown to sell, as a share of what the town eats: the land must grow it too." },
+  { key: "storage", label: "Storage", unit: "months", group: "Trade", step: 1, help: "Months of grain kept against a bad year (food security)." },
+  { key: "variance", label: "Harvest variance", share: true, group: "Crops", step: 0.05, help: "How much the harvest swings from year to year (coefficient of variation). Weather magic lowers it." },
   { key: "urban-min", label: "Plausible urban share, from", share: true, group: "Checks", step: 0.01, help: "Below this share of non-farmers, the panel gives a hint." },
   { key: "urban-max", label: "Plausible urban share, to", share: true, group: "Checks", step: 0.01, help: "Above this share of non-farmers, the panel gives a hint." },
   { key: "village-below", label: "Village below", unit: "people", group: "Checks", step: 100, help: "In auto mode, smaller settlements (and hamlets and villages) are counted as all farmers." },
@@ -61,7 +66,7 @@ export const CHOICE_KEYS = ["tech", "diet", "rotation", "crop", "crops", "hinter
 const BUILTIN: Record<string, number> = {
   kcal: 2300, "grain-share": 0.8, milling: 0.15, yield: 1, gross: 650, seed: 160, losses: 0.1, "kcal-per-kg": 3300,
   cropped: 0.6667, harvests: 1, "farm-area": 6, "family-size": 5, density: 150, gardens: 0.02, "pasture-ratio": 0.5,
-  woodland: 0.4, imports: 0, "urban-min": 0.05, "urban-max": 0.2, "village-below": 1000,
+  woodland: 0.4, imports: 0, exports: 0, storage: 2, variance: 0.25, "urban-min": 0.05, "urban-max": 0.2, "village-below": 1000,
 };
 
 export interface ModStep { text: string; source: Source; before: number; after: number }
@@ -111,7 +116,44 @@ export interface NoteInputs {
   modifiers: string[];
   /** Modifiers listed on the notes the note's `culture` links to (open question 7). */
   cultureModifiers?: { id: string; path: VaultPath; title: string }[];
+  /** Modifier notes (`provides-modifier` with `affects`) whose query matches here, at t (§7.2). */
+  areaModifiers?: { id: string; path: VaultPath; title: string; secret: boolean }[];
+  /** The species mix, by share (§10.1). */
+  species?: Record<string, number>;
   yieldMod?: number;
+}
+
+/** Notes that provide a modifier to every settlement their `affects` query matches, cached per vault version. */
+const modNoteCache = new WeakMap<Vault, { version: number; list: NoteRecord[] }>();
+export function modifierNotes(vault: Vault): NoteRecord[] {
+  const c = modNoteCache.get(vault);
+  if (c && c.version === vault.version) return c.list;
+  const list = [...vault.notes.values()].filter((n) => n.data["provides-modifier"] !== undefined && typeof n.data.affects === "string");
+  modNoteCache.set(vault, { version: vault.version, list });
+  return list;
+}
+
+/** The modifier notes whose `affects` matches note n's place at t, while they last. */
+export function areaModifiersAt(vault: Vault, n: NoteRecord, t: Cursor): NonNullable<NoteInputs["areaModifiers"]> {
+  const out: NonNullable<NoteInputs["areaModifiers"]> = [];
+  const mods = modifierNotes(vault);
+  if (!mods.length || t === null) return out;
+  const here = vault.time.placeAt(n, t);
+  if (!here) return out;
+  let loc: ReturnType<typeof resolveLocality> | undefined;
+  for (const m of mods) {
+    if (m.path === n.path) continue;
+    const nt = vault.time.noteTime(m);
+    if (nt.start && t < nt.start.from) continue;
+    if (nt.end && t > nt.end.to) continue;
+    const q = compileWhere(String(m.data.affects), vault);
+    if (!q.ok) continue;
+    loc ??= resolveLocality(vault, here.space, [here.x, here.y], t);
+    if (!testWhere(q, loc)) continue;
+    const pm = m.data["provides-modifier"];
+    for (const id of (Array.isArray(pm) ? pm : [pm]).map(nameOf).filter((x): x is string => !!x)) out.push({ id, path: m.path, title: m.title, secret: vault.isSecret(m) });
+  }
+  return out;
 }
 
 export function noteInputs(vault: Vault, n: NoteRecord, t: Cursor): NoteInputs {
@@ -131,7 +173,13 @@ export function noteInputs(vault: Vault, n: NoteRecord, t: Cursor): NoteInputs {
     if (!cn || cn.path === n.path) continue;
     for (const id of list(vault.time.valueAt(cn, "modifiers", t))) cultureModifiers.push({ id, path: cn.path, title: cn.title });
   }
-  return { path: n.path, population: pop === undefined ? undefined : Math.round(pop), size: nameOf(at("size")), values, choices, modifiers, cultureModifiers, yieldMod: toNum(at("yield-mod")) };
+  const sp = at("species");
+  let species: Record<string, number> | undefined;
+  if (sp && typeof sp === "object" && !Array.isArray(sp)) {
+    species = {};
+    for (const [k, v] of Object.entries(sp as Record<string, unknown>)) { const x = toNum(v); if (x !== undefined && x > 0) species[k] = x; }
+  } else if (typeof sp === "string" && nameOf(sp)) species = { [nameOf(sp)!]: 1 };
+  return { path: n.path, population: pop === undefined ? undefined : Math.round(pop), size: nameOf(at("size")), values, choices, modifiers, cultureModifiers, areaModifiers: areaModifiersAt(vault, n, t), species, yieldMod: toNum(at("yield-mod")) };
 }
 
 /**
@@ -253,6 +301,7 @@ export function resolveCoefficients(profile: PopulationProfile, note: NoteInputs
   const ids = [
     ...(note?.modifiers ?? []).map((id) => ({ id, from: noteSrc("modifiers") })),
     ...(note?.cultureModifiers ?? []).map((m) => ({ id: m.id, from: { kind: "note", label: `culture: ${m.title}`, path: m.path, key: "modifiers" } as Source })),
+    ...(note?.areaModifiers ?? []).map((m) => ({ id: m.id, from: { kind: "note", label: `from ${m.title}`, path: m.path, key: "provides-modifier", secret: m.secret || undefined } as Source })),
     ...(over.modifiers ?? []).map((id) => ({ id, from: whatIf("modifiers") })),
   ];
   const seenIds = new Set<string>();
@@ -261,10 +310,22 @@ export function resolveCoefficients(profile: PopulationProfile, note: NoteInputs
     seenIds.add(id);
     const def = profile.modifiers.get(id);
     if (!def) { hints.push(`No modifier "${id}" in the profile (${from.label}).`); continue; }
-    const source: Source = { kind: "modifier", label: def.label, key: id, secret: def.secret || undefined, path: from.path };
-    mods.push({ id, label: def.label, source: from, secret: def.secret });
+    const source: Source = { kind: "modifier", label: def.label, key: id, secret: def.secret || from.secret || undefined, path: from.path };
+    mods.push({ id, label: def.label, source: from, secret: def.secret || !!from.secret });
     useOps(def.ops, source);
     for (const op of def.ops) if (!COEFF_KEYS.has(op.coeff)) hints.push(`Modifier ${def.label} changes "${op.coeff}", which isn't a coefficient.`);
+  }
+  // the species mix: food energy weighted by each people's appetite
+  if (note?.species) {
+    const entries = Object.entries(note.species);
+    const tot = entries.reduce((a, [, x]) => a + x, 0);
+    let k = 0;
+    for (const [id, x] of entries) {
+      const sd = profile.species.get(id);
+      if (!sd) hints.push(`No species "${id}" in the profile (the note's species).`);
+      k += (x / (tot || 1)) * (sd?.kcal ?? 1);
+    }
+    if (tot > 0 && Math.abs(k - 1) > 1e-9) useOps([{ coeff: "kcal", op: "mul", value: k, text: `×${round(k, 3)}` }], { kind: "note", label: "the species mix", path: note.path, key: "species" });
   }
   if (note?.yieldMod !== undefined) useOps([{ coeff: "yield", op: "mul", value: note.yieldMod, text: `×${note.yieldMod}` }], { kind: "note", label: "the note's yield-mod", path: note.path, key: "yield-mod" });
   const applyMods = (c: Coefficient) => {
@@ -405,7 +466,8 @@ export function landNeeded(c: Coefficients, population: number, forceMode?: Mode
   const s = supply(c);
   const N = s.needKcal.value, Y = s.netKcalPerHa.value;
   const F = v("farm-area"), S = v("family-size"), imp = v("imports");
-  const townNeed = P * N * (1 - imp.value);
+  const exp = v("exports");
+  const townNeed = P * N * Math.max(0, 1 - imp.value + exp.value);
   let feasible = Y > 0;
   if (!feasible) hints.push("The fields give no food: seed and losses eat the whole harvest. Raise yields or lower seed.");
   let rural = 0, surplusKg: Explained | undefined, ruralNode: Explained;
@@ -424,7 +486,7 @@ export function landNeeded(c: Coefficients, population: number, forceMode?: Mode
     ruralNode = {
       label: "Farming population", value: feasible ? rural : NaN, unit: "people",
       formula: "town's grain from the land ÷ surplus per family × family size",
-      inputs: [{ label: "Town's grain from the land", value: townNeed * kgPer, unit: "kg/yr", formula: "population × grain per person × (1 − imports)", inputs: [{ label: "Population", value: P, unit: "people" }, s.needKg, coeffNode(imp)] }, surplusKg, coeffNode(S)],
+      inputs: [{ label: "Town's grain from the land", value: townNeed * kgPer, unit: "kg/yr", formula: exp.value ? "population × grain per person × (1 − imports + exports)" : "population × grain per person × (1 − imports)", inputs: [{ label: "Population", value: P, unit: "people" }, s.needKg, coeffNode(imp), ...(exp.value ? [coeffNode(exp)] : [])] }, surplusKg, coeffNode(S)],
     };
   } else {
     ruralNode = { label: "Farming population", value: mode === "farming" ? P : 0, unit: "people", formula: mode === "farming" ? "everyone farms" : "not counted in town-only mode" };

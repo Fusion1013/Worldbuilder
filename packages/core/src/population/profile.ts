@@ -73,6 +73,48 @@ export interface GrowthSettings {
   plausibleRate: number;
   /** Events this close to a settlement (km) affect it. */
   eventRadiusKm: number;
+  /** Share of a food shortfall (beyond storage) that dies or leaves in a year. */
+  famine: number;
+}
+
+/** Trade (POPULATION.md §4.4): import caps by access, carriage costs by mode, and how far grain goes. */
+export const ACCESS = ["land", "road", "river", "coast", "port", "major-port"] as const;
+export type Access = (typeof ACCESS)[number];
+export interface TradeSettings {
+  /** The most of its grain a settlement can import, by its best access. */
+  caps: Record<Access, number>;
+  /** Cost of carrying grain a km, by mode (sea 1). */
+  costs: { sea: number; river: number; road: number; land: number };
+  /** Grain goes no further than this cost (a road's 200 km at 20). */
+  maxCost: number;
+  /** A settlement this close to a route or river is on it. */
+  snapKm: number;
+  /** Settlements this close trade overland without a road. */
+  overlandKm: number;
+}
+
+/** A people with its own needs and growth (§10.1). */
+export interface SpeciesDef {
+  id: string; label: string;
+  /** × food energy. */
+  kcal: number;
+  /** × natural increase. */
+  growth: number;
+  /** Life expectancy at birth, and age of adulthood (years). */
+  life: number;
+  maturity: number;
+}
+
+/** Settlement systems (§9). */
+export interface RegionSettings {
+  /** Market towns this far apart serve their land without gaps or overlaps (a day's round trip). */
+  marketSpacingKm: number;
+  /** A market town has at least this many people. */
+  marketAbove: number;
+  /** Share of a settlement a year that moves when another is much more attractive (gravity migration). */
+  migrationRate: number;
+  /** Rank-size: flagged when a settlement is this many times off the rule. */
+  rankTolerance: number;
 }
 /** An effect amount and how long it lasts: years, or the event's own span. */
 export interface TimedEffect { value: number; years: number | "duration" }
@@ -120,6 +162,9 @@ export interface PopulationProfile {
   modifiers: Map<string, ModifierDef>;
   services: ServiceSettings;
   growth: GrowthSettings;
+  trade: TradeSettings;
+  species: Map<string, SpeciesDef>;
+  regions: RegionSettings;
   /** Default effects per event kind (a type name, or a word in the title). */
   events: Map<string, EventEffectDef>;
   /** World-wide defaults (lowest priority after the built-in values). */
@@ -147,6 +192,9 @@ defaults:
   pasture-ratio: 0.5        # pasture and meadow per ha of arable
   woodland: 0.4             # ha of managed woodland per person fed
   imports: 0                # share of the town's grain brought in from elsewhere
+  exports: 0                # share more than it eats that the land must grow, to sell
+  variance: 0.25            # year-to-year swing of the harvest (coefficient of variation)
+  storage: 2                # months of grain kept against a bad year
   urban-min: 0.05           # the plausible band for the share of people not farming
   urban-max: 0.2
 
@@ -199,6 +247,9 @@ modifiers:
   high-magic:         { label: High magic, services: { magic: ×2 } }
   mage-ban:           { label: Magic banned, services: { magic: "=0" } }
   seafaring:          { label: Seafaring, services: { maritime: ×1.5 } }
+  # variance and storage: steadier harvests and full granaries (food security, the Monte Carlo band)
+  weather-magic:      { label: Weather magic, variance: ×0.4 }
+  royal-granaries:    { label: Royal granaries, storage: +6 }
 
 # The hinterland on the map (POPULATION.md §5). land: the share of each kind of land each use can take
 # (settle: built-up and gardens), and cost: how hard it is to cross. Keys are terrain or biome values;
@@ -296,6 +347,7 @@ growth:
   horizon-years: 60         # the curve runs this far past the last date
   plausible-rate: 0.01      # hint when a rate above this lasts a century
   event-radius-km: 10       # events this close to a settlement affect it
+  famine: 0.5               # share of a food shortfall (beyond storage) that dies or leaves a year
 
 # What events do to a settlement, by kind: the note's pop-kind, a word in its title, or its type.
 # instant: share lost at once. mortality and birth: extra a year, for [amount, how long]. yield and
@@ -312,6 +364,34 @@ event-effects:
   flood:   { instant: 0.01, yield: [0.7, 1y], words: [flood] }
   storm:   { yield: [0.9, 1y], words: [storm] }
   harvest: { yield: [1.15, 1y], words: [harvest] }
+  blockade: { imports: [0, duration], words: [blockade, embargo] }
+
+# Trade (POPULATION.md §4.4). caps: the most of its grain a settlement can bring in, by its best access
+# (a port is a note tagged port or with port: true; major-port also has the tag major). costs: carrying
+# grain a km, by sea, river, road and overland; grain goes no further than max-cost (200 km by road).
+# A siege or blockade (imports: 0) closes a settlement to the trade that passes through it.
+trade:
+  caps: { land: 0.02, road: 0.05, river: 0.3, coast: 0.5, port: 0.6, major-port: 0.9 }
+  costs: { sea: 1, river: 5, road: 20, land: 40 }
+  max-cost: 4000
+  snap-km: 5                # this close to a route or river is on it
+  overland-km: 60           # settlements this close trade without a road
+
+# Peoples (§10.1). A settlement's species: { human: 0.7, elf: 0.2 } mixes them. kcal and growth multiply
+# food energy and natural increase; life is life expectancy at birth, maturity the age of adulthood.
+species:
+  human:    { kcal: 1,    growth: 1,    life: 35,  maturity: 16 }
+  elf:      { kcal: 0.9,  growth: 0.15, life: 300, maturity: 100 }
+  dwarf:    { kcal: 1.1,  growth: 0.5,  life: 120, maturity: 30 }
+  halfling: { kcal: 1.25, growth: 1.2,  life: 50,  maturity: 20 }
+  orc:      { kcal: 1.2,  growth: 1.6,  life: 28,  maturity: 12 }
+
+# Settlement systems (§9): market towns a day's round trip apart, gravity migration, rank-size.
+regions:
+  market-spacing-km: 30
+  market-above: 1000
+  migration-rate: 0.01      # a year, toward a much more attractive settlement
+  rank-tolerance: 2         # flag a settlement this many times off the rank-size rule
 `;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -372,7 +452,7 @@ function readValues(d: any, where: string, errors: string[]): Record<string, num
 
 export function parsePopulationProfile(text: string | null | undefined): PopulationProfile {
   const starter = text === null || text === undefined;
-  const p: PopulationProfile = { map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), services: { rangeKm: 30, table: new Map() }, growth: defaultGrowth(), events: new Map(), defaults: {}, starter, errors: [] };
+  const p: PopulationProfile = { map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), services: { rangeKm: 30, table: new Map() }, growth: defaultGrowth(), trade: defaultTrade(), species: new Map(), regions: defaultRegions(), events: new Map(), defaults: {}, starter, errors: [] };
   let raw: any;
   try { raw = parseYaml(starter ? STARTER_POPULATION : text) ?? {}; } catch (e) { p.errors.push("population.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return p; }
   if (!raw || typeof raw !== "object") return p;
@@ -410,6 +490,12 @@ export function parsePopulationProfile(text: string | null | undefined): Populat
   if (raw.map !== undefined) readMapSettings(raw.map, p.map, E);
   if (raw.growth !== undefined) readGrowth(raw.growth, p.growth, E);
   if (raw["event-effects"] !== undefined) p.events = readEvents(raw["event-effects"], E);
+  if (raw.trade !== undefined) readTrade(raw.trade, p.trade, E);
+  if (raw.regions !== undefined) readRegions(raw.regions, p.regions, E);
+  p.species = readMap(raw.species, "species", E, (id, d) => {
+    for (const k of Object.keys(d)) if (!["label", "kcal", "growth", "life", "maturity"].includes(k)) E.push(`species.${id}: "${k}" isn't one of label, kcal, growth, life, maturity`);
+    return { id, label: label(d.label, id), kcal: posOf(d.kcal, "kcal", `species.${id}`, E) ?? 1, growth: posOf(d.growth, "growth", `species.${id}`, E) ?? 1, life: posOf(d.life, "life", `species.${id}`, E) ?? 35, maturity: posOf(d.maturity, "maturity", `species.${id}`, E) ?? 16 };
+  });
   p.services.rangeKm = posOf(raw["services-range-km"], "services-range-km", "the profile", E) ?? p.services.rangeKm;
   p.services.table = readServices(raw.services, E);
   for (const sv of p.services.table.values()) for (const m of sv.modifiers) if (!p.modifiers.has(m)) E.push(`services.${sv.id} names modifier "${m}", which the profile doesn't define`);
@@ -489,8 +575,44 @@ function readServices(raw: unknown, E: string[]): Map<string, ServiceDef> {
 
 const defaultGrowth = (): GrowthSettings => ({
   model: "logistic", fit: "rate", rate: 0.005, birth: 0.04, urbanGraveyard: -0.005, urbanAbove: 10000,
-  capacityKm: 25, horizonYears: 60, plausibleRate: 0.01, eventRadiusKm: 10,
+  capacityKm: 25, horizonYears: 60, plausibleRate: 0.01, eventRadiusKm: 10, famine: 0.5,
 });
+const defaultTrade = (): TradeSettings => ({
+  caps: { land: 0.02, road: 0.05, river: 0.3, coast: 0.5, port: 0.6, "major-port": 0.9 },
+  costs: { sea: 1, river: 5, road: 20, land: 40 }, maxCost: 4000, snapKm: 5, overlandKm: 60,
+});
+const defaultRegions = (): RegionSettings => ({ marketSpacingKm: 30, marketAbove: 1000, migrationRate: 0.01, rankTolerance: 2 });
+
+function readTrade(raw: any, t: TradeSettings, E: string[]) {
+  if (!raw || typeof raw !== "object") { E.push("trade should be a map of settings"); return; }
+  if (raw.caps !== undefined) {
+    if (!raw.caps || typeof raw.caps !== "object") E.push("trade.caps should map access to shares");
+    else for (const [k, v] of Object.entries<any>(raw.caps)) {
+      if (!(ACCESS as readonly string[]).includes(k)) { E.push(`trade.caps: "${k}" isn't one of ${ACCESS.join(", ")}`); continue; }
+      const x = shareOf(v, k, "trade.caps", E); if (x !== undefined) t.caps[k as Access] = x;
+    }
+  }
+  if (raw.costs !== undefined) {
+    if (!raw.costs || typeof raw.costs !== "object") E.push("trade.costs should map sea, river, road and land to costs");
+    else for (const [k, v] of Object.entries<any>(raw.costs)) {
+      if (!["sea", "river", "road", "land"].includes(k)) { E.push(`trade.costs: "${k}" isn't one of sea, river, road, land`); continue; }
+      const x = posOf(v, k, "trade.costs", E); if (x !== undefined) t.costs[k as "sea"] = x;
+    }
+  }
+  t.maxCost = posOf(raw["max-cost"], "max-cost", "trade", E) ?? t.maxCost;
+  t.snapKm = posOf(raw["snap-km"], "snap-km", "trade", E) ?? t.snapKm;
+  t.overlandKm = posOf(raw["overland-km"], "overland-km", "trade", E) ?? t.overlandKm;
+  for (const k of Object.keys(raw)) if (!["caps", "costs", "max-cost", "snap-km", "overland-km"].includes(k)) E.push(`trade: "${k}" isn't a trade setting`);
+}
+
+function readRegions(raw: any, r: RegionSettings, E: string[]) {
+  if (!raw || typeof raw !== "object") { E.push("regions should be a map of settings"); return; }
+  r.marketSpacingKm = posOf(raw["market-spacing-km"], "market-spacing-km", "regions", E) ?? r.marketSpacingKm;
+  r.marketAbove = posOf(raw["market-above"], "market-above", "regions", E) ?? r.marketAbove;
+  r.migrationRate = shareOf(raw["migration-rate"], "migration-rate", "regions", E) ?? r.migrationRate;
+  r.rankTolerance = posOf(raw["rank-tolerance"], "rank-tolerance", "regions", E) ?? r.rankTolerance;
+  for (const k of Object.keys(raw)) if (!["market-spacing-km", "market-above", "migration-rate", "rank-tolerance"].includes(k)) E.push(`regions: "${k}" isn't a regions setting`);
+}
 
 function readGrowth(raw: any, g: GrowthSettings, E: string[]) {
   if (!raw || typeof raw !== "object") { E.push("growth should be a map of settings"); return; }
@@ -505,7 +627,8 @@ function readGrowth(raw: any, g: GrowthSettings, E: string[]) {
   g.horizonYears = num("horizon-years", 0) ?? g.horizonYears;
   g.plausibleRate = num("plausible-rate", 0) ?? g.plausibleRate;
   g.eventRadiusKm = num("event-radius-km", 0) ?? g.eventRadiusKm;
-  for (const k of Object.keys(raw)) if (!["model", "fit", "rate", "birth", "urban-graveyard", "urban-above", "capacity-km", "horizon-years", "plausible-rate", "event-radius-km"].includes(k)) E.push(`growth: "${k}" isn't a growth setting`);
+  g.famine = num("famine", 0) ?? g.famine;
+  for (const k of Object.keys(raw)) if (!["model", "fit", "rate", "birth", "urban-graveyard", "urban-above", "capacity-km", "horizon-years", "plausible-rate", "event-radius-km", "famine"].includes(k)) E.push(`growth: "${k}" isn't a growth setting`);
 }
 
 /** "3y", 3 or "duration". */

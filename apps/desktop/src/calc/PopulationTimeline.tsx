@@ -5,8 +5,8 @@
  */
 import { useMemo, useRef, useState } from "react";
 import {
-  applyPlan, FIT_BY, GROWTH_MODELS, round, simulate,
-  type ApplyOptions, type Cursor, type FitBy, type GrowthModel, type Mutation, type NoteRecord, type PopEvent, type Simulation, type SimSpan, type Vault,
+  applyPlan, FIT_BY, foodSecurity, GROWTH_MODELS, noteInputs, pyramid, resolveCoefficients, round, simulate,
+  type ApplyOptions, type Cursor, type FitBy, type GrowthModel, type Mutation, type NoteRecord, type PopEvent, type PopulationOverrides, type Simulation, type SimSpan, type SpeciesDef, type Vault,
 } from "@worldbuilder/core";
 
 interface Props {
@@ -14,6 +14,8 @@ interface Props {
   version: number;
   cursor: Cursor;
   note: NoteRecord;
+  /** The calculator's what-ifs (a modifier, a yield): the curve and its band follow them. */
+  over?: PopulationOverrides;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
   onSelect: (path: string) => void;
   onCursor?: (t: number) => void;
@@ -38,15 +40,42 @@ function effectText(e: PopEvent, year: number): string {
   return bits.join(", ") || "no effect on the population";
 }
 
-export function PopulationTimeline({ vault, version, cursor, note, run, onSelect, onCursor }: Props) {
+const SPECIES_COLORS = ["#e8c46a", "#8fbf5a", "#4ea8de", "#d9a03f", "#c0504d", "#9b7fd4"];
+
+/** A population pyramid: age bands up, half each side. */
+function PyramidChart({ sp, rate }: { sp: SpeciesDef; rate: number }) {
+  const p = pyramid(sp, rate);
+  const W = 200, rowH = 9, H = p.bins.length * rowH + 16, mid = W / 2;
+  const max = Math.max(...p.bins.map((b) => b.share)) / 2;
+  return (
+    <div className="pyramid" data-testid={`pyramid-${sp.id}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`${sp.label} by age`}>
+        {[...p.bins].reverse().map((b, i) => {
+          const w = (b.share / 2 / max) * (mid - 30);
+          return <g key={b.from}>
+            <rect x={mid - w} y={i * rowH} width={w} height={rowH - 1} className="py-m" />
+            <rect x={mid} y={i * rowH} width={w} height={rowH - 1} className="py-f" />
+            {i % 4 === 0 && <text x={2} y={i * rowH + 8}>{Math.round(b.to)}</text>}
+            <title>{Math.round(b.from)}–{Math.round(b.to)}: {round(b.share * 100, 1)} %</title>
+          </g>;
+        })}
+        <text x={mid} y={H - 3} textAnchor="middle">{sp.label}</text>
+      </svg>
+      <div className="muted small">{round(p.adults * 100)} % adults · fighting strength {round(p.fighting * 100)} % · life {sp.life} yr</div>
+    </div>
+  );
+}
+
+export function PopulationTimeline({ vault, version, cursor, note, over, run, onSelect, onCursor }: Props) {
   const ownModel = typeof note.data["growth-model"] === "string" ? (note.data["growth-model"] as GrowthModel) : undefined;
   const ownFit = typeof note.data["growth-fit"] === "string" ? (note.data["growth-fit"] as FitBy) : undefined;
   const [model, setModel] = useState<GrowthModel | null>(null);
   const [fit, setFit] = useState<FitBy | null>(null);
-  const [view, setView] = useState<"curve" | "components">("curve");
+  const [view, setView] = useState<"curve" | "components" | "species">("curve");
+  const [band, setBand] = useState(false);
   const [apply, setApply] = useState<ApplyOptions & { open: boolean }>({ open: false, mode: "tolerance", years: 25, tolerance: 0.05, overwrite: false });
 
-  const sim: Simulation = useMemo(() => simulate(vault, note, { model: model ?? undefined, fit: fit ?? undefined }), [vault, version, note, model, fit]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sim: Simulation = useMemo(() => simulate(vault, note, { model: model ?? undefined, fit: fit ?? undefined, over, runs: band ? 100 : 0 }), [vault, version, note, model, fit, over, band]);   // eslint-disable-line react-hooks/exhaustive-deps
   const plan = useMemo(() => (apply.open ? applyPlan(vault, note, sim, apply) : []), [apply, sim, vault, note]);
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -109,7 +138,9 @@ export function PopulationTimeline({ vault, version, cursor, note, run, onSelect
         <span className="seg small" role="group" aria-label="Show">
           <button className={view === "curve" ? "on" : ""} onClick={() => setView("curve")}>Curve</button>
           <button className={view === "components" ? "on" : ""} onClick={() => setView("components")} data-testid="view-components">Births, deaths, migration</button>
+          {sim.species.length > 1 && <button className={view === "species" ? "on" : ""} onClick={() => setView("species")} data-testid="view-species">By species</button>}
         </span>
+        <label className="small" title="100 runs with a harvest drawn each year: the band holds 80 % of them"><input type="checkbox" checked={band} onChange={(e) => setBand(e.target.checked)} data-testid="band-toggle" /> Monte Carlo band</label>
         <span className="muted small">{round(sim.ms)} ms</span>
       </div>
 
@@ -125,12 +156,21 @@ export function PopulationTimeline({ vault, version, cursor, note, run, onSelect
               <title>{e.title} ({vault.calendars.format(e.from, "month")}) · {e.kind} · {e.via}: {effectText(e, sim.year)}</title>
             </g>
           ))}
+          {sim.band && <path data-testid="mc-band" className="mc-band" d={`${sim.band.map((b, i) => `${i ? "L" : "M"}${x(b.day).toFixed(1)},${y(b.p90).toFixed(1)}`).join("")}${[...sim.band].reverse().map((b) => `L${x(b.day).toFixed(1)},${y(b.p10).toFixed(1)}`).join("")}Z`}><title>80 % of {sim.runs} runs with a harvest drawn each year fall in this band</title></path>}
           <path d={curve} className="p-line" />
           {sim.spans.map((s) => {
             const mid = (s.from.day + s.to.day) / 2;
             return x(s.to.day) - x(s.from.day) > 60 ? <text key={s.from.key} x={x(mid)} y={Math.min(y(s.from.population), y(s.to.population)) - 8} textAnchor="middle" className="span-label">{s.fitted === "cause" ? `${s.cause!.event.title}: −${round(s.cause!.loss * 100)} %` : s.fitted === "migration" ? `${fmtP(s.migrantsPerYear)}/yr in` : pct(s.rate)}</text> : null;
           })}
           {sim.anchors.map((a) => <circle key={a.key} cx={x(a.day)} cy={y(a.population)} r={4.5} className="anchor"><title>{a.key}: {fmtP(a.population)} (your value)</title></circle>)}
+        </> : view === "species" ? <>
+          {yTicks.map((v) => <g key={v}><line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} className="grid" /><text x={PAD.l - 6} y={y(v) + 4} textAnchor="end">{v >= 1000 ? `${round(v / 1000, 1)}k` : v}</text></g>)}
+          {sim.species.map((sp, k) => {
+            const lower = (p: (typeof pts)[number]) => (p.bySpecies ?? [p.P]).slice(0, k).reduce((a, b) => a + b, 0);
+            const upper = (p: (typeof pts)[number]) => lower(p) + (p.bySpecies?.[k] ?? (k === 0 ? p.P : 0));
+            const d = `${pts.map((p, i) => `${i ? "L" : "M"}${x(p.day).toFixed(1)},${y(upper(p)).toFixed(1)}`).join("")}${[...pts].reverse().map((p) => `L${x(p.day).toFixed(1)},${y(lower(p)).toFixed(1)}`).join("")}Z`;
+            return <path key={sp.id} d={d} fill={SPECIES_COLORS[k % SPECIES_COLORS.length]} fillOpacity={0.6} stroke="none"><title>{sp.label} (grows ×{sp.growth})</title></path>;
+          })}
         </> : <>
           <line x1={PAD.l} x2={W - PAD.r} y1={yc(0)} y2={yc(0)} className="grid" />
           <text x={PAD.l - 6} y={yc(compMax) + 4} textAnchor="end">+{fmtP(compMax)}</text>
@@ -143,12 +183,14 @@ export function PopulationTimeline({ vault, version, cursor, note, run, onSelect
         {cursor !== null && cursor >= sim.from && cursor <= sim.to && <line x1={x(cursor)} x2={x(cursor)} y1={PAD.t} y2={H - PAD.b} className="cursor-line" />}
       </svg>
       <div className="pop-legend muted small">
-        {view === "curve" ? <><span><i className="sw p" /> population</span><span><i className="sw k" /> what the land can feed (K)</span><span><i className="sw a" /> your dated values</span><span>● events (click to open)</span></>
+        {view === "curve" ? <><span><i className="sw p" /> population</span><span><i className="sw k" /> what the land and imports can feed (K)</span><span><i className="sw a" /> your dated values</span><span>● events (click to open)</span>{sim.band && <span><i className="sw band" /> 80 % of {sim.runs} runs · about {round(sim.famineYears ?? 0, 1)} famine years a century</span>}</>
+          : view === "species" ? <>{sim.species.map((sp, k) => <span key={sp.id}><i className="sw" style={{ background: SPECIES_COLORS[k % SPECIES_COLORS.length] }} /> {sp.label}</span>)}</>
           : <><span><i className="sw b" /> births</span><span><i className="sw d" /> deaths</span><span><i className="sw m" /> net migration</span><span><i className="sw l" /> lost at once</span></>}
         {onCursor && <span>click the chart to move the time cursor</span>}
       </div>
 
       {sim.hints.length > 0 && <ul className="calc-hints">{sim.hints.map((h) => <li key={h}>{h}</li>)}</ul>}
+      <AtCursor vault={vault} note={note} over={over} sim={sim} cursor={cursor} />
       <div className="pop-spans" data-testid="pop-spans">
         {sim.spans.map((s) => (
           <div key={s.from.key} className="pop-span" data-testid={`span-${s.to.date}`}>
@@ -196,6 +238,31 @@ export function PopulationTimeline({ vault, version, cursor, note, run, onSelect
           </table>
         </>}
       </div>
+    </div>
+  );
+}
+
+/** Food security and the age structure at the time cursor. */
+function AtCursor({ vault, note, over, sim, cursor }: { vault: Vault; note: NoteRecord; over?: PopulationOverrides; sim: Simulation; cursor: Cursor }) {
+  const t = cursor ?? vault.present();
+  const pt = t === null ? undefined : sim.points.find((p) => p.day >= t) ?? sim.points.at(-1);
+  if (!pt || t === null) return null;
+  const c = resolveCoefficients(vault.population, noteInputs(vault, note, t), over);
+  const fs = foodSecurity(pt.P, pt.K, pt.K0 ?? pt.K, c.values.get("variance")!.value, c.values.get("storage")!.value);
+  // a stable population: the age structure of the span's natural increase, not of one famine year
+  const span = sim.spans.find((sp) => t >= sp.from.day && t <= sp.to.day);
+  const base = span && span.fitted !== "migration" ? span.rate : vault.population.growth.rate;
+  const human: SpeciesDef = vault.population.species.get("human") ?? { id: "human", label: "Everyone", kcal: 1, growth: 1, life: 35, maturity: 16 };
+  const peoples = sim.species.map((s) => vault.population.species.get(s.id) ?? { ...human, label: s.label });
+  return (
+    <div className="pop-at" data-testid="pop-at-cursor">
+      <div>
+        <h4>At {vault.calendars.format(Math.floor(t), "year")}</h4>
+        <div className="small">{Math.round(pt.P).toLocaleString("en-US")} people; the land and imports feed {Math.round(pt.K).toLocaleString("en-US")}{pt.K0 !== undefined && pt.K0 < pt.K - 1 ? ` (${Math.round(pt.K0).toLocaleString("en-US")} from its own land)` : ""}.</div>
+        <div className="small" data-testid="food-security">Food security: {fs.words} <span className="muted">(harvests swing {round(fs.cv * 100)} %, {round(fs.storage, 1)} months in store)</span></div>
+        {(pt.famine ?? 0) > 0 && <div className="small warn-text">Hungry now: about {Math.round(pt.famine!).toLocaleString("en-US")} people a year die or leave.</div>}
+      </div>
+      <div className="pyramids">{peoples.map((sp, k) => <PyramidChart key={sp.id} sp={sp} rate={Math.max(-0.03, Math.min(0.03, base * (sim.species[k]?.growth ?? 1)))} />)}</div>
     </div>
   );
 }

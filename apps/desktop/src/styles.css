@@ -1201,3 +1201,29 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .pop-events summary { cursor: pointer; }
 .pop-events > div { padding: 1px 0; }
 .pop-apply { border-top: 1px solid var(--line); padding-top: 6px; }
+
+/* ---- trade, regions and extras (POPULATION.md §4.4, §9, §10) ---- */
+.pop-chart .mc-band { fill: #e8c46a; fill-opacity: 0.18; stroke: none; }
+.pop-legend .sw.band { background: #e8c46a55; height: 8px; }
+.pop-chart.small { max-width: 380px; }
+.pop-chart .anchor.flagged { stroke: #e06666; }
+.pop-chart .t-low { fill: #b0884a; } .pop-chart .t-high { fill: #e8d49a; }
+.pop-chart .sankey-label { fill: #d7dce1; font-size: 11px; }
+.pop-at { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 6px; }
+.pop-at > div:first-child { flex: 1 1 280px; }
+.pyramids { display: flex; gap: 10px; flex-wrap: wrap; }
+.pyramid svg text { fill: #9aa3ad; font-size: 8px; }
+.pyramid .py-m { fill: #4ea8de; } .pyramid .py-f { fill: #e07a8a; }
+.warn-text { color: #e0a040; }
+.region-grid { display: grid; grid-template-columns: minmax(260px, 380px) 1fr; gap: 12px; align-items: start; }
+.svc-table tr.flagged td:first-child { box-shadow: inset 3px 0 #e06666; }
+.ladder { display: flex; flex-direction: column; gap: 2px; }
+.ladder-row { display: grid; grid-template-columns: 180px 1fr 80px auto; gap: 8px; align-items: center; font-size: 12px; }
+.ladder-bar { background: #1c2026; height: 8px; border-radius: 4px; overflow: hidden; }
+.ladder-bar i { display: block; height: 100%; background: #6c7680; }
+.ladder-row.vault .ladder-bar i { background: #6fa27a; }
+.ladder-row.self { font-weight: 600; } .ladder-row.self .ladder-bar i { background: #e8c46a; }
+.wb-card { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: #171a1f; }
+.wb-card .wb-card-head { display: flex; gap: 8px; align-items: baseline; }
+.wb-card .wb-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px 12px; font-size: 12px; margin-top: 4px; }
+.wb-card .wb-card-grid b { display: block; font-size: 14px; }

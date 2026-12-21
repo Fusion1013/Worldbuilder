@@ -7,6 +7,9 @@ import { useEffect, useMemo, useState } from "react";
 import { ServicesPanel } from "./ServicesPanel.tsx";
 import { ServiceTableEditor } from "./ServiceTableEditor.tsx";
 import { PopulationTimeline } from "./PopulationTimeline.tsx";
+import { RegionPanel } from "./RegionPanel.tsx";
+import { TradePanel } from "./TradePanel.tsx";
+import { ChartsPanel } from "./ChartsPanel.tsx";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import {
   capacityOf, COEFFS, formatHa, haPerSquareUnit, HINTERLAND_MODES, landNeeded, noteInputs, populationKind, populationNotes,
@@ -90,7 +93,7 @@ function RingDiagram({ r }: { r: PopulationResult }) {
 const niceKm = (max: number) => [1, 2, 5, 10, 20, 50, 100].find((x) => x >= max / 3) ?? 100;
 
 export function PopulationCalc({ vault, version, cursor, selected, onSelect, run, onShowRings, onNewNote, onStatus, onCursor }: Props) {
-  const [tab, setTab] = useState<"land" | "services" | "time" | "table">("land");
+  const [tab, setTab] = useState<"land" | "services" | "time" | "trade" | "region" | "charts" | "table">("land");
   const subjects = useMemo(() => populationNotes(vault), [vault, version]);
   const fromSelected = selected && vault.get(selected) && populationKind(vault, vault.get(selected)!) ? selected : null;
   const [subjectRaw, setSubject] = useState<string | null>(fromSelected);
@@ -104,7 +107,7 @@ export function PopulationCalc({ vault, version, cursor, selected, onSelect, run
   const [areaKm2, setAreaKm2] = useState<number | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [explain, setExplain] = useState<Explained | null>(null);
-  useEffect(() => { setOver({}); setPop(null); setAreaKm2(null); setExplain(null); setDirection(kind === "region" ? "capacity" : "land"); }, [subject, kind]);
+  useEffect(() => { setOver({}); setPop(null); setAreaKm2(null); setExplain(null); setDirection(kind === "region" ? "capacity" : "land"); setTab((t) => (kind === "region" && ["services", "time", "trade"].includes(t) ? "region" : kind !== "region" && t === "region" ? "land" : t)); }, [subject, kind]);
 
   const inputs = useMemo(() => (note ? noteInputs(vault, note, cursor) : undefined), [vault, version, note, cursor]);
   const coeffs = useMemo(() => resolveCoefficients(vault.population, inputs, over), [vault, version, inputs, over]);
@@ -281,11 +284,17 @@ export function PopulationCalc({ vault, version, cursor, selected, onSelect, run
             <button role="tab" aria-selected={tab === "land"} className={tab === "land" ? "on" : ""} onClick={() => setTab("land")} data-testid="tab-land">Land</button>
             {kind !== "region" && direction === "land" && <button role="tab" aria-selected={tab === "services"} className={tab === "services" ? "on" : ""} onClick={() => setTab("services")} data-testid="tab-services">Services</button>}
             {kind !== "region" && note && <button role="tab" aria-selected={tab === "time"} className={tab === "time" ? "on" : ""} onClick={() => setTab("time")} data-testid="tab-time">Timeline</button>}
+            {kind !== "region" && note && <button role="tab" aria-selected={tab === "trade"} className={tab === "trade" ? "on" : ""} onClick={() => setTab("trade")} data-testid="tab-trade">Trade</button>}
+            {kind === "region" && note && <button role="tab" aria-selected={tab === "region"} className={tab === "region" ? "on" : ""} onClick={() => setTab("region")} data-testid="tab-region">Region</button>}
+            <button role="tab" aria-selected={tab === "charts"} className={tab === "charts" ? "on" : ""} onClick={() => setTab("charts")} data-testid="tab-charts">Charts</button>
             <button role="tab" aria-selected={tab === "table"} className={tab === "table" ? "on" : ""} onClick={() => setTab("table")} data-testid="tab-table" title="Edit the world's service table">Service table</button>
           </div>
           {tab === "services" && kind !== "region" && direction === "land" ? <>
             <ServicesPanel vault={vault} version={version} cursor={cursor} note={note} over={over} population={pop} onExplain={setExplain} onSelect={onSelect} onNewNote={onNewNote} onStatus={onStatus} />
-          </> : tab === "time" && kind !== "region" && note ? <PopulationTimeline vault={vault} version={version} cursor={cursor} note={note} run={run} onSelect={onSelect} onCursor={onCursor} />
+          </> : tab === "time" && kind !== "region" && note ? <PopulationTimeline vault={vault} version={version} cursor={cursor} note={note} over={over} run={run} onSelect={onSelect} onCursor={onCursor} />
+          : tab === "trade" && kind !== "region" && note ? <TradePanel vault={vault} version={version} cursor={cursor} note={note} onSelect={onSelect} />
+          : tab === "region" && kind === "region" && note ? <RegionPanel vault={vault} version={version} cursor={cursor} note={note} over={over} onSelect={onSelect} />
+          : tab === "charts" ? <ChartsPanel vault={vault} version={version} cursor={cursor} note={note} inputs={inputs} over={over} r={r} direction={direction} population={population} areaHa={areaHa} onSelect={onSelect} />
           : tab === "table" ? <ServiceTableEditor vault={vault} version={version} run={run} /> : <>
           <h3>{direction === "land" ? "Land needed" : "Population the land can feed"}</h3>
           <div className="cards">
@@ -297,7 +306,7 @@ export function PopulationCalc({ vault, version, cursor, selected, onSelect, run
             {r.urbanShare && <div className="card"><span>Urban share</span><Num big e={r.urbanShare} onExplain={setExplain} /><span className="muted">usual {fmtValue(coeffs.values.get("urban-min")!.value, "share")}–{fmtValue(coeffs.values.get("urban-max")!.value, "share")}</span></div>}
             {r.labor && <div className="card"><span>Field labor</span><span><Num e={r.labor.needed} onExplain={setExplain} /> of <Num e={r.labor.available} onExplain={setExplain} /></span><span className="muted">families needed / living here</span></div>}
           </div>
-          {direction === "capacity" && areaKm2 === null && shapeHa !== null && <div className="muted small">The whole of {note!.title}'s shape counts as usable land. Leaving out water, mountains and other land that can't be farmed comes with the terrain-aware rings (10b).</div>}
+          {direction === "capacity" && areaKm2 === null && shapeHa !== null && <div className="muted small">The whole of {note!.title}'s shape counts as usable land here.{kind === "region" ? " The Region tab leaves out water and poor land." : ""}</div>}
           {r.hints.length > 0 && <ul className="calc-hints" data-testid="calc-hints">{r.hints.map((h) => <li key={h}>{h}</li>)}</ul>}
           <div className="calc-land">
             <table className="land-table" data-testid="land-table">

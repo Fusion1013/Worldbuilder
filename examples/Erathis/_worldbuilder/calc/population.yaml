@@ -16,6 +16,9 @@ defaults:
   pasture-ratio: 0.5        # pasture and meadow per ha of arable
   woodland: 0.4             # ha of managed woodland per person fed
   imports: 0                # share of the town's grain brought in from elsewhere
+  exports: 0                # share more than it eats that the land must grow, to sell
+  variance: 0.25            # year-to-year swing of the harvest (coefficient of variation)
+  storage: 2                # months of grain kept against a bad year
   urban-min: 0.05           # the plausible band for the share of people not farming
   urban-max: 0.2
 
@@ -68,6 +71,9 @@ modifiers:
   high-magic:         { label: High magic, services: { magic: ×2 } }
   mage-ban:           { label: Magic banned, services: { magic: "=0" } }
   seafaring:          { label: Seafaring, services: { maritime: ×1.5 } }
+  # variance and storage: steadier harvests and full granaries (food security, the Monte Carlo band)
+  weather-magic:      { label: Weather magic, variance: ×0.4 }
+  royal-granaries:    { label: Royal granaries, storage: +6 }
 
 # The hinterland on the map (POPULATION.md §5). land: the share of each kind of land each use can take
 # (settle: built-up and gardens), and cost: how hard it is to cross. Keys are terrain or biome values;
@@ -165,6 +171,7 @@ growth:
   horizon-years: 60         # the curve runs this far past the last date
   plausible-rate: 0.01      # hint when a rate above this lasts a century
   event-radius-km: 10       # events this close to a settlement affect it
+  famine: 0.5               # share of a food shortfall (beyond storage) that dies or leaves a year
 
 # What events do to a settlement, by kind: the note's pop-kind, a word in its title, or its type.
 # instant: share lost at once. mortality and birth: extra a year, for [amount, how long]. yield and
@@ -181,3 +188,31 @@ event-effects:
   flood:   { instant: 0.01, yield: [0.7, 1y], words: [flood] }
   storm:   { yield: [0.9, 1y], words: [storm] }
   harvest: { yield: [1.15, 1y], words: [harvest] }
+  blockade: { imports: [0, duration], words: [blockade, embargo] }
+
+# Trade (POPULATION.md §4.4). caps: the most of its grain a settlement can bring in, by its best access
+# (a port is a note tagged port or with port: true; major-port also has the tag major). costs: carrying
+# grain a km, by sea, river, road and overland; grain goes no further than max-cost (200 km by road).
+# A siege or blockade (imports: 0) closes a settlement to the trade that passes through it.
+trade:
+  caps: { land: 0.02, road: 0.05, river: 0.3, coast: 0.5, port: 0.6, major-port: 0.9 }
+  costs: { sea: 1, river: 5, road: 20, land: 40 }
+  max-cost: 4000
+  snap-km: 5                # this close to a route or river is on it
+  overland-km: 60           # settlements this close trade without a road
+
+# Peoples (§10.1). A settlement's species: { human: 0.7, elf: 0.2 } mixes them. kcal and growth multiply
+# food energy and natural increase; life is life expectancy at birth, maturity the age of adulthood.
+species:
+  human:    { kcal: 1,    growth: 1,    life: 35,  maturity: 16 }
+  elf:      { kcal: 0.9,  growth: 0.15, life: 300, maturity: 100 }
+  dwarf:    { kcal: 1.1,  growth: 0.5,  life: 120, maturity: 30 }
+  halfling: { kcal: 1.25, growth: 1.2,  life: 50,  maturity: 20 }
+  orc:      { kcal: 1.2,  growth: 1.6,  life: 28,  maturity: 12 }
+
+# Settlement systems (§9): market towns a day's round trip apart, gravity migration, rank-size.
+regions:
+  market-spacing-km: 30
+  market-above: 1000
+  migration-rate: 0.01      # a year, toward a much more attractive settlement
+  rank-tolerance: 2         # flag a settlement this many times off the rank-size rule

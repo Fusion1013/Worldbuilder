@@ -9,7 +9,8 @@ import { resolveLocality } from "../locality.ts";
 import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
 import { compileWhere, testWhere } from "../where.ts";
-import { capacityOf, noteInputs, populationKind, resolveCoefficients, round, type Coefficients } from "./model.ts";
+import { capacityOf, noteInputs, populationKind, resolveCoefficients, round, type Coefficients, type PopulationOverrides } from "./model.ts";
+import { importSupply, tradeBlocks } from "./trade.ts";
 import { FIT_BY, GROWTH_MODELS, parseYears, readTimed, type EventEffectDef, type FitBy, type GrowthModel, type GrowthSettings, type TimedEffect } from "./profile.ts";
 import { unitsPerKm } from "./rings.ts";
 
@@ -123,7 +124,14 @@ export interface SimPoint {
   migration: number;
   /** People lost at once at this point (events). */
   loss: number;
+  /** What the land alone feeds (K without imports), with this year's harvest. */
+  K0?: number;
+  /** Deaths a year from hunger (beyond storage), part of deaths. */
+  famine?: number;
+  /** People by species, in the order of Simulation.species. */
+  bySpecies?: number[];
 }
+export interface BandPoint { day: number; p10: number; p50: number; p90: number }
 export interface SimSpan {
   from: Anchor;
   to: Anchor;
@@ -157,11 +165,42 @@ export interface Simulation {
   hints: string[];
   /** Days in a year (the default calendar's mean). */
   year: number;
+  /** The species mix the curve splits into (one "everyone" entry without one). */
+  species: { id: string; label: string; growth: number }[];
+  /** Monte Carlo: the 10th, 50th and 90th percentile each year, when asked for. */
+  band?: BandPoint[];
+  /** Monte Carlo: years in a century with a shortfall worse than 10 % (on average over the runs). */
+  famineYears?: number;
+  runs?: number;
   ms: number;
 }
-export interface SimOptions { model?: GrowthModel; fit?: FitBy; horizonYears?: number; ignoreCauses?: boolean }
+export interface SimOptions {
+  model?: GrowthModel; fit?: FitBy; horizonYears?: number; ignoreCauses?: boolean;
+  /** What-ifs, as in the calculator (a weather-magic modifier, a different yield). */
+  over?: PopulationOverrides;
+  /** Monte Carlo runs with a harvest drawn each year (§7.4). */
+  runs?: number;
+  seed?: number;
+}
 
-interface Params { rate: number; mig: number; flat: number; model: GrowthModel; instants: Map<number, number>; collect?: SimPoint[]; /** A town the dated values show is fed beyond K: K is at least this. */ kFloor?: number }
+interface Params {
+  rate: number; mig: number; flat: number; model: GrowthModel; instants: Map<number, number>; collect?: SimPoint[];
+  /** A town the dated values show is fed beyond K: K is at least this (cut as events cut K). */
+  kFloor?: number;
+  /** Monte Carlo: the harvest of year index i, as a multiple of the usual. */
+  harvest?: (yi: number) => number;
+}
+
+/** A seeded uniform random number in [0, 1) from integers (FNV-1a over them, then a mix). */
+function rand(...xs: number[]): number {
+  let h = 2166136261;
+  for (const x of xs) { h ^= x & 0xffff; h = Math.imul(h, 16777619); h ^= (x >>> 16) & 0xffff; h = Math.imul(h, 16777619); }
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+/** A standard normal draw (Box–Muller) from two seeded uniforms. */
+const normal = (...xs: number[]) => Math.sqrt(-2 * Math.log(1 - rand(...xs, 1))) * Math.cos(2 * Math.PI * rand(...xs, 2));
+const hashStr = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 
 /** The note's growth settings: the profile's, with the note's own keys and the options on top. */
 function settingsFor(vault: Vault, n: NoteRecord, opts: SimOptions) {
@@ -208,74 +247,126 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
   const to = Math.max(lastDay, range?.[1] ?? lastDay) + (opts.horizonYears ?? g.horizonYears) * Y;
   const events = anchors.length ? eventsFor(vault, n, from, to) : [];
 
-  // K: what the land within reach can feed, at each year, with event harvest and import changes
-  const kCache = new Map<string, number>(), kYear = new Map<string, number>();
-  const area = Math.PI * g.capacityKm ** 2 * 100;
-  const kAt = (day: number) => {
+  // the species mix: each people's own natural increase, sharing the land
+  const inputs0 = noteInputs(vault, n, from);
+  const mixRaw = Object.entries(noteInputs(vault, n, lastDay).species ?? inputs0.species ?? {});
+  const mixTot = mixRaw.reduce((a, [, x]) => a + x, 0);
+  const species = mixTot > 0
+    ? mixRaw.map(([id, x]) => ({ id, label: vault.population.species.get(id)?.label ?? id, growth: vault.population.species.get(id)?.growth ?? 1, share: x / mixTot }))
+    : [{ id: "everyone", label: "Everyone", growth: 1, share: 1 }];
+  let shares = species.map((x) => x.share);
+
+  // K: what the land within reach can feed, at each year, with event harvests, sieges and the
+  // imports that actually arrive over the trade network; K0 is the land alone (no imports), and
+  // nominal is K without any event or blockade (to scale a ceiling the dated values set)
+  interface KInfo { K: number; K0: number; nominal: number; storage: number; cv: number }
+  const kCache = new Map<string, KInfo>(), kYear = new Map<string, KInfo>();
+  const areaAt = (day: number) => { const km = toNum(vault.time.valueAt(n, "capacity-km", day)); return Math.PI * (km !== undefined && km > 0 ? km : g.capacityKm) ** 2 * 100; };
+  const importsAsked = new Map<number, number>();
+  const kAt = (day: number): KInfo => {
     let ym = 1, imp: number | undefined;
     for (const e of events) {
       if (e.yield && day >= e.yield.from && day < e.yield.to) ym *= e.yield.value;
       if (e.imports && day >= e.imports.from && day < e.imports.to) imp = e.imports.value;
     }
     const yi = Math.floor((day - from) / Y);
-    const fast = `${yi}|${ym}|${imp}`;
+    let asked = importsAsked.get(yi);
+    if (asked === undefined) { asked = resolveCoefficients(vault.population, noteInputs(vault, n, from + yi * Y), opts.over).values.get("imports")!.value; importsAsked.set(yi, asked); }
+    const sup = asked > 0 && imp === undefined ? round(importSupply(vault, n, day), 3) : 1;
+    const fast = `${yi}|${ym}|${imp}|${sup}`;
     const hit = kYear.get(fast);
     if (hit !== undefined) return hit;
-    const capOwn = toNum(vault.time.valueAt(n, "capacity", from + yi * Y));
-    if (capOwn !== undefined) { kYear.set(fast, capOwn * ym); return capOwn * ym; }
     const inputs = noteInputs(vault, n, from + yi * Y);
-    const key = `${JSON.stringify([inputs.values, inputs.choices, inputs.modifiers, inputs.yieldMod])}|${ym}|${imp}`;
-    let k = kCache.get(key);
-    if (k === undefined) {
-      const c: Coefficients = resolveCoefficients(vault.population, inputs);
-      if (ym !== 1 || imp !== undefined) {
-        const values = new Map(c.values);
-        if (ym !== 1) { const y = values.get("yield")!; values.set("yield", { ...y, value: y.value * ym }); }
-        if (imp !== undefined) { const v = values.get("imports")!; values.set("imports", { ...v, value: imp }); }
-        k = capacityOf({ ...c, values }, area).population;
-      } else k = capacityOf(c, area).population;
-      kCache.set(key, k);
+    const c: Coefficients = resolveCoefficients(vault.population, inputs, opts.over);
+    const storage = c.values.get("storage")!.value, cv = c.values.get("variance")!.value;
+    const capOwn = toNum(vault.time.valueAt(n, "capacity", from + yi * Y));
+    let info: KInfo;
+    if (capOwn !== undefined) info = { K: capOwn * ym, K0: capOwn * ym, nominal: capOwn, storage, cv };
+    else {
+      const key = `${areaAt(from + yi * Y)}|${JSON.stringify([inputs.values, inputs.choices, inputs.modifiers, inputs.areaModifiers?.map((m) => m.id), inputs.species, inputs.yieldMod, opts.over ?? null])}|${ym}|${imp}|${sup}`;
+      let k = kCache.get(key);
+      if (k === undefined) {
+        const cap = (yieldM: number, imports: number) => {
+          const values = new Map(c.values);
+          if (yieldM !== 1) { const y = values.get("yield")!; values.set("yield", { ...y, value: y.value * yieldM }); }
+          const v = values.get("imports")!; values.set("imports", { ...v, value: imports });
+          return capacityOf({ ...c, values }, areaAt(from + yi * Y)).population;
+        };
+        const askedHere = c.values.get("imports")!.value;
+        k = { K: cap(ym, imp ?? askedHere * sup), K0: cap(ym, 0), nominal: cap(1, askedHere), storage, cv };
+        kCache.set(key, k);
+      }
+      info = k;
     }
-    kYear.set(fast, k);
-    return k;
+    kYear.set(fast, info);
+    return info;
   };
 
   /** Run from day a (P0) to day b; instant losses apply at the event days inside (a, b]. */
-  const run = (P0: number, a: number, b: number, p: Params): number => {
+  let lastShares = shares;
+  const run = (P0: number, a: number, b: number, p: Params, startShares = shares): number => {
     const cuts = new Set<number>([b]);
     for (const e of events) {
       if (e.from > a && e.from <= b) cuts.add(e.from);
-      for (const w of [e.mortality, e.birth]) if (w) for (const d of [w.from, w.to]) if (d > a && d < b) cuts.add(d);
+      for (const w of [e.mortality, e.birth, e.yield, e.imports]) if (w) for (const d of [w.from, w.to]) if (d > a && d < b) cuts.add(d);
     }
+    const S = species.length;
+    let sub = startShares.map((x) => x * P0);
+    // the granaries, in months of grain: they run down in a shortfall and fill again in good years
+    let store = kAt(a).storage;
     let P = P0, d0 = a;
     for (const cut of [...cuts].sort((x, y) => x - y)) {
       const steps = Math.max(1, Math.ceil((cut - d0) / Y - 1e-9));
       const dt = (cut - d0) / steps, h = dt / Y;
       for (let s = 0; s < steps; s++) {
         const mid = d0 + (s + 0.5) * dt;
-        const K = Math.max(kAt(mid), p.kFloor ?? 0);
-        let natural = p.model === "exponential" ? p.rate : p.rate * (1 - P / Math.max(1, K));
+        const ki = kAt(mid);
+        // a harvest drawn for the year (Monte Carlo): it moves the land's part of K, not the imports
+        const yv = p.harvest ? p.harvest(Math.floor((mid - from) / Y)) : 1;
+        const Kn = ki.K0 * yv + (ki.K - ki.K0);
+        const K = Math.max(Kn, (p.kFloor ?? 0) * (Kn / Math.max(1, ki.nominal)));
+        const base = p.model === "exponential" ? p.rate : p.rate * (1 - P / Math.max(1, K));
         // the urban graveyard: a city's deaths outrun its births, and the countryside makes up the difference
         const graveyard = P > g.urbanAbove ? g.urbanGraveyard : 0;
-        natural += graveyard;
         let mort = 0, reb = 0;
         for (const e of events) {
           if (e.mortality && mid >= e.mortality.from && mid < e.mortality.to) mort += e.mortality.value;
           if (e.birth && mid >= e.birth.from && mid < e.birth.to) reb += e.birth.value;
         }
-        const births = (g.birth + reb) * P;
-        const deaths = (g.birth - natural + mort) * P;
-        const migration = (p.mig + migShare - graveyard) * P + p.flat;
-        // births, deaths and migration over the step, compounded so big rates don't overshoot
-        const r = (births - deaths + migration) / Math.max(P, 1e-9);
-        P = Math.max(0, P > 0 ? P * Math.exp(r * h) : migration * h);
-        if (p.collect) p.collect.push({ day: d0 + (s + 1) * dt, P, K, births, deaths, migration, loss: 0 });
+        // hunger: a shortfall the granaries can't cover kills or drives off part of it each year
+        let short = P > 0 ? 1 - K / P : 0;
+        if (short > 0) { const take = Math.min(store, short * 12 * h); store -= take; short = Math.max(0, short - take / (12 * h)); }
+        else store = Math.min(ki.storage, store - short * 12 * h);
+        const hunger = g.famine * Math.max(0, short);
+        let births = 0, deaths = 0, migration = 0;
+        const next = sub.slice();
+        for (let k = 0; k < S; k++) {
+          const Pk = sub[k];
+          const natural = base * species[k].growth + graveyard;
+          const bk = (g.birth * species[k].growth + reb) * Pk;
+          const dk = (g.birth * species[k].growth - natural + mort + hunger) * Pk;
+          const mk = (p.mig + migShare - graveyard) * Pk + p.flat * (P > 0 ? Pk / P : shares[k]);
+          births += bk; deaths += dk; migration += mk;
+          const r = (bk - dk + mk) / Math.max(Pk, 1e-9);
+          next[k] = Math.max(0, Pk > 0 ? Pk * Math.exp(r * h) : mk * h);
+        }
+        sub = next;
+        P = sub.reduce((x, y) => x + y, 0);
+        if (p.collect) p.collect.push({ day: d0 + (s + 1) * dt, P, K, K0: ki.K0 * yv, births, deaths, migration, loss: 0, famine: hunger * P || undefined, bySpecies: S > 1 ? sub.slice() : undefined });
       }
       d0 = cut;
       const share = p.instants.get(cut) ?? 0;
-      if (share > 0 && cut !== b) { const loss = P * share; P -= loss; if (p.collect) p.collect.push({ ...p.collect.at(-1)!, day: cut, P, loss }); }
-      else if (share > 0 && cut === b) { const loss = P * share; P -= loss; if (p.collect) { const last = p.collect.at(-1)!; last.P = P; last.loss = loss; } }
+      if (share > 0) {
+        const loss = P * share;
+        sub = sub.map((x) => x * (1 - share));
+        P -= loss;
+        if (p.collect) {
+          if (cut !== b) p.collect.push({ ...p.collect.at(-1)!, day: cut, P, loss, bySpecies: S > 1 ? sub.slice() : undefined });
+          else { const last = p.collect.at(-1)!; last.P = P; last.loss = loss; if (S > 1) last.bySpecies = sub.slice(); }
+        }
+      }
     }
+    lastShares = P > 0 ? sub.map((x) => x / P) : startShares;
     return P;
   };
   const baseInstants = () => { const m = new Map<number, number>(); for (const e of events) if (e.instant > 0) m.set(e.from, 1 - (1 - (m.get(e.from) ?? 0)) * (1 - e.instant)); return m; };
@@ -293,7 +384,9 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
 
   const causes = new Map<number, string[]>();
   if (!opts.ignoreCauses) for (const d of nt.changes.get("population-cause") ?? []) causes.set(d.day, listOf(d.value));
-  const points: SimPoint[] = anchors.length ? [{ day: from, P: anchors[0].population, K: kAt(from), births: 0, deaths: 0, migration: 0, loss: 0 }] : [];
+  const points: SimPoint[] = anchors.length ? [{ day: from, P: anchors[0].population, K: kAt(from).K, births: 0, deaths: 0, migration: 0, loss: 0 }] : [];
+  /** What each span ran with, for the Monte Carlo replays. */
+  const plan: { A: number; P0: number; b: number; p: Params; shares: number[]; endP?: number }[] = [];
   const spans: SimSpan[] = [];
   const fmtD = (d: number) => vault.calendars.format(d, "year");
   const pct = (x: number) => `${round(x * 100, Math.abs(x) < 0.01 ? 2 : 1)} %/yr`;
@@ -306,12 +399,14 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
     const span: SimSpan = { from: A, to: B, years, model, fitted: fit, rate: baseRate, migration: 0, migrantsPerYear: 0, change: (B.population / Math.max(1, A.population)) ** (1 / Math.max(years, 1e-6)) - 1, candidates: [], hints: [] };
     span.candidates = events.filter((e) => e.from > A.day && e.from <= B.day && (e.instant > 0 || e.mortality || e.yield)).sort((x, y) => Number(y.via.startsWith("at ")) - Number(x.via.startsWith("at ")) || y.instant - x.instant);
     let spanModel: GrowthModel = model;
-    const kEnd = kAt(B.day - 1), kStart = kAt(A.day);
+    const kEnd = kAt(B.day - 1).K, kStart = kAt(A.day).K;
     if (model !== "exponential" && (B.population >= kEnd * 0.995 || A.population >= kStart)) {
       spanModel = "exponential";
       span.hints.push(`${fmtD(B.day)}: ${fmtP(B.population)} is at or above what the land within ${g.capacityKm} km can feed (about ${fmtP(Math.max(kStart, kEnd))}), so this span grows without the ceiling: it needs imports, better yields or more land.`);
     }
     span.model = spanModel;
+    const spanStart = shares;
+    let kFloor = spanModel === "exponential" ? Math.max(A.population, B.population) : undefined;
     // a linked cause: growth at its usual rate, and the event's loss solved to meet the next value
     const causeNames = causes.get(B.day);
     let done = false;
@@ -331,12 +426,12 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
       else if (ev.from <= A.day || ev.from > B.day) span.hints.push(`${ev.title} (${fmtD(ev.from)}) is linked as the cause, but it isn't between ${A.date} and ${B.date}.`);
       else {
         const at = ev.from === B.day ? B.day : ev.from;
-        const f = (L: number) => { const m = new Map(inst); m.set(at, L); return -run(A.population, A.day, B.day, { rate: baseRate, mig: 0, flat, model: spanModel, instants: m }); };
+        const f = (L: number) => { const m = new Map(inst); m.set(at, L); return -run(A.population, A.day, B.day, { rate: baseRate, mig: 0, flat, model: spanModel, instants: m, kFloor }, spanStart); };
         const L = solve(f, -B.population, 0, 0.99);
-        if (L === null) span.hints.push(`${ev.title} is linked as the cause, but even with no loss the curve ends ${run(A.population, A.day, B.day, { rate: baseRate, mig: 0, flat, model: spanModel, instants: new Map([...inst].filter(([d]) => d !== at)) }) < B.population ? "below" : "above"} ${fmtP(B.population)}: the growth rate is fitted instead.`);
+        if (L === null) span.hints.push(`${ev.title} is linked as the cause, but even with no loss the curve ends ${run(A.population, A.day, B.day, { rate: baseRate, mig: 0, flat, model: spanModel, instants: new Map([...inst].filter(([d]) => d !== at)), kFloor }, spanStart) < B.population ? "below" : "above"} ${fmtP(B.population)}: the growth rate is fitted instead.`);
         else {
           inst.set(at, L);
-          const before = run(A.population, A.day, at, { rate: baseRate, mig: 0, flat, model: spanModel, instants: new Map([...inst].filter(([d]) => d !== at)) });
+          const before = run(A.population, A.day, at, { rate: baseRate, mig: 0, flat, model: spanModel, instants: new Map([...inst].filter(([d]) => d !== at)), kFloor }, spanStart);
           span.fitted = "cause"; span.rate = baseRate;
           span.cause = { event: ev, loss: L, people: before * L };
           span.hints.push(`${ev.title} (${fmtD(ev.from)}) took about ${fmtP(before * L)} people (${round(L * 100)} %), with growth at the usual ${pct(baseRate)} around it.`);
@@ -346,17 +441,18 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
     }
     if (!done) {
       if (fit === "migration") {
-        const f = (m: number) => run(A.population, A.day, B.day, { rate: baseRate, mig: m, flat, model: spanModel, instants: inst });
+        const f = (m: number) => run(A.population, A.day, B.day, { rate: baseRate, mig: m, flat, model: spanModel, instants: inst, kFloor }, spanStart);
         const m = solve(f, B.population, -0.9, 0.9);
         if (m !== null) { span.migration = m; span.rate = baseRate; span.fitted = "migration"; }
         else span.hints.push(`Migration alone can't join ${A.date} and ${B.date}; the growth rate is fitted instead.`);
       }
       if (span.fitted !== "migration") {
-        const f = (r: number) => run(A.population, A.day, B.day, { rate: r, mig: 0, flat, model: spanModel, instants: inst });
+        const f = (r: number) => run(A.population, A.day, B.day, { rate: r, mig: 0, flat, model: spanModel, instants: inst, kFloor }, spanStart);
         let r = solve(f, B.population, -0.9, 0.9);
         if (r === null && spanModel !== "exponential") {
           spanModel = "exponential"; span.model = spanModel;
-          r = solve((x) => run(A.population, A.day, B.day, { rate: x, mig: 0, flat, model: "exponential", instants: inst }), B.population, -0.9, 0.9);
+          kFloor = Math.max(A.population, B.population);
+          r = solve((x) => run(A.population, A.day, B.day, { rate: x, mig: 0, flat, model: "exponential", instants: inst, kFloor }, spanStart), B.population, -0.9, 0.9);
         }
         span.fitted = "rate";
         span.rate = r ?? (B.population > A.population ? 0.9 : -0.9);
@@ -365,8 +461,11 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
     }
     // the curve for this span, and its numbers
     const collect: SimPoint[] = [];
-    const end = run(A.population, A.day, B.day, { rate: span.rate, mig: span.migration, flat, model: spanModel, instants: inst, collect });
-    if (collect.length) { const last = collect.at(-1)!; last.P = B.population; void end; }
+    const params: Params = { rate: span.rate, mig: span.migration, flat, model: spanModel, instants: inst, kFloor };
+    run(A.population, A.day, B.day, { ...params, collect }, spanStart);
+    plan.push({ A: A.day, P0: A.population, b: B.day, p: params, shares: spanStart });
+    shares = lastShares;
+    if (collect.length) { const last = collect.at(-1)!; last.P = B.population; if (last.bySpecies) last.bySpecies = shares.map((x) => x * B.population); }
     points.push(...collect);
     const avgP = collect.length ? collect.reduce((a, p) => a + p.P, 0) / collect.length : A.population;
     span.migrantsPerYear = (span.migration + migShare) * avgP + flat;
@@ -376,7 +475,7 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
       const word = span.rate > g.plausibleRate && years >= 100 ? `: high for a pre-industrial town over ${Math.round(years)} years` : span.rate > 0.03 ? ": very fast" : "";
       span.hints.unshift(`${span_}: ${pct(span.rate)} natural increase${word}.`);
       if (word) {
-        const m = solve((x) => run(A.population, A.day, B.day, { rate: baseRate, mig: x, flat, model: spanModel, instants: inst }), B.population, -0.9, 0.9);
+        const m = solve((x) => run(A.population, A.day, B.day, { rate: baseRate, mig: x, flat, model: spanModel, instants: inst, kFloor }, spanStart), B.population, -0.9, 0.9);
         if (m !== null) span.hints.push(`At the usual ${pct(baseRate)}, it needs about ${fmtP(m * avgP)} incomers a year, or richer harvests.`);
       }
     } else if (span.fitted === "migration") span.hints.unshift(`${span_}: about ${fmtP(span.migrantsPerYear)} ${span.migrantsPerYear >= 0 ? "incomers" : "leavers"} a year at ${pct(baseRate)} natural increase.`);
@@ -393,12 +492,52 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
   if (anchors.length) {
     const A = anchors.at(-1)!;
     const collect: SimPoint[] = [];
-    const over = A.population > kAt(A.day);
-    if (over) hints.push(`After ${A.date} the curve keeps ${fmtP(A.population)} as its ceiling: the dated values show the town fed beyond what its own land within ${g.capacityKm} km can grow (about ${fmtP(kAt(A.day))}).`);
-    run(A.population, A.day, to, { rate: baseRate, mig: 0, flat, model, instants: baseInstants(), collect, kFloor: over ? A.population : undefined });
+    const kA = kAt(A.day).K;
+    const over = A.population > kA;
+    if (over) hints.push(`After ${A.date} the curve keeps ${fmtP(A.population)} as its ceiling: the dated values show the town fed beyond what its own land within ${g.capacityKm} km can grow (about ${fmtP(kA)}).`);
+    const params: Params = { rate: baseRate, mig: 0, flat, model, instants: baseInstants(), kFloor: over ? A.population : undefined };
+    run(A.population, A.day, to, { ...params, collect }, shares);
+    plan.push({ A: A.day, P0: A.population, b: to, p: params, shares });
     points.push(...collect);
+    const famine = collect.filter((p) => (p.famine ?? 0) > p.P * 0.01);
+    if (famine.length) {
+      const first = famine[0], worst = famine.reduce((a, p) => ((p.famine ?? 0) / p.P > (a.famine ?? 0) / a.P ? p : a));
+      const block = tradeBlocks(vault).find((b) => first.day >= b.from - Y && first.day <= b.to + Y && b.node !== n.path);
+      const cause = events.find((e) => e.imports && first.day >= e.imports.from - Y && first.day <= e.imports.to + Y) ?? events.find((e) => e.yield && first.day >= e.yield.from && first.day <= e.yield.to + Y);
+      const why = cause ? cause.title : block ? `${block.title} cuts its imports` : "";
+      hints.push(`Hunger from ${fmtD(first.day)}${why ? ` (${why})` : ""}: at worst ${fmtP(worst.famine ?? 0)} people a year die or leave, when the land and imports feed ${fmtP(worst.K)} of ${fmtP(worst.P)}.`);
+    }
   }
-  return { path: n.path, model, fit, from, to, anchors, spans, points, events, hints, year: Y, ms: performance.now() - t0 };
+
+  // Monte Carlo: replay every span with a harvest drawn each year; the band pinches at each dated value
+  let band: BandPoint[] | undefined, famineYears: number | undefined;
+  const runs = Math.max(0, Math.floor(opts.runs ?? 0));
+  if (runs > 0 && plan.length) {
+    const seed = (opts.seed ?? 1) >>> 0, id = hashStr(n.path);
+    const grid: number[] = [];
+    for (let d = from; d <= to; d += Y) grid.push(d);
+    const samples = grid.map(() => [] as number[]);
+    let bad = 0, years = 0;
+    for (let r = 0; r < runs; r++) {
+      const harvest = (yi: number) => { const cv = kAt(from + yi * Y).cv; return Math.max(0.05, 1 + cv * normal(seed, id, r, yi)); };
+      for (const sp of plan) {
+        const collect: SimPoint[] = [];
+        run(sp.P0, sp.A, sp.b, { ...sp.p, harvest, collect }, sp.shares);
+        let j = 0;
+        grid.forEach((d, gi) => {
+          if (d < sp.A || d > sp.b) return;
+          while (j + 1 < collect.length && collect[j].day < d) j++;
+          samples[gi].push(collect.length ? (d <= sp.A ? sp.P0 : collect[j].P) : sp.P0);
+        });
+        // a famine year: hunger beyond storage of more than a tenth of the need
+        for (const p of collect) { if (p.loss) continue; years++; if ((p.famine ?? 0) > p.P * g.famine * 0.1) bad++; }
+      }
+    }
+    const q = (xs: number[], f: number) => { const a = xs.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.max(0, Math.round(f * (a.length - 1))))]; };
+    band = grid.map((d, gi) => ({ day: d, p10: q(samples[gi], 0.1), p50: q(samples[gi], 0.5), p90: q(samples[gi], 0.9) })).filter((b) => b.p10 !== undefined);
+    famineYears = years ? (bad / years) * 100 : 0;
+  }
+  return { path: n.path, model, fit, from, to, anchors, spans, points, events, hints, year: Y, species: species.map(({ id, label, growth }) => ({ id, label, growth })), band, famineYears, runs: runs || undefined, ms: performance.now() - t0 };
 }
 
 /** P at a day, from the curve (straight between points). */

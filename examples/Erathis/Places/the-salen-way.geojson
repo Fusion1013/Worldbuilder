@@ -1,0 +1,8 @@
+{
+  "type": "Feature",
+  "properties": { "format": 1, "space": "world" },
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [[640, 1560], [668, 1534], [700, 1500], [731, 1480], [760, 1455]]
+  }
+}

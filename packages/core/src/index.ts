@@ -40,3 +40,6 @@ export * from "./population/model.ts";
 export * from "./population/rings.ts";
 export * from "./population/services.ts";
 export * from "./population/simulate.ts";
+export * from "./population/trade.ts";
+export * from "./population/region.ts";
+export * from "./population/extras.ts";
