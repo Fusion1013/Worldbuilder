@@ -178,7 +178,7 @@ function MiniTimeline({ vault, version, range, moments, cursor, bookmarks, onScr
     for (let y = Math.ceil(y0 / stepY) * stepY; y <= y1; y += stepY) {
       const px = x(cal.daysBeforeYear(y) + (cal.def.epochOffset ?? 0));
       ctx.fillRect(px, 0, 1, 4);
-      ctx.fillText(String(y).padStart(4, "0"), px + 2, 0);
+      ctx.fillText(vault.calendars.format(cal.daysBeforeYear(y) + (cal.def.epochOffset ?? 0), "year"), px + 2, 0);
     }
     // bookmarks
     for (const bm of bookmarks) { ctx.fillStyle = "#66a182"; ctx.fillRect(x(bm.day) - 1, 10, 2, H - 10); }

@@ -13,6 +13,8 @@ interface Props {
   path: string;
   onOpen: (path: string) => void;
   onShowOnMap: (path: string) => void;
+  /** Open the timeline at this note and flash it. */
+  onShowOnTimeline?: (path: string) => void;
   onOpenSpace: (space: string) => void;
   onOpenMap: (mapPath: string) => void;
   onSetProperty: (path: string, key: string, value: unknown) => void;
@@ -172,6 +174,7 @@ export function NotePanel(p: Props) {
             <div className="time-row">
               <button className="linkish" disabled={!Number.isFinite(nt.from)} onClick={() => jump(nt.from)} title="Move the time cursor here">{spanLabel(vault, note)}</button>
               {p.cursor !== null && !vault.time.exists(note, p.cursor) && <span className="muted"> · not there on {vault.calendars.format(Math.floor(p.cursor))}</span>}
+              {p.onShowOnTimeline && <> · <button className="linkish" onClick={() => p.onShowOnTimeline!(note.path)} title="Open the timeline at this note">Show on timeline</button></>}
             </div>
           )}
           {nt.errors.map((e) => <div key={e} className="hint">{e}</div>)}

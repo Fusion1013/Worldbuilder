@@ -196,6 +196,8 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const setLayers = (l: LayerState) => { setLayersState(l); store.set(layersKey(info.root, mapKey), { hidden: [...l.hidden], opacity: l.opacity, order: l.order, labels: l.labels }); };
 
   const [focus, setFocus] = useState<{ path: string; nonce: number } | null>(null);
+  /** "Show on timeline": the note the timeline should bring into view. */
+  const [tlFocus, setTlFocus] = useState<{ path: string; nonce: number } | null>(null);
   // the hinterland on the map (POPULATION.md §5): its settings are kept per world, its on/off and probe are not
   const [hinterland, setHinterlandRaw] = useState<HinterlandState>(() => ({ ...HINTERLAND_DEFAULT, ...store.get(`wb.hinterland:${info.root}`, {}), on: false, probe: null, fit: undefined }));
   const setHinterland = useCallback((h: HinterlandState) => { setHinterlandRaw(h); const { on, probe, fit, ...prefs } = h; void on; void probe; void fit; store.set(`wb.hinterland:${info.root}`, prefs); }, [info.root]);
@@ -540,6 +542,14 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
     void create(`${folder ? folder + "/" : ""}${name}.md`, name, "session", { props });
   };
 
+  /** Open the timeline (keeping the map beside it in Both) at a note, and flash it. */
+  const showOnTimeline = (path: string) => {
+    const was = viewMode === "text" ? lastOther.current : viewMode;
+    setViewMode(was === "split" ? "split" : "timeline");
+    openNote(path);
+    setTlFocus({ path, nonce: Date.now() });
+  };
+
   const trash = async (path: string) => {
     if (!confirm(`Move "${title(path)}" to the vault's .trash folder? You can undo this.`)) return;
     if (await run(`Delete ${title(path)}`, [{ kind: "trash", path }])) setSelected(null);
@@ -839,7 +849,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
           {(viewMode === "timeline" || viewMode === "split") && (
             <div className="timeline-col">
               <Timeline vault={vault} version={version} cursor={timelineCursor} onCursor={setTimelineCursor} match={matchTl} selected={selected} onSelect={openNote}
-                run={run} onNewSession={newSession}
+                run={run} onNewSession={newSession} storeKey={info.root} focus={tlFocus}
                 onCreate={(type, fcDate, fcEnd) => setNewNote({ type, folder: "History", props: { "fc-date": fcDate, ...(fcEnd ? { "fc-end": fcEnd } : {}) }, what: fcEnd ? `from ${fcDate} to ${fcEnd}` : `on ${fcDate}` })} />
               {(viewMode === "timeline" || sync.timeline === "none") && (
                 <TimeBar vault={vault} version={version} cursor={timelineCursor} onChange={setTimelineCursor} sync={sync.timeline} onSync={(g) => setSync({ ...sync, timeline: g })}
@@ -856,7 +866,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                 ranges={ranges} onRanges={setRanges}
                 text={selected ? writing.text : undefined} line={writing.line} editor={() => editorRef.current}
                 folds={textPrefs.folds} onFolds={(f) => setTextPrefs({ ...textPrefs, folds: f })}
-                sections={selected && <NotePanel sectionsOnly vault={vault} version={version} path={selected} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
+                sections={selected && <NotePanel sectionsOnly vault={vault} version={version} path={selected} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run} onShowOnTimeline={showOnTimeline}
                   mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges}
                   onShowOnMap={(pth) => { setViewMode(lastOther.current === "split" ? "split" : "map"); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
                   onOpenSpace={(sp) => { setViewMode(lastOther.current === "split" ? "split" : "map"); goSpace(sp); }} onOpenMap={(m) => { setViewMode(lastOther.current === "split" ? "split" : "map"); goMap(m); }}
@@ -903,7 +913,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
           ? <NotePanel vault={vault} version={version} path={selected} onBack={editMode ? () => setEditPanel("features") : undefined} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
               mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges} onPickWhere={(k) => startPick(selected, k)}
               onShowOnMap={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }}
-              onOpenSpace={goSpace} onOpenMap={goMap}
+              onShowOnTimeline={showOnTimeline} onOpenSpace={goSpace} onOpenMap={goMap}
               onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)}
               onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
               onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}

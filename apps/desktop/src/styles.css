@@ -250,12 +250,20 @@ input[type=color] { padding: 0 2px; width: 44px; height: 28px; }
 .tl-toolbar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .tl-toolbar label { display: flex; gap: 4px; align-items: center; color: var(--muted); }
 .tl-toolbar .spacer { flex: 1; }
+.tl-body { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
+.tl-svg.tl-head { cursor: col-resize; border-bottom: 1px solid var(--line); }
 .tl-scroll { overflow-y: auto; overflow-x: hidden; min-height: 0; position: relative; }
+.tl-lane-toggle, .tl-density, .tl-strip { cursor: pointer; }
+.tl-chevron { fill: var(--muted); }
+.tl-density { fill: var(--muted); }
+.tl-density:hover, .tl-lane-toggle:hover .tl-chevron { fill: var(--text); }
+.tl-item.flash { animation: tl-flash 0.5s ease-in-out 3; }
+@keyframes tl-flash { 50% { opacity: 0.25; } }
 .tl-svg { display: block; user-select: none; touch-action: none; cursor: grab; }
 .tl-svg text { font: 11px system-ui, sans-serif; }
 .tl-label { fill: #fff; paint-order: stroke; stroke: #0008; stroke-width: 3px; pointer-events: none; }
 .tl-tick { fill: var(--muted); } .tl-tick.major { fill: var(--text); font-weight: 600; }
-.tl-group { font-weight: 600; font-size: 12px !important; }
+.tl-group { font-weight: 600; font-size: 12px !important; fill: var(--text); }
 .tl-group .muted { fill: var(--muted); font-weight: 400; }
 .tl-era { fill: var(--muted); font-style: italic; }
 .tl-item { cursor: move; }
