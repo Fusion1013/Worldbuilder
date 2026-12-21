@@ -41,6 +41,8 @@ interface Props {
   sectionsOnly?: boolean;
   /** Open the population calculator on this note (POPULATION.md §11). */
   onOpenCalc?: (path: string) => void;
+  /** Show the settlement's hinterland rings on the map. */
+  onShowRings?: (path: string) => void;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -188,7 +190,7 @@ export function NotePanel(p: Props) {
           ))}
         </section>
       )}
-      {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} />}
+      {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} onShowRings={p.onShowRings} />}
       {canShape && (
         <section className="note-shape" data-testid="note-shape">
           <h3>Shape</h3>
@@ -224,7 +226,7 @@ export function NotePanel(p: Props) {
 }
 
 /** The population calculator's key figures for a settlement, folded (POPULATION.md §11). */
-function PopulationSection({ vault, note, cursor, onOpenCalc }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpenCalc: (path: string) => void }) {
+function PopulationSection({ vault, note, cursor, onOpenCalc, onShowRings }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpenCalc: (path: string) => void; onShowRings?: (path: string) => void }) {
   if (populationKind(vault, note) !== "settlement") return null;
   const r = populationFor(vault, note, cursor);
   if (!(r.population > 0)) return null;
@@ -240,7 +242,10 @@ function PopulationSection({ vault, note, cursor, onOpenCalc }: { vault: Vault; 
         </div>}
         {r.hints.slice(0, 2).map((h) => <div key={h} className="hint">{h}</div>)}
       </details>
-      <button onClick={() => onOpenCalc(note.path)} data-testid="open-calc">Open calculator</button>
+      <div className="shape-actions">
+        <button onClick={() => onOpenCalc(note.path)} data-testid="open-calc">Open calculator</button>
+        {onShowRings && note.place && <button onClick={() => onShowRings(note.path)} data-testid="show-rings">🌾 Rings on map</button>}
+      </div>
     </section>
   );
 }

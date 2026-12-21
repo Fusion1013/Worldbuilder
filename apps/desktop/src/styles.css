@@ -1121,3 +1121,22 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .note-population summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
 .note-population summary h3 { display: inline; margin: 0; }
 .note-population > button { margin-top: 6px; }
+
+/* ---- the hinterland on the map (POPULATION.md §5) ---- */
+.hinterland-card { position: absolute; top: 48px; right: 10px; z-index: 650; width: 290px; max-height: calc(100% - 90px); overflow: auto; background: #1b1f24f2; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 6px 22px #0008; }
+.hc-head { display: flex; justify-content: space-between; align-items: center; }
+.hc-row { display: flex; gap: 8px; align-items: center; }
+.hc-row input { width: 110px; }
+.hc-why { font-size: 11.5px; }
+.seg.small button { padding: 2px 8px; font-size: 12px; }
+.hc-legend { border-collapse: collapse; width: 100%; }
+.hc-legend td { padding: 1px 4px; white-space: nowrap; }
+.hc-legend td .dot { margin-right: 6px; }
+.hc-toggles { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.hc-list { display: flex; flex-direction: column; gap: 2px; font-size: 12px; border-top: 1px solid var(--line); padding-top: 4px; }
+.hc-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.hinterland-raster { image-rendering: pixelated; }
+.hinterland-label { background: #000b; color: #f1f3f5; border-radius: 4px; padding: 0 5px; font-size: 11px; white-space: nowrap; width: auto !important; height: auto !important; }
+.hinterland-label.walk { background: #0008; color: #ddd; }
+.ghost-village { color: #ffe2a8; font-size: 16px; line-height: 18px; text-align: center; text-shadow: 0 0 3px #000; cursor: pointer; }
+.ghost-village:hover { color: var(--accent); }

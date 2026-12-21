@@ -12,6 +12,7 @@ interface Props {
   selected: string | null;
   onSelect: (path: string) => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
+  onShowRings?: (path: string) => void;
 }
 
 const LATER = [

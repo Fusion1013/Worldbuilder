@@ -37,3 +37,4 @@ export * from "./linking.ts";
 export * from "./writing.ts";
 export * from "./population/profile.ts";
 export * from "./population/model.ts";
+export * from "./population/rings.ts";

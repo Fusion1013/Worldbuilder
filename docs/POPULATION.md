@@ -644,6 +644,8 @@ gantt
 **10b. Ring overlay.** Circle rings with labels and walking limits; density mode; terrain-aware rings over the cost grid in a worker; shortfall display; neighbour contention; satellite village suggestions; the Population map tool and the "town here?" probe.
 *Done when:* Greyford's rings draw in circle mode instantly and in terrain mode in under 150 ms, terrain rings stop at the sea and the Grey's banks stretch them, and keeping a suggested village opens the New note dialog filled in.
 
+*Status: built* (2026-12-21, see [PHASE10B.md](PHASE10B.md)). The cost grid runs on the main thread (about 30–45 ms), so no worker; contention uses circles.
+
 **10c. Services.** The service table and its editor; thresholds, scaling, `requires` queries, served populations; deterministic rounding; served-from links; who-lives-here; Create notes; Copy as Markdown.
 *Done when:* Greyford lists its services with stable counts, a magic shop appears only where `magic >= 3`, and a village without a smith names Greyford as where it goes.
 

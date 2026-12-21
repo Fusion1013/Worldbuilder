@@ -31,6 +31,7 @@ import { ReadNote } from "./player/ReadNote.tsx";
 import { TableView } from "./TableView.tsx";
 import { GraphView } from "./GraphView.tsx";
 import { CalculatorsView } from "./calc/CalculatorsView.tsx";
+import { HinterlandOverlay, HINTERLAND_DEFAULT, type HinterlandState } from "./calc/HinterlandOverlay.tsx";
 import { ExportDialog } from "./ExportDialog.tsx";
 import { DEFAULT_TEXT_PREFS, TextView, type TextPrefs } from "./write/TextView.tsx";
 import { Minimap } from "./write/Minimap.tsx";
@@ -195,6 +196,9 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
   const setLayers = (l: LayerState) => { setLayersState(l); store.set(layersKey(info.root, mapKey), { hidden: [...l.hidden], opacity: l.opacity, order: l.order, labels: l.labels }); };
 
   const [focus, setFocus] = useState<{ path: string; nonce: number } | null>(null);
+  // the hinterland on the map (POPULATION.md §5): its settings are kept per world, its on/off and probe are not
+  const [hinterland, setHinterlandRaw] = useState<HinterlandState>(() => ({ ...HINTERLAND_DEFAULT, ...store.get(`wb.hinterland:${info.root}`, {}), on: false, probe: null, fit: undefined }));
+  const setHinterland = useCallback((h: HinterlandState) => { setHinterlandRaw(h); const { on, probe, fit, ...prefs } = h; void on; void probe; void fit; store.set(`wb.hinterland:${info.root}`, prefs); }, [info.root]);
   const [newNote, setNewNote] = useState<NewNoteRequest | null>(null);
   const [switcher, setSwitcher] = useState(false);
   const [schemaEditor, setSchemaEditor] = useState<string | null>(null);
@@ -381,6 +385,15 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
     if (viewMode === "text" && !textPrefs.follow) return;
     if (n?.place && n.place.space !== space) goSpace(n.place.space);
   }, [vault, space, goSpace, viewMode, textPrefs.follow]);
+
+  /** Show a settlement's hinterland rings on the map (from the calculator or the note panel). */
+  const showRings = useCallback((path: string) => {
+    setViewMode(lastOther.current === "split" ? "split" : "map");
+    setSelected(path);
+    const n = vault.get(path);
+    if (n?.place && n.place.space !== space) goSpace(n.place.space);
+    setHinterland({ ...hinterland, on: true, probe: null, fit: Date.now() });
+  }, [vault, space, goSpace, hinterland, setHinterland]);
 
   // ---- the Text view's minimap: what's being written, and the editor to write links into
   const [writing, setWriting] = useState<{ text: string; link: string | null; line: number }>({ text: "", link: null, line: 1 });
@@ -759,7 +772,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
             <div className="map-col">
               {previewing
                 ? <div className="center muted" data-testid="calc-gm-only">Calculators are for the GM: players don't see them.</div>
-                : <CalculatorsView vault={vault} version={version} cursor={mapCursor} selected={selected} onSelect={openNote} run={run} />}
+                : <CalculatorsView vault={vault} version={version} cursor={mapCursor} selected={selected} onSelect={openNote} run={run} onShowRings={showRings} />}
               <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
                 windowDays={windowDays} onWindow={setWindowDays} what="map" />
             </div>
@@ -804,8 +817,13 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
                   pin={inspect} highlight={highlight} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
                   ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
-                  onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash} />
+                  onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash}
+                  extraTools={!previewing && <button className={hinterland.on ? "on" : ""} aria-pressed={hinterland.on} data-testid="tool-hinterland"
+                    title="Hinterland: the farmland, pasture and woodland a settlement needs, as rings on the map; click anywhere to try a town there"
+                    onClick={() => setHinterland({ ...hinterland, on: !hinterland.on, probe: null, fit: hinterland.on ? undefined : Date.now() })}>🌾 Hinterland</button>} />
                 <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} player={previewing} onOpenBattle={openBattle} />
+                {!previewing && <HinterlandOverlay vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} selected={selected} state={hinterland} onState={setHinterland}
+                  toolActive={editMode || tool.kind !== "none"} onSelect={openNote} onNewNote={(r) => setNewNote(r)} onOpenCalc={(pth) => { openNote(pth); setViewMode("calc"); }} />}
                 <div className="map-hint" hidden={tool.kind !== "none" || extras.length > 0}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it · Ctrl+Alt+drag moves a map-art layer (with Shift: the map's image; from a corner: scales it)</div>
                 {floating && extras[0] && renderExtra(extras[0])}
               </div>
@@ -844,7 +862,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
                   onDeleteProperty={(pth, k) => void run(`Remove ${k} from ${title(pth)}`, [{ kind: "deleteProperty", path: pth, key: k }])}
                   onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
                   onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
-                  onOpenCalc={(pth) => { openNote(pth); setViewMode("calc"); }} />}
+                  onOpenCalc={(pth) => { openNote(pth); setViewMode("calc"); }} onShowRings={showRings} />}
                 minimap={<Minimap vault={vault} version={version} space={space} info={mapInfo} maps={allMaps} spaces={spaces}
                   onMap={(v) => { if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }} onDrill={goSpace}
                   cursor={mapCursor} onCursor={setMapCursor} windowDays={windowDays} layers={layers} match={match} filterMode={filter.mode}
@@ -888,7 +906,7 @@ function Workspace({ vault: gm, info, version: gmVersion, loadInfo, status, setS
               onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
               onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
               onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
-              onOpenCalc={(pth) => { openNote(pth); setViewMode("calc"); }} />
+              onOpenCalc={(pth) => { openNote(pth); setViewMode("calc"); }} onShowRings={showRings} />
           : <aside className="note-panel"><div className="empty">Pick a note in the list or on the map.</div></aside>}
         </>}
       </main>

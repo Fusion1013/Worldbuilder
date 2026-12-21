@@ -22,7 +22,27 @@ export interface PresetDef { label: string; values: Record<string, number | stri
 export interface ModOp { coeff: string; op: "add" | "mul" | "max" | "min" | "set"; value: number; text: string }
 export interface ModifierDef { id: string; label: string; ops: ModOp[]; secret: boolean }
 
+/** How much of a kind of land each use can take (0–1), and how hard it is to cross (POPULATION.md §5.3). */
+export interface LandEntry { settle?: number; arable?: number; pasture?: number; woodland?: number; cost?: number }
+export const RING_MODES = ["auto", "circles", "terrain"] as const;
+export type RingMode = (typeof RING_MODES)[number];
+
+/** The hinterland on the map: ring mode, walking limits, village spacing, land usability and travel costs. */
+export interface MapSettings {
+  rings: RingMode;
+  /** auto: terrain when at least this share of the circle hinterland has terrain or biome from zones. */
+  coverage: number;
+  walkKm: number;
+  marketKm: number;
+  spacingKm: number;
+  rivers: { widthKm: number; cost: number };
+  roads: { widthKm: number; cost: number };
+  /** Keyed by environment value (terrain or biome); `default` for land no zone describes. */
+  land: Map<string, LandEntry>;
+}
+
 export interface PopulationProfile {
+  map: MapSettings;
   diets: Map<string, DietDef>;
   crops: Map<string, CropDef>;
   rotations: Map<string, RotationDef>;
@@ -100,6 +120,34 @@ modifiers:
   preserving-wards:   { label: Preserving wards, losses: "max 0.02" }
   blight:             { label: Blight, yield: ×0.4 }
   cursed-soil:        { label: Cursed soil, yield: ×0.6, secret: true }
+
+# The hinterland on the map (POPULATION.md §5). land: the share of each kind of land each use can take
+# (settle: built-up and gardens), and cost: how hard it is to cross. Keys are terrain or biome values;
+# a value's parents count too (high-mountains uses mountains). Where terrain and biome both say
+# something, the stricter share and the higher cost win.
+map:
+  rings: auto               # auto, circles or terrain
+  terrain-coverage: 0.8     # auto: terrain rings when this share of the land is described by zones
+  walk-km: 4.5              # a farmer's walk out to the fields
+  market-km: 12             # a half day's cart ride to market
+  village-spacing-km: 8     # suggested satellite villages keep this far apart
+  rivers: { width-km: 1, cost: 0.35 }
+  roads:  { width-km: 0.5, cost: 0.5 }
+  land:
+    default:   { settle: 1, arable: 0.85, pasture: 0.9, woodland: 1, cost: 1 }
+    farmland:  { arable: 1 }
+    plains:    { arable: 0.9 }
+    steppe:    { arable: 0.5, pasture: 1 }
+    rough:     { arable: 0.5, pasture: 0.8, cost: 1.5 }
+    hills:     { arable: 0.6, pasture: 0.9, cost: 1.4 }
+    mountains: { settle: 0.2, arable: 0.05, pasture: 0.4, woodland: 0.5, cost: 3 }
+    wet:       { settle: 0.2, arable: 0.1, pasture: 0.4, woodland: 0.3, cost: 2.5 }
+    ice:       { settle: 0, arable: 0, pasture: 0.05, woodland: 0, cost: 4 }
+    sand:      { settle: 0.3, arable: 0.05, pasture: 0.15, woodland: 0, cost: 2 }
+    forest:    { arable: 0.3, pasture: 0.4, woodland: 1, cost: 1.5 }
+    grassland: { arable: 0.8, pasture: 1 }
+    wetland:   { settle: 0.2, arable: 0.1, pasture: 0.4, cost: 2.5 }
+    alpine:    { settle: 0.2, arable: 0.02, pasture: 0.5, cost: 3 }
 `;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -160,7 +208,7 @@ function readValues(d: any, where: string, errors: string[]): Record<string, num
 
 export function parsePopulationProfile(text: string | null | undefined): PopulationProfile {
   const starter = text === null || text === undefined;
-  const p: PopulationProfile = { diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), defaults: {}, starter, errors: [] };
+  const p: PopulationProfile = { map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), defaults: {}, starter, errors: [] };
   let raw: any;
   try { raw = parseYaml(starter ? STARTER_POPULATION : text) ?? {}; } catch (e) { p.errors.push("population.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return p; }
   if (!raw || typeof raw !== "object") return p;
@@ -190,8 +238,45 @@ export function parsePopulationProfile(text: string | null | undefined): Populat
     }
     return { id, label: label(d.label, id), ops, secret: d.secret === true };
   });
+  if (raw.map !== undefined) readMapSettings(raw.map, p.map, E);
   for (const [where, ref, map] of [["defaults", p.defaults.diet, p.diets], ["defaults", p.defaults.rotation, p.rotations], ["defaults", p.defaults.tech, p.techs]] as const) {
     if (typeof ref === "string" && !map.has(ref)) E.push(`${where} names "${ref}", which the profile doesn't define`);
   }
   return p;
+}
+
+const defaultMap = (): MapSettings => ({
+  rings: "auto", coverage: 0.8, walkKm: 4.5, marketKm: 12, spacingKm: 8,
+  rivers: { widthKm: 1, cost: 0.35 }, roads: { widthKm: 0.5, cost: 0.5 },
+  land: new Map([["default", { settle: 1, arable: 0.85, pasture: 0.9, woodland: 1, cost: 1 }]]),
+});
+
+function readMapSettings(raw: any, m: MapSettings, E: string[]) {
+  if (!raw || typeof raw !== "object") { E.push("map should be a map of settings"); return; }
+  if (raw.rings !== undefined) {
+    if ((RING_MODES as readonly string[]).includes(raw.rings)) m.rings = raw.rings; else E.push(`map.rings should be one of ${RING_MODES.join(", ")}`);
+  }
+  m.coverage = shareOf(raw["terrain-coverage"], "terrain-coverage", "map", E) ?? m.coverage;
+  m.walkKm = posOf(raw["walk-km"], "walk-km", "map", E) ?? m.walkKm;
+  m.marketKm = posOf(raw["market-km"], "market-km", "map", E) ?? m.marketKm;
+  m.spacingKm = posOf(raw["village-spacing-km"], "village-spacing-km", "map", E) ?? m.spacingKm;
+  for (const k of ["rivers", "roads"] as const) {
+    const d = raw[k];
+    if (d === undefined) continue;
+    if (!d || typeof d !== "object") { E.push(`map.${k} should be { width-km, cost }`); continue; }
+    m[k] = { widthKm: posOf(d["width-km"], "width-km", `map.${k}`, E) ?? m[k].widthKm, cost: posOf(d.cost, "cost", `map.${k}`, E) ?? m[k].cost };
+  }
+  if (raw.land !== undefined) {
+    if (!raw.land || typeof raw.land !== "object" || Array.isArray(raw.land)) { E.push("map.land should map terrain or biome values to shares"); return; }
+    for (const [id, d] of Object.entries<any>(raw.land)) {
+      const where = `map.land.${id}`;
+      if (!d || typeof d !== "object") { E.push(`${where} should be a map like { arable: 0.5, cost: 2 }`); continue; }
+      const e: LandEntry = {};
+      for (const k of ["settle", "arable", "pasture", "woodland"] as const) { const v = shareOf(d[k], k, where, E); if (v !== undefined) e[k] = v; }
+      const c = posOf(d.cost, "cost", where, E);
+      if (c !== undefined) e.cost = c;
+      for (const k of Object.keys(d)) if (!["settle", "arable", "pasture", "woodland", "cost"].includes(k)) E.push(`${where}: "${k}" isn't one of settle, arable, pasture, woodland, cost`);
+      m.land.set(id, id === "default" ? { ...m.land.get("default"), ...e } : e);
+    }
+  }
 }

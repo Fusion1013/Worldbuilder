@@ -63,3 +63,31 @@ modifiers:
   preserving-wards:   { label: Preserving wards, losses: "max 0.02" }
   blight:             { label: Blight, yield: ×0.4 }
   cursed-soil:        { label: Cursed soil, yield: ×0.6, secret: true }
+
+# The hinterland on the map (POPULATION.md §5). land: the share of each kind of land each use can take
+# (settle: built-up and gardens), and cost: how hard it is to cross. Keys are terrain or biome values;
+# a value's parents count too (high-mountains uses mountains). Where terrain and biome both say
+# something, the stricter share and the higher cost win.
+map:
+  rings: auto               # auto, circles or terrain
+  terrain-coverage: 0.8     # auto: terrain rings when this share of the land is described by zones
+  walk-km: 4.5              # a farmer's walk out to the fields
+  market-km: 12             # a half day's cart ride to market
+  village-spacing-km: 8     # suggested satellite villages keep this far apart
+  rivers: { width-km: 1, cost: 0.35 }
+  roads:  { width-km: 0.5, cost: 0.5 }
+  land:
+    default:   { settle: 1, arable: 0.85, pasture: 0.9, woodland: 1, cost: 1 }
+    farmland:  { arable: 1 }
+    plains:    { arable: 0.9 }
+    steppe:    { arable: 0.5, pasture: 1 }
+    rough:     { arable: 0.5, pasture: 0.8, cost: 1.5 }
+    hills:     { arable: 0.6, pasture: 0.9, cost: 1.4 }
+    mountains: { settle: 0.2, arable: 0.05, pasture: 0.4, woodland: 0.5, cost: 3 }
+    wet:       { settle: 0.2, arable: 0.1, pasture: 0.4, woodland: 0.3, cost: 2.5 }
+    ice:       { settle: 0, arable: 0, pasture: 0.05, woodland: 0, cost: 4 }
+    sand:      { settle: 0.3, arable: 0.05, pasture: 0.15, woodland: 0, cost: 2 }
+    forest:    { arable: 0.3, pasture: 0.4, woodland: 1, cost: 1.5 }
+    grassland: { arable: 0.8, pasture: 1 }
+    wetland:   { settle: 0.2, arable: 0.1, pasture: 0.4, cost: 2.5 }
+    alpine:    { settle: 0.2, arable: 0.02, pasture: 0.5, cost: 3 }

@@ -54,6 +54,8 @@ interface Props {
   highlight?: string | null;
   /** Distribution notes whose ranges are drawn (GEOGRAPHY.md §9.1), with their colors. */
   ranges?: { path: string; color: string }[];
+  /** More buttons for the map tools bar, outside edit mode (the hinterland toggle). */
+  extraTools?: React.ReactNode;
   // ---- edit mode (MAP-EDITOR.md §5)
   editMode?: boolean;
   onEditMode?: (on: boolean) => void;
@@ -654,6 +656,7 @@ export function MapEditor(p: Props) {
         {!p.editMode && inspectButton}
         {!p.editMode && <button className={tool.kind === "measure" ? "on" : ""} title="Measure distances (M)" aria-pressed={tool.kind === "measure"}
           onClick={() => p.setTool(tool.kind === "measure" ? { kind: "none" } : { kind: "measure" })}>📏 Measure</button>}
+        {!p.editMode && p.extraTools}
         {p.onEditMode && <button className={p.editMode ? "on" : ""} aria-pressed={!!p.editMode} data-testid="edit-mode"
           title="Edit mode: select and reshape features, draw new ones, paint map art (E)" onClick={() => p.onEditMode!(!p.editMode)}>✎ {p.editMode ? "Editing" : "Edit"}</button>}
         <button onClick={p.onChecks} title="Region borders and history contradictions" className={p.checks ? "warn" : ""}>Checks{p.checks ? ` (${p.checks})` : ""}</button>

@@ -144,7 +144,7 @@ test("unknown names and odd shares become hints", () => {
 });
 
 test("modifiers combine in order: add, multiply, caps, set", () => {
-  const p = parsePopulationProfile(STARTER_POPULATION + "  a: { yield: ×2 }\n  b: { yield: +0.5 }\n  c: { yield: max 2.5 }\n");
+  const p = parsePopulationProfile(STARTER_POPULATION.replace("\n# The hinterland on the map", "  a: { yield: ×2 }\n  b: { yield: +0.5 }\n  c: { yield: max 2.5 }\n\n# The hinterland on the map"));
   const c = resolveCoefficients(p, { values: {}, choices: {}, modifiers: ["a", "b", "c"], yieldMod: 1.1 });
   const y = c.values.get("yield")!;
   // (1 + 0.5) × 2 × 1.1 = 3.3, capped at 2.5

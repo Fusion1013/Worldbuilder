@@ -18,6 +18,8 @@ interface Props {
   selected: string | null;
   onSelect: (path: string) => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
+  /** Show the subject's rings on the map. */
+  onShowRings?: (path: string) => void;
 }
 
 type Direction = "land" | "capacity";
@@ -80,7 +82,7 @@ function RingDiagram({ r }: { r: PopulationResult }) {
 }
 const niceKm = (max: number) => [1, 2, 5, 10, 20, 50, 100].find((x) => x >= max / 3) ?? 100;
 
-export function PopulationCalc({ vault, version, cursor, selected, onSelect, run }: Props) {
+export function PopulationCalc({ vault, version, cursor, selected, onSelect, run, onShowRings }: Props) {
   const subjects = useMemo(() => populationNotes(vault), [vault, version]);
   const fromSelected = selected && vault.get(selected) && populationKind(vault, vault.get(selected)!) ? selected : null;
   const [subjectRaw, setSubject] = useState<string | null>(fromSelected);
@@ -190,6 +192,7 @@ export function PopulationCalc({ vault, version, cursor, selected, onSelect, run
           <button className={direction === "capacity" ? "on" : ""} onClick={() => setDirection("capacity")} data-testid="dir-capacity">Land → population</button>
         </div>
         <span className="muted">{cursor === null ? "No date" : `At ${vault.calendars.format(Math.floor(cursor))}`}</span>
+        {note && kind === "settlement" && note.place && onShowRings && <button onClick={() => onShowRings(note.path)} data-testid="calc-show-rings" title="The rings on the map, as circles or over the terrain">🌾 Show on map</button>}
       </div>
       {p.errors.length > 0 && (
         <div className="banner warn slim">{p.errors.map((e) => `population.yaml: ${e}`).join(" · ")}</div>
