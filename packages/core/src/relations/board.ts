@@ -9,7 +9,7 @@ import type { Cursor } from "../time.ts";
 import type { Vault } from "../vault.ts";
 import { compileQuery } from "../query.ts";
 import type { Relation, RelationNode } from "./graph.ts";
-import { LAYOUTS, type LayoutGraph, type LayoutName, type Positions } from "./layout.ts";
+import { isFamilyGraph, LAYOUTS, type LayoutGraph, type LayoutName, type Positions } from "./layout.ts";
 
 export const BOARD_FILE_KEY = "board-file";
 export const isBoardFile = (p: string) => /\.board\.json$/i.test(p);
@@ -44,13 +44,23 @@ export interface BoardSettings {
   isolated: boolean;
   /** Network: allies closer, enemies apart. */
   valencePull: boolean;
+  /** Keep what has ended by the date: the dead and past relations stay, drawn as ended (family trees). */
+  past: boolean;
+  /** Family: rows by generation, or by birth year (the time cursor is a line across the tree). */
+  axis: "generations" | "time";
+  /** Family: linked copies of people drawn far from their own parents. */
+  copies: boolean;
+  /** Only this person's ancestors and descendants (and their partners). */
+  bloodline?: string;
   errors: string[];
 }
 
 export const DEFAULT_BOARD: BoardSettings = {
   scope: "", kinds: [], hideKinds: [], layout: "auto", mode: "auto", card: "auto", cardFields: [],
-  labels: true, mentions: false, ghosts: false, placeholders: true, isolated: false, valencePull: true, errors: [],
+  labels: true, mentions: false, ghosts: false, placeholders: true, isolated: false, valencePull: true,
+  past: false, axis: "generations", copies: true, errors: [],
 };
+export const AXES = ["generations", "time"] as const;
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
 const list = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : String(v).split(","))
@@ -82,6 +92,10 @@ export function boardSettings(n: NoteRecord | Record<string, unknown>): BoardSet
   s.placeholders = bool(d.placeholders, true);
   s.isolated = bool(d.isolated, false);
   s.valencePull = bool(d["valence-pull"], true);
+  s.past = bool(d.past, false);
+  s.axis = pick("axis", AXES, "generations");
+  s.copies = bool(d.copies, true);
+  s.bloodline = str(d.bloodline) || undefined;
   return s;
 }
 
@@ -91,6 +105,8 @@ export interface BoardFile {
   /** Pinned node centres, by node id (a note path or a placeholder id). */
   pins: Positions;
   viewport?: { x: number; y: number; k: number };
+  /** People whose descendants are folded away ("+12 descendants"). */
+  collapsed?: string[];
 }
 
 export function parseBoardFile(text: string | null): { file: BoardFile; errors: string[] } {
@@ -107,6 +123,7 @@ export function parseBoardFile(text: string | null): { file: BoardFile; errors: 
   }
   const v = raw?.viewport;
   if (v && [v.x, v.y, v.k].every((x) => typeof x === "number" && Number.isFinite(x)) && v.k > 0) file.viewport = { x: v.x, y: v.y, k: v.k };
+  if (Array.isArray(raw?.collapsed)) file.collapsed = raw.collapsed.filter((x: unknown): x is string => typeof x === "string");
   return { file, errors };
 }
 
@@ -116,6 +133,7 @@ export function writeBoardFile(f: BoardFile): string {
   const pins = Object.fromEntries(Object.entries(f.pins).sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, [r1(p.x), r1(p.y)]]));
   const out: Record<string, unknown> = { version: 1, pins };
   if (f.viewport) out.viewport = { x: r1(f.viewport.x), y: r1(f.viewport.y), k: Math.round(f.viewport.k * 1000) / 1000 };
+  if (f.collapsed?.length) out.collapsed = [...new Set(f.collapsed)].sort();
   return JSON.stringify(out, null, 2) + "\n";
 }
 
@@ -145,6 +163,18 @@ export interface BoardNode {
   lines: { key: string; text: string }[];
   /** Relations to notes outside the board. */
   outside: number;
+  /** Its house (a cluster relation: member of). */
+  group?: { id: string; title: string };
+  /** Start (birth) day. */
+  born?: number;
+  /** Ended (died) by the board's date: drawn desaturated, with †. */
+  ended?: boolean;
+  /** ♂ or ♀, from `sex`. */
+  sex?: string;
+  /** Has led or held something (👑), and what; `now` if at the board's date. */
+  crown?: { what: string; now: boolean };
+  /** Descendants folded away under this card. */
+  folded?: number;
   w: number;
   h: number;
 }
@@ -167,6 +197,10 @@ export interface BoardEdge {
   secret: boolean;
   derived: boolean;
   mention?: boolean;
+  /** Over by the board's date (with `past`): drawn faded. */
+  ended?: boolean;
+  /** marriage, betrothal, affair: the kind's union word. */
+  unionKind?: string;
   role: "descent" | "hierarchy" | "union" | "cluster" | "none";
   rel?: Relation;
 }
@@ -181,6 +215,8 @@ export interface BoardData {
   /** The query didn't compile. */
   scopeError?: string;
   at: Cursor;
+  /** Mostly parents, children and partners: laid out as a family tree by auto. */
+  family: boolean;
 }
 
 export const MAX_BOARD_NODES = 700;
@@ -201,9 +237,14 @@ export const textWidth = (s: string, px = 12) => s.length * px * 0.58;
  * for, placeholders they lead to, and (optionally) mentions in text. Cards are sized here, so the
  * layout can run before anything is drawn.
  */
-export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra: string[] = [], match?: ((n: NoteRecord) => boolean) | null): BoardData {
+export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra: string[] = [], match?: ((n: NoteRecord) => boolean) | null, collapsed: string[] = []): BoardData {
   const t = s.time ? ((): Cursor => { const r = vault.calendars.parse(s.time!); return "error" in r ? cursor : r.from; })() : cursor;
-  const g = vault.relationGraph(t);
+  const now = vault.relationGraph(t);
+  // with `past`, every relation that began by the date (the timeless graph, cut at t)
+  const past = s.past && t !== null;
+  const g = past ? vault.relationGraph(null) : now;
+  const began = (e: Relation) => !past || e.since === undefined || e.since <= t!;
+  const startedBy = (n: NoteRecord) => !past || vault.time.noteTime(n).from <= t!;
   let scopeError: string | undefined;
   let test: (n: NoteRecord) => boolean = () => true;
   if (s.scope) {
@@ -224,7 +265,9 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
   const placeholders = new Map<string, RelationNode>();
   const onBoard = (n: RelationNode | undefined) => !!n && (n.path ? inScope.has(n.path) : s.placeholders);
   for (const e of g.edges) {
+    if (!began(e)) continue;
     const a = g.nodes.get(e.from), b = g.nodes.get(e.to);
+    if (past && [a, b].some((x) => x?.path && !startedBy(vault.get(x.path)!))) continue;
     const ina = onBoard(a), inb = onBoard(b);
     // placeholders and missing notes count only when they hang off a note in scope
     const aNote = !!a?.path, bNote = !!b?.path;
@@ -245,6 +288,7 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
       id: e.id, from: e.from, to: e.to, kind: e.kind, label: e.labelFrom, labelTo: e.labelTo, directed: !e.symmetric,
       category: e.category, color: k?.style.color ?? cat?.color, dash: k?.style.dash, width: k?.style.width,
       valence: e.valence, reasons: e.reasons, secret: e.secret, derived: e.derived, role: (k?.layout ?? "none") as BoardEdge["role"], rel: e,
+      ended: past && e.until !== undefined && e.until < t!, unionKind: k?.unionKind,
     });
   }
   if (s.mentions) {
@@ -264,10 +308,62 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
       }
     }
   }
+  // a bloodline: the person's ancestors and descendants, and their partners
+  let shown = edges;
+  if (s.bloodline) {
+    const m = /\[\[([^\]|#]+)/.exec(s.bloodline);
+    const root = vault.resolve((m ? m[1] : s.bloodline).trim());
+    if (root) {
+      const up = new Map<string, string[]>(), down = new Map<string, string[]>();
+      for (const e of edges) if (e.role === "descent") { (down.get(e.from) ?? down.set(e.from, []).get(e.from)!).push(e.to); (up.get(e.to) ?? up.set(e.to, []).get(e.to)!).push(e.from); }
+      const walk = (start: string, next: Map<string, string[]>) => { const out = new Set<string>([start]); const q = [start]; for (let h = 0; h < q.length; h++) for (const x of next.get(q[h]) ?? []) if (!out.has(x)) { out.add(x); q.push(x); } return out; };
+      const desc = walk(root, down), keep = new Set([...walk(root, up), ...desc]);
+      for (const e of edges) if (e.role === "union") { if (desc.has(e.from)) keep.add(e.to); if (desc.has(e.to)) keep.add(e.from); }
+      shown = edges.filter((e) => keep.has(e.from) && keep.has(e.to));
+    }
+  }
+  // folded descendants: everyone below a collapsed card, and partners who are only there through them
+  const folded = new Map<string, number>();
+  if (collapsed.length) {
+    const down = new Map<string, string[]>();
+    for (const e of shown) if (e.role === "descent") (down.get(e.from) ?? down.set(e.from, []).get(e.from)!).push(e.to);
+    const gone = new Set<string>();
+    const fold = new Set(collapsed);
+    for (const c of collapsed) {
+      const seen = new Set<string>(), q = [...(down.get(c) ?? [])];
+      for (let h = 0; h < q.length; h++) { if (seen.has(q[h]) || q[h] === c) continue; seen.add(q[h]); q.push(...(down.get(q[h]) ?? [])); }
+      if (seen.size) folded.set(c, seen.size);
+      for (const x of seen) if (!fold.has(x)) gone.add(x);
+    }
+    for (let changed = true; changed;) {
+      changed = false;
+      const nb = new Map<string, Set<string>>();
+      for (const e of shown) { if (gone.has(e.from) && gone.has(e.to)) continue; (nb.get(e.from) ?? nb.set(e.from, new Set()).get(e.from)!).add(e.to); (nb.get(e.to) ?? nb.set(e.to, new Set()).get(e.to)!).add(e.from); }
+      for (const [id, ns] of nb) if (!gone.has(id) && !fold.has(id) && [...ns].every((x) => gone.has(x))) { gone.add(id); changed = true; }
+    }
+    shown = shown.filter((e) => !gone.has(e.from) && !gone.has(e.to));
+  }
+  const family = isFamilyGraph({ edges: shown });
   // the nodes: notes in scope that exist (or ghosts), joined to something unless isolated ones are wanted
-  const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+  const linked = new Set(shown.flatMap((e) => [e.from, e.to]));
   const nodes: BoardNode[] = [];
-  const cardStyle = s.card === "auto" ? (inScope.size > 60 ? "compact" : "card") : s.card;
+  // compact cards when there will be many: count what is drawn, not what the scope took in
+  const drawn = s.isolated ? inScope.size : linked.size;
+  const cardStyle = s.card === "auto" ? (drawn > (family ? 400 : 60) ? "compact" : "card") : s.card;
+  const clusterOf = (id: string): BoardNode["group"] => {
+    const cs = g.of(id).filter((r) => r.rel.from === id && g.kind(r.rel.kind)?.layout === "cluster" && began(r.rel) && r.other.path);
+    if (!cs.length) return undefined;
+    const pick = cs.reduce((a, b) => ((b.rel.since ?? -Infinity) > (a.rel.since ?? -Infinity) ? b : a));
+    return { id: pick.other.id, title: pick.other.title };
+  };
+  const crownOf = (id: string): BoardNode["crown"] => {
+    const isCrown = (kind: string) => kind === "leads" || g.kind(kind)?.badge === "crown";
+    const at = now.of(id).find((r) => r.rel.from === id && isCrown(r.rel.kind));
+    if (at) return { what: `${at.rel.labelFrom} ${at.other.title}`, now: true };
+    const ever = vault.relationGraph(null).of(id).find((r) => r.rel.from === id && isCrown(r.rel.kind) && (t === null || r.rel.since === undefined || r.rel.since <= t));
+    return ever ? { what: `${ever.rel.labelFrom} ${ever.other.title}`, now: false } : undefined;
+  };
+  const SEX: Record<string, string> = { male: "♂", m: "♂", man: "♂", "♂": "♂", female: "♀", f: "♀", woman: "♀", "♀": "♀" };
   const make = (base: Omit<BoardNode, "w" | "h" | "lines" | "outside"> & { lines?: BoardNode["lines"] }): BoardNode => {
     const lines = base.lines ?? [];
     if (cardStyle === "compact") {
@@ -282,18 +378,28 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
     // a ghost (not there at the date) stays if it has relations at some other time
     const ghost = s.ghosts && t !== null && !vault.time.exists(n, t) && vault.relationGraph(null).of(path).some((r) => want(r.rel.kind) && r.rel.category !== "link");
     if (!linked.has(path) && !s.isolated && !ghost) continue;
-    const absent = t !== null && !vault.time.exists(n, t);
+    const nt = vault.time.noteTime(n);
+    const ended = t !== null && !!nt.end && t > nt.end.from;
+    const absent = t !== null && !vault.time.exists(n, t) && !(past && ended);
     if (absent && !s.ghosts) continue;
     const span = spanText(vault, n);
     const lines = cardStyle === "card" ? s.cardFields.filter((k) => n.data[k] !== undefined).map((k) => ({ key: k, text: clip(textOf(vault.time.valueAt(n, k, t)), 48) })).filter((l) => l.text) : [];
-    nodes.push(make({ id: path, title: n.title, path, type: n.type, absent, secret: vault.isSecret(n), subtitle: [span, n.type].filter(Boolean).join(" · "), lines }));
+    const sex = SEX[String(n.data.sex ?? "").trim().toLowerCase()];
+    const life = [sex, span].filter(Boolean).join(" ");
+    nodes.push(make({
+      id: path, title: n.title, path, type: n.type, absent, secret: vault.isSecret(n), lines,
+      subtitle: family ? life || undefined : [life, n.type].filter(Boolean).join(" · "),
+      group: clusterOf(path), born: nt.start?.from, ended: ended || undefined, sex, crown: crownOf(path), folded: folded.get(path),
+    }));
   }
   const present = new Set(nodes.map((n) => n.id));
   for (const p of placeholders.values()) {
+    if (!linked.has(p.id)) continue;
     nodes.push(make({ id: p.id, title: p.title, placeholder: p.placeholder, missing: p.missing, subtitle: p.placeholder ? "no note yet" : "missing note" }));
     present.add(p.id);
   }
-  let kept = edges.filter((e) => present.has(e.from) && present.has(e.to));
+  for (const n of nodes) if (folded.has(n.id)) n.folded = folded.get(n.id);
+  let kept = shown.filter((e) => present.has(e.from) && present.has(e.to));
   let capped = false;
   let finalNodes = nodes;
   if (nodes.length > MAX_BOARD_NODES) {
@@ -305,7 +411,7 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
     capped = true;
   }
   finalNodes.sort((a, b) => a.id.localeCompare(b.id));
-  return { nodes: finalNodes, edges: kept, kindCounts, capped, scopeError, at: t };
+  return { nodes: finalNodes, edges: kept, kindCounts, capped, scopeError, at: t, family };
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -323,7 +429,10 @@ function spanText(vault: Vault, n: NoteRecord): string {
 /** The board as a layout graph (sizes and edges only). */
 export function layoutGraphOf(d: BoardData): LayoutGraph {
   return {
-    nodes: d.nodes.map((n) => ({ id: n.id, w: n.w, h: n.h })),
-    edges: d.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, role: e.role, directed: e.directed, valence: e.valence })),
+    nodes: d.nodes.map((n) => ({ id: n.id, w: n.w, h: n.h, group: n.group?.id, t: n.born })),
+    edges: d.edges.map((e) => ({
+      id: e.id, from: e.from, to: e.to, role: e.role, directed: e.directed, valence: e.valence,
+      order: e.rel?.order, unionKind: e.unionKind, derived: e.derived || undefined,
+    })),
   };
 }

@@ -42,8 +42,8 @@ test("board settings: defaults, lists and mistakes", () => {
   assert.equal(s.labels, false);
   assert.equal(s.time, "1374");
   assert.equal(s.placeholders, true);
-  assert.deepEqual(s.errors, ['layout: "spiral" isn\'t one of auto, network, layered, circle']);
-  assert.deepEqual({ ...boardSettings({}), errors: [] }, { ...DEFAULT_BOARD, time: undefined });
+  assert.deepEqual(s.errors, ['layout: "spiral" isn\'t one of auto, family, network, layered, circle']);
+  assert.deepEqual({ ...boardSettings({}), errors: [] }, { ...DEFAULT_BOARD, time: undefined, bloodline: undefined });
 });
 
 test("board file: pins and viewport round-trip; bad pins are reported", () => {

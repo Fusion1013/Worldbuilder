@@ -3,7 +3,7 @@ icon: link
 color: "#5c677d"
 fields:
   scope: { type: text }
-  layout: { type: enum, values: [ auto, network, layered, circle ] }
+  layout: { type: enum, values: [ auto, family, network, layered, circle ] }
   mode: { type: enum, values: [ auto, map, matrix, timeline, free ] }
   card: { type: enum, values: [ auto, card, compact ] }
   time: { type: date }
@@ -13,3 +13,7 @@ fields:
   placeholders: { type: bool }
   isolated: { type: bool }
   valence-pull: { type: bool }
+  past: { type: bool }
+  axis: { type: enum, values: [ generations, time ] }
+  copies: { type: bool }
+  bloodline: { type: link, target: [ character ] }

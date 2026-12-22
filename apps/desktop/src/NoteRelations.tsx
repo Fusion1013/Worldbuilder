@@ -3,7 +3,7 @@
  * relationship notes and derived ones (siblings), grouped by category and read from this note's
  * side ("child of Prince Aldwin", "married to Lady Maren").
  */
-import type { Cursor, NoteRecord, RelationView, Vault } from "@worldbuilder/core";
+import { inLaws, type Cursor, type NoteRecord, type RelationView, type Vault } from "@worldbuilder/core";
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 
@@ -26,6 +26,7 @@ export function NoteRelations({ vault, note, cursor, onOpen }: { vault: Vault; n
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
   });
   const year = (t: number) => vault.calendars.format(t, "year");
+  const laws = inLaws(g, note.path);
   // a relationship note: the relations it states, between whom
   if (vault.schemas.isA(note.type, "relationship")) {
     const stated = g.edges.filter((e) => e.sources.some((x) => x.kind === "note" && x.path === note.path));
@@ -84,6 +85,20 @@ export function NoteRelations({ vault, note, cursor, onOpen }: { vault: Vault; n
           </div>
         );
       })}
+      {laws.length > 0 && (
+        <div className="rel-group" data-testid="rel-inlaws">
+          <h4><span className="rel-dot" style={{ background: vault.relations.categories.get("family")?.color ?? "var(--muted)" }} />In-laws</h4>
+          {laws.map((l) => (
+            <div key={l.other.id} className="time-row rel-row derived" data-testid="relation" title={`Derived: through ${l.via.title}`}>
+              <span className="rel">{l.label}</span>
+              {l.other.path
+                ? <button className="link" onClick={() => onOpen(l.other.path!)}>{l.other.title}</button>
+                : <span className={"link unresolved" + (l.other.placeholder ? " placeholder" : "")}>{l.other.title}</span>}
+              <span className="muted">through {l.via.title}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

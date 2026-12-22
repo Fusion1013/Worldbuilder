@@ -6,12 +6,23 @@
  * - **layered**: a Sugiyama layout (layers from hierarchy and descent kinds, barycenter ordering).
  * - **circle**: nodes on a circle, in the order with the fewest crossing chords.
  * - **auto**: tries the ones that fit and keeps the best score.
+ * - **family**: generations, unions and genealogy lines ([family.ts](family.ts)).
  *
  * Every result is scored on the same measures (§6.2): node overlaps, edges running under cards,
  * edge crossings, and edge length spread.
  */
 
-export interface LayoutNode { id: string; w: number; h: number }
+import { layoutFamily, type FamilyInfo } from "./family.ts";
+
+export interface LayoutNode {
+  id: string;
+  w: number;
+  h: number;
+  /** A cluster it belongs to (a house): family layouts keep a group's families together. */
+  group?: string;
+  /** Its start (birth) day, for the family layout's time axis. */
+  t?: number;
+}
 export interface LayoutEdge {
   id: string;
   from: string;
@@ -21,6 +32,12 @@ export interface LayoutEdge {
   directed?: boolean;
   /** -3..3: allies pulled together, enemies pushed apart (network, with `valencePull`). */
   valence?: number;
+  /** Birth order of a child (descent edges). */
+  order?: number;
+  /** marriage, betrothal or affair (union edges). */
+  unionKind?: string;
+  /** Derived from other relations (siblings): implied by the layout, not laid out. */
+  derived?: boolean;
 }
 export interface LayoutGraph { nodes: LayoutNode[]; edges: LayoutEdge[] }
 
@@ -29,7 +46,7 @@ export type XY = { x: number; y: number };
 /** Node centres. */
 export type Positions = Record<string, XY>;
 
-export const LAYOUTS = ["auto", "network", "layered", "circle"] as const;
+export const LAYOUTS = ["auto", "family", "network", "layered", "circle"] as const;
 export type LayoutName = (typeof LAYOUTS)[number];
 
 export interface LayoutOptions {
@@ -43,6 +60,10 @@ export interface LayoutOptions {
   valencePull?: boolean;
   /** Space between cards. */
   gap?: number;
+  /** Family: rows by generation, or by birth year. */
+  axis?: "generations" | "time";
+  /** Family: linked copies of people drawn far from their own parents. */
+  copies?: boolean;
 }
 
 export interface LayoutScore {
@@ -54,7 +75,24 @@ export interface LayoutScore {
   total: number;
 }
 
-export interface LayoutResult { layout: Exclude<LayoutName, "auto">; positions: Positions; score: LayoutScore; ms: number }
+export interface LayoutResult {
+  layout: Exclude<LayoutName, "auto">;
+  positions: Positions;
+  score: LayoutScore;
+  ms: number;
+  /** Edges drawn as polylines (the family layout's genealogy lines), by edge id. */
+  routes?: Record<string, XY[]>;
+  /** Family: unions, linked copies, the time axis. */
+  family?: FamilyInfo;
+}
+
+/** A family graph: mostly parents, children and partners. Auto lays it out as a family tree. */
+export function isFamilyGraph(g: { edges: Pick<LayoutEdge, "role" | "derived">[] }): boolean {
+  const es = g.edges.filter((e) => !e.derived);
+  const descent = es.filter((e) => e.role === "descent").length;
+  const union = es.filter((e) => e.role === "union").length;
+  return descent > 0 && descent + union >= es.length * 0.35;
+}
 
 // ---------------------------------------------------------------- geometry and scoring
 
@@ -95,7 +133,8 @@ function pairs(g: LayoutGraph, ids: Set<string>): [string, string][] {
   return out;
 }
 
-export function scoreLayout(g: LayoutGraph, pos: Positions): LayoutScore {
+export function scoreLayout(g: LayoutGraph, pos: Positions, routes?: Record<string, XY[]>): LayoutScore {
+  if (routes) return scoreRouted(g, pos, routes);
   const ids = new Set(g.nodes.map((n) => n.id));
   const P = pairs(g, ids);
   let crossings = 0, nodeOverlaps = 0, edgeOverlaps = 0;
@@ -119,6 +158,45 @@ export function scoreLayout(g: LayoutGraph, pos: Positions): LayoutScore {
     }
   }
   const lens = P.map(([a, b]) => Math.hypot(pos[a].x - pos[b].x, pos[a].y - pos[b].y));
+  const mean = lens.reduce((s, x) => s + x, 0) / (lens.length || 1);
+  const sd = Math.sqrt(lens.reduce((s, x) => s + (x - mean) ** 2, 0) / (lens.length || 1));
+  const lengthSpread = mean ? sd / mean : 0;
+  return { crossings, nodeOverlaps, edgeOverlaps, lengthSpread, total: crossings * 10 + edgeOverlaps * 8 + nodeOverlaps * 50 + lengthSpread * 2 };
+}
+
+/** The score when some edges are polylines: each distinct line once, segment by segment. */
+function scoreRouted(g: LayoutGraph, pos: Positions, routes: Record<string, XY[]>): LayoutScore {
+  const ids = new Set(g.nodes.map((n) => n.id));
+  const paths: { segs: [XY, XY][]; ends: Set<string>; len: number }[] = [];
+  const seen = new Set<string>();
+  for (const e of g.edges) {
+    if (e.derived || e.from === e.to || !ids.has(e.from) || !ids.has(e.to)) continue;
+    const r = routes[e.id];
+    const pts = r ?? [pos[e.from], pos[e.to]];
+    const key = r ? JSON.stringify(r) : e.from < e.to ? `${e.from}\n${e.to}` : `${e.to}\n${e.from}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const segs: [XY, XY][] = [];
+    let len = 0;
+    for (let i = 0; i + 1 < pts.length; i++) { segs.push([pts[i], pts[i + 1]]); len += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y); }
+    paths.push({ segs, ends: new Set([e.from, e.to]), len });
+  }
+  let crossings = 0, nodeOverlaps = 0, edgeOverlaps = 0;
+  for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) {
+    const a = paths[i], b = paths[j];
+    if ([...a.ends].some((x) => b.ends.has(x))) continue;
+    for (const [p, q] of a.segs) for (const [r, s] of b.segs) if (segmentsCross(p, q, r, s)) crossings++;
+  }
+  const nodes = g.nodes.filter((n) => pos[n.id]);
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    const a = nodes[i], b = nodes[j], pa = pos[a.id], pb = pos[b.id];
+    if (Math.abs(pa.x - pb.x) < (a.w + b.w) / 2 && Math.abs(pa.y - pb.y) < (a.h + b.h) / 2) nodeOverlaps++;
+  }
+  for (const p of paths) for (const n of nodes) {
+    if (p.ends.has(n.id)) continue;
+    if (p.segs.some(([a, b]) => segmentHitsBox(a, b, pos[n.id], n.w * 0.9, n.h * 0.9))) edgeOverlaps++;
+  }
+  const lens = paths.map((p) => p.len);
   const mean = lens.reduce((s, x) => s + x, 0) / (lens.length || 1);
   const sd = Math.sqrt(lens.reduce((s, x) => s + (x - mean) ** 2, 0) / (lens.length || 1));
   const lengthSpread = mean ? sd / mean : 0;
@@ -504,16 +582,19 @@ export function runLayout(g: LayoutGraph, o: LayoutOptions): LayoutResult {
   const ids = new Set(g.nodes.map((n) => n.id));
   const livePins = Object.fromEntries(Object.entries(pins).filter(([id]) => ids.has(id)));
   const opts = { ...o, pins: livePins };
-  const run = (name: Exclude<LayoutName, "auto">) => {
+  const run = (name: Exclude<LayoutName, "auto">): Omit<LayoutResult, "ms"> => {
+    if (name === "family") { const r = layoutFamily(g, opts); return { layout: name, positions: r.positions, score: r.score, routes: r.routes, family: r.family }; }
     const p = name === "network" ? layoutNetwork(g, opts) : name === "layered" ? layoutLayered(g, opts) : layoutCircle(g, opts);
     return { layout: name, positions: p, score: scoreLayout(g, p) };
   };
   let res: Omit<LayoutResult, "ms">;
   if (o.layout !== "auto") res = run(o.layout);
+  else if (isFamilyGraph(g)) res = run("family");
   else {
-    const hier = g.edges.filter((e) => e.role === "descent" || e.role === "hierarchy").length;
+    const plain = { ...g, edges: g.edges.filter((e) => !e.derived) };
+    const hier = plain.edges.filter((e) => e.role === "descent" || e.role === "hierarchy").length;
     const tries: Exclude<LayoutName, "auto">[] = ["network"];
-    if (hier >= Math.max(1, g.edges.length * 0.3)) tries.push("layered");
+    if (hier >= Math.max(1, plain.edges.length * 0.3)) tries.push("layered");
     if (g.nodes.length <= 12 && g.edges.length) tries.push("circle");
     // stable re-layout: keep the layout the previous run chose rather than jumping between kinds
     const results = tries.map(run);

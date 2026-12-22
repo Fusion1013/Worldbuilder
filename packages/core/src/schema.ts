@@ -481,6 +481,8 @@ fields:
   parents: { type: links, target: [ character ], relation: "child of", kind: parent, inverse: true }
   spouse: { type: links, target: [ character ], relation: "married to", kind: spouse, temporal: step }
   lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
+  sex: { type: enum, values: [ male, female ] }
+  birth-order: { type: number }
 `,
   faction: `name: Faction
 icon: banner
@@ -517,7 +519,7 @@ icon: link
 color: "#5c677d"
 fields:
   scope: { type: text }
-  layout: { type: enum, values: [ auto, network, layered, circle ] }
+  layout: { type: enum, values: [ auto, family, network, layered, circle ] }
   mode: { type: enum, values: [ auto, map, matrix, timeline, free ] }
   card: { type: enum, values: [ auto, card, compact ] }
   time: { type: date }
@@ -527,6 +529,10 @@ fields:
   placeholders: { type: bool }
   isolated: { type: bool }
   valence-pull: { type: bool }
+  past: { type: bool }
+  axis: { type: enum, values: [ generations, time ] }
+  copies: { type: bool }
+  bloodline: { type: link, target: [ character ] }
 `,
   alliance: `name: Alliance
 extends: relationship

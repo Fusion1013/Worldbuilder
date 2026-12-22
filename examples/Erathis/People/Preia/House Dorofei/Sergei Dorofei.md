@@ -1,0 +1,9 @@
+---
+type: character
+tags: [ preia ]
+sex: male
+fc-date: "1359"
+faction: "[[House Dorofei]]"
+parents: [ "[[Grigori Dorofei]]", "[[Manya Terenti]]" ]
+---
+

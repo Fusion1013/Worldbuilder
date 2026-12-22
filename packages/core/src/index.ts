@@ -38,6 +38,8 @@ export * from "./relations/registry.ts";
 export * from "./relations/graph.ts";
 export * from "./relations/layout.ts";
 export * from "./relations/board.ts";
+export * from "./relations/family.ts";
+export * from "./relations/kin.ts";
 export * from "./writing.ts";
 export * from "./population/profile.ts";
 export * from "./population/model.ts";

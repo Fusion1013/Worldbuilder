@@ -6,6 +6,12 @@ power:
   - "Military"
   - "Wrigord City Council"
   - "Landholding"
+leader: "[[Rodion Dorofei]]"
+leader@1328: "[[Erast Dorofei]]"
+leader@1341: "[[Mitya Dorofei]]"
+leader@1355: "[[Vanya Dorofei]]"
+leader@1369: "[[Anatoliy Dorofei]]"
+leader@1374: "[[Aleks Dorofei]]"
 allies:
   - "[[House Terenti]]"
   - "[[House Oxana]]"

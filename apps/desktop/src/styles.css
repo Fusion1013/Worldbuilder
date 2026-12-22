@@ -1365,3 +1365,32 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .bv-tip { max-width: 340px; pointer-events: none; font-size: 12.5px; }
 .bv-empty { position: absolute; top: 40%; left: 0; right: 0; text-align: center; pointer-events: none; }
 .bv-name { margin-right: 4px; }
+/* family boards (relations R3) */
+.bv-node.ended .bv-card { fill: var(--bg); }
+.bv-node.ended .bv-title, .bv-node.ended .bv-compact-title { fill: var(--muted); }
+.bv-node.ended .bv-stripe { opacity: .45; }
+.bv-title.crowned { fill: #e0b25c; }
+.bv-edge.ended path { opacity: .55; }
+.bv-union { fill: #e0b25c; stroke: var(--bg); stroke-width: 1.5; }
+.bv-union.affair { fill: var(--bg); stroke: #c678dd; stroke-width: 1.6; stroke-dasharray: 2 2; }
+.bv-union.dim { opacity: .15; }
+.bv-order { fill: var(--muted); font-size: 9.5px; pointer-events: none; }
+.bv-copy { cursor: pointer; }
+.bv-copy rect { fill: transparent; stroke: var(--muted); stroke-dasharray: 5 4; }
+.bv-copy:hover rect { stroke: #e0b25c; }
+.bv-copy .bv-title { fill: var(--muted); font-weight: 500; font-style: italic; }
+.bv-hulls rect { fill: hsl(var(--hue) 45% 55% / .07); stroke: hsl(var(--hue) 45% 60% / .35); }
+.bv-hulls text { fill: hsl(var(--hue) 45% 70% / .8); font-size: 10.5px; font-weight: 600; letter-spacing: .03em; pointer-events: none; }
+.bv-ticks line { stroke: var(--line); stroke-dasharray: 2 6; }
+.bv-ticks text { fill: var(--muted); font-size: 11px; }
+.bv-now line { stroke: #e0b25c; stroke-dasharray: 6 4; opacity: .7; }
+.bv-now text { fill: #e0b25c; }
+.bv-fold { cursor: pointer; }
+.bv-fold rect { fill: #2b3138; stroke: var(--line); }
+.bv-fold text { fill: var(--muted); font-size: 10px; }
+.bv-fold:hover rect { stroke: #e0b25c; }
+.bv-kin { display: flex; flex-direction: column; gap: 4px; }
+.bv-kin-buttons { display: flex; flex-wrap: wrap; gap: 3px; }
+.bv-kin-buttons button { padding: 1px 6px; font-size: 11.5px; }
+.bv-family select { margin-left: 4px; }
+.board-view:focus { outline: none; }
