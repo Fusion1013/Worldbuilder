@@ -23,7 +23,7 @@
  * prefixed with an abundance like `[rare]`), minus its `not-found-in`, plus its own area shape,
  * and all of it only in its `seasons`, if it lists any.
  */
-import { compileQuery, KEYWORDS, lex, parseBoolean, QueryError, TokStream, type Predicate, type Tok } from "./query.ts";
+import { closestWord as closest, compileQuery, KEYWORDS, lex, parseBoolean, QueryError, TokStream, type Predicate, type Tok } from "./query.ts";
 import { difference, inShape, intersection, shapeArea, strokeArea, union, type Line, type MultiPoly, type Pt, type Shape } from "./geometry.ts";
 import { yearPointAt, yearPointId, yearPoints, type YearPoint } from "./almanac/seasons.ts";
 import { compareValues, isAValue, knownValue, suggestValue } from "./environment.ts";
@@ -225,20 +225,6 @@ const LATER: Record<string, string> = {
   cell: "cell terms aren't supported yet; use within [[…]] or a zone",
 };
 const TIME_WORDS = new Set(["active", "between", "during", "before", "after", "recurring", "occurring"]);
-
-function editDistance(a: string, b: string): number {
-  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let prev = row[0]; row[0] = i;
-    for (let k = 1; k <= b.length; k++) { const tmp = row[k]; row[k] = Math.min(row[k] + 1, row[k - 1] + 1, prev + (a[i - 1] === b[k - 1] ? 0 : 1)); prev = tmp; }
-  }
-  return row[b.length];
-}
-const closest = (w: string, words: string[]) => {
-  let best: string | undefined, bd = Infinity;
-  for (const c of words) { const d = editDistance(w.toLowerCase(), c.toLowerCase()); if (d < bd) { bd = d; best = c; } }
-  return best !== undefined && bd <= Math.max(1, Math.floor(w.length / 3)) ? best : undefined;
-};
 
 const compiledCache = new WeakMap<Vault, { version: number; map: Map<string, WhereQuery> }>();
 

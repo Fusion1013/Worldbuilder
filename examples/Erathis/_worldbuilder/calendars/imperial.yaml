@@ -26,5 +26,7 @@ seasons:
   - { name: Summer, from: Highsun, color: "#f4a259" }
   - { name: Autumn, from: Harvest, color: "#bc6c25" }
 moons:
-  - { name: Selune, cycle: 29.5, color: "#d8dee9" }
-  - { name: Ruin, cycle: 73, shift: 12, color: "#e5484d" }
+  - { name: Selune, cycle: 29.5, color: "#d8dee9", eclipses: { solar: { partial: 0.6, total: 2 }, lunar: { partial: 1, total: 1.5 } } }
+  - { name: Ruin, cycle: 73, shift: 12, color: "#e5484d", eclipses: { lunar: { total: 10 }, nodes: 9.1 } }
+double-eclipses:
+  - { name: Twin Dark, moons: [ Selune, Ruin ], every: 100 }

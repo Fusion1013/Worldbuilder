@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
-import { useFastPlay } from "./timeui.ts";
-import { compileWhere, describeRecurring, FOUND_IN, formatArea, NOT_FOUND_IN, parseRecurring, rangeOf, rangeRegions, splitClause } from "@worldbuilder/core";
+import { nextLabel, useFastPlay } from "./timeui.ts";
+import { compileWhere, describeRecurring, FOUND_IN, formatArea, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, rangeOf, rangeRegions, skyChoices, splitClause } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
@@ -449,6 +449,18 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
         else extras.notes!.push(<>{r.approximate ? "c. " : ""}{nt.calendar.formatLong(r.parsed.date, r.precision)}{nt.calendar !== vault.calendars.default ? ` (${nt.calendar.name})` : ""}</>);
         if (typeof v === "number" && !disabled) extras.notes!.push(<>Calendarium reads a bare number as a repeating date. <button className="linkish" onClick={() => onSet(k, String(v).padStart(4, "0"))}>Write "{String(v).padStart(4, "0")}"</button></>);
       }
+    }
+    if (k === "sky") {
+      const p = placedSky(vault, note), odd = placedSkyIssue(vault, note), picks = skyChoices(vault, note);
+      if (!p && note.data.sky) extras.notes!.push(<span className="bad-text">Only events place an eclipse</span>);
+      if (odd) extras.notes!.push(<span className="bad-text">{odd}</span>);
+      if (p && !note.data["sky-moon"] && p.kind !== "double" && (vault.calendars.default.def.moons?.length ?? 0) > 1) extras.notes!.push(<>{p.name}: {p.moons[0]?.name}. For another moon, set <code>sky-moon</code>.</>);
+      if (p && !nt.start) extras.notes!.push(<>Needs a date</>);
+      if (picks.length > 0) extras.notes!.push(<span data-testid="sky-choices">Pick its day ({picks[0].moon} {[...new Set(picks.map((x) => x.what))].join(" or ")}): {picks.slice(0, 40).map((x) => <button key={x.day} className="linkish sky-pick" disabled={disabled} title={`${x.moon} is ${x.what}`} onClick={() => onSet("fc-date", vault.calendars.fc(x.day, "day", nt.calendar))}>{vault.calendars.format(x.day, "day", nt.calendar)}</button>)}</span>);
+    }
+    if (k === "occurs" && nt.occurs && !hintsFor(k).length) {
+      const next = nextLabel(vault, note, cursor);
+      extras.notes!.push(next ? <>{next.text}</> : <span className="bad-text">{vault.time.neverOccurs(note) ? "This never happens" : "Not again"}</span>);
     }
     // dated values: a history popover, and the value in force at the cursor
     if (datedBases.includes(k) || (f?.temporal && !ghost)) {

@@ -54,7 +54,7 @@ export function mapStartCursor(vault: Vault, date: string | undefined): Cursor |
 /** A readable span: "1039–1041", "c. 1040", "12 Frostmere 1040". */
 export function spanLabel(vault: Vault, n: NoteRecord): string {
   const t = vault.time.noteTime(n);
-  if (!t.dated) return t.pattern ? describeRecurring(t.calendar, t.pattern) : "";
+  if (!t.dated) return t.pattern ? describeRecurring(t.calendar, t.pattern) : t.occurs ? `When ${t.occurs}` : "";
   const fmt = (d: NonNullable<typeof t.start>) => (d.approximate ? "c. " : "") + d.calendar.formatLong(d.parsed.date, d.precision);
   const labels = vault.schemas.resolve(n.type)?.dates;
   if (t.start && t.end) return `${fmt(t.start)} – ${fmt(t.end)}`;

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { parseDocument } from "yaml";
-import { Calendar, CALENDARS_FOLDER, GREGORIAN, hasMonth, mergeCalendarium, monthLayout, nextFull, seasonAt, shiftForFull, slug, writeCalendarText, type CalendarDef, type MoonDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
+import { Calendar, CALENDARS_FOLDER, GREGORIAN, hasMonth, mergeCalendarium, monthLayout, nextFull, seasonAt, shiftForFull, slug, writeCalendarText, DEFAULT_NODES, measuredRates, skyErrors, startFor, type DoubleEclipseDef, type EclipseDef, type Rate, type CalendarDef, type MoonDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
 import { defaultSeasonColor, seasonColor } from "./timeui.ts";
 import { useEscape } from "./util.ts";
 
@@ -36,6 +36,8 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
   const drift = new Set(vault.calendarDrift().map((d) => d.id));
 
   const check = useMemo(() => { if (!draft) return { cal: null, error: null }; try { return { cal: new Calendar(draft), error: null }; } catch (e) { return { cal: null, error: (e as Error).message }; } }, [draft]);
+  const sky = useMemo(() => (check.cal ? skyErrors(check.cal) : []), [check.cal]);
+  const rates = useMemo(() => (check.cal ? measuredRates(check.cal) : []), [check.cal]);
   const dirty = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
   const isFile = sel !== null && vault.fileText(pathOf(sel)) !== null;
   const up = (patch: Partial<CalendarDef>) => setDraft((d) => (d ? { ...d, ...patch } : d));
@@ -195,14 +197,35 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
                   <h4>Moons</h4>
                   {(draft.moons ?? []).map((m, i) => (
                     <div key={i} className="cal-row">
-                      <input value={m.name} aria-label="Moon name" onChange={(e) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)) })} />
+                      <input value={m.name} aria-label="Moon name" onChange={(e) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)), doubleEclipses: draft.doubleEclipses?.map((x) => ({ ...x, moons: x.moons.map((y) => (y === m.name ? e.target.value : y)) })) })} />
                       cycle <input className="num" value={m.cycle} onChange={(e) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, cycle: numOr(e.target.value, 0)! } : x)) })} /> days
                       {check.cal && m.cycle > 0 && <FullOn cal={check.cal} moon={m} from={fullFrom(check.cal)} onShift={(shift) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, shift } : x)) })} />}
                       <input type="color" value={m.color ?? "#cccccc"} onChange={(e) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, color: e.target.value } : x)) })} />
                       <button className="icon" title="Remove moon" onClick={() => up({ moons: draft.moons!.filter((_, k) => k !== i) })}>×</button>
+                      <span className="cal-break" />
+                      <MoonEclipses cal={check.cal} moon={m} rates={rates} onSet={(patch) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, ...patch } : x)) })} />
                     </div>
                   ))}
                   <button onClick={() => up({ moons: [...(draft.moons ?? []), { name: "Moon", cycle: 28 }] })}>+ Moon</button>
+                  {((draft.moons?.length ?? 0) > 1 || !!draft.doubleEclipses?.length) && <>
+                    <h4>Double eclipses</h4>
+                    {(draft.doubleEclipses ?? []).map((x, i) => {
+                      const set = (patch: Partial<DoubleEclipseDef>) => up({ doubleEclipses: draft.doubleEclipses!.map((y, k) => (k === i ? { ...y, ...patch } : y)) });
+                      const pick = (at: number) => <select value={x.moons[at] ?? ""} aria-label={at ? "Second moon" : "First moon"} onChange={(e) => set({ moons: x.moons.map((y, k) => (k === at ? e.target.value : y)) })}>
+                        {!draft.moons?.some((m) => m.name === x.moons[at]) && <option value={x.moons[at] ?? ""}>{x.moons[at] ?? "choose"}</option>}
+                        {(draft.moons ?? []).map((m) => <option key={m.name}>{m.name}</option>)}
+                      </select>;
+                      return (
+                        <div key={i} className="cal-row" data-testid="double-row">
+                          <input value={x.name} aria-label="Double eclipse name" onChange={(e) => set({ name: e.target.value })} />
+                          <button className="icon" title="Remove double eclipse" onClick={() => up({ doubleEclipses: draft.doubleEclipses!.filter((_, k) => k !== i) })}>×</button>
+                          <span className="cal-break" />
+                          {pick(0)} and {pick(1)} <Every label={`${x.name} every`} value={x.every} got={rates.find((r) => r.kind === "double" && r.name === x.name)?.every} onSet={(v) => v && set({ every: v })} />
+                        </div>
+                      );
+                    })}
+                    <button title="Both moons in front of the sun at once" onClick={() => up({ doubleEclipses: [...(draft.doubleEclipses ?? []), { name: "Double eclipse", moons: draft.moons!.slice(0, 2).map((m) => m.name), every: 30 }] })}>+ Double eclipse</button>
+                  </>}
                 </section>
               </div>
               <div className="cal-preview">
@@ -213,6 +236,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
                   {check.cal && <span className="muted">{check.cal.daysInYear(year)} days{check.cal.era(year) ? ` · ${check.cal.era(year)!.name}` : ""} · a year averages {Math.round(check.cal.meanYear * 1000) / 1000} days</span>}
                 </div>
                 {check.error && <div className="banner error slim">{check.error}</div>}
+                {sky.map((e) => <div key={e} className="banner error slim">{e}</div>)}
                 {preview && (
                   <div className="cal-months" data-testid="calendar-preview">
                     {preview.map((m) => (
@@ -262,6 +286,64 @@ function FullOn({ cal, moon, from, onShift }: { cal: Calendar; moon: MoonDef; fr
       value={typed ?? fc(day)} onFocus={() => setTyped(fc(day))} onChange={(e) => { setTyped(e.target.value); setError(null); }} onBlur={commit}
       onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") { e.stopPropagation(); setTyped(null); setError(null); } }} />
       {error && <span className="query-error" role="alert">{error}</span>}</label>
+  );
+}
+
+/** "3 a year" and "0.33" are the same: years from one to the next. */
+const everyText = (y: number) => (y < 1 && Math.abs(1 / y - Math.round(1 / y)) < 0.01 ? `${Math.round(1 / y)} a year` : String(Math.round(y * 100) / 100));
+function parseEvery(s: string): number | undefined | null {
+  const t = s.trim().toLowerCase().replace(/^every\s+/, "");
+  if (!t) return undefined;
+  const m = /^(\d+(?:\.\d+)?)\s*(?:(a|per)\s+year|years?|y)?$/.exec(t);
+  const n = m ? Number(m[1]) : 0;
+  return !m || n <= 0 ? null : m[2] ? Math.round(1e4 / n) / 1e4 : n;
+}
+/** How often, in years or "3 a year", with what the settings really give beside it. */
+function Every({ label, value, got, onSet }: { label: string; value?: number; got?: number; onSet: (v: number | undefined) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const [bad, setBad] = useState(false);
+  const commit = () => { if (text === null) return; const v = parseEvery(text); if (v === null) { setBad(true); return; } setBad(false); setText(null); if (v !== value) onSet(v); };
+  return (
+    <span className="cal-every">{value && everyText(value).includes("a year") ? "" : "every "}<input className={"num" + (bad ? " bad" : "")} aria-label={label} aria-invalid={bad} title={bad ? 'A number of years, or like "3 a year"' : 'Average years from one to the next, or like "3 a year"'} placeholder="never" value={text ?? (value ? everyText(value) : "")}
+      onChange={(e) => { setText(e.target.value); setBad(false); }} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") { e.stopPropagation(); setText(null); setBad(false); } }} />
+      {value && !everyText(value).includes("a year") ? " years" : ""}{bad && <span className="query-error" role="alert">a number of years, or "3 a year"</span>}
+      {value !== undefined && got !== undefined && <span className="muted" title="Counted over 5,000 years"> (gives {!Number.isFinite(got) ? "none" : everyText(value).includes("a year") ? `${(1 / got).toFixed(1)} a year` : got.toFixed(got < 1 ? 2 : 1)})</span>}</span>
+  );
+}
+
+/** A moon's note, how often it has eclipses, and a date to fit them to. */
+function MoonEclipses({ cal, moon, rates, onSet }: { cal: Calendar | null; moon: MoonDef; rates: Rate[]; onSet: (patch: Partial<MoonDef>) => void }) {
+  const e = moon.eclipses, [what, setWhat] = useState<"lunar" | "solar">("lunar"), [date, setDate] = useState(""), [said, setSaid] = useState<{ text: string; near?: number } | null>(null);
+  const set = (patch: Partial<EclipseDef>) => { const n = { ...e, ...patch }; onSet({ eclipses: Object.values(n).some((x) => x !== undefined) ? n : undefined }); };
+  const rate = (w: "solar" | "lunar", s: "total" | "partial") => (
+    <label>{s} {w} <Every label={`${moon.name} ${s} ${w} eclipse every`} value={e?.[w]?.[s]} got={rates.find((r) => r.moon === moon.name && r.kind === `${s}-${w}`)?.every}
+      onSet={(v) => { const r = { ...e?.[w], [s]: v }; set({ [w]: r.total || r.partial ? r : undefined }); }} /></label>
+  );
+  const has = (w: "solar" | "lunar") => !!(e?.[w]?.total || e?.[w]?.partial);
+  const fit = (t: number) => {
+    const r = startFor(cal!, moon, what, t);
+    if ("nearest" in r) { setSaid({ text: `${moon.name} isn't ${what === "lunar" ? "full" : "new"} then. Nearest: `, near: r.nearest }); return; }
+    set({ start: r.start });
+    setSaid({ text: `There is one on ${cal!.formatLong(cal!.fromWorld(t))} now. The others moved with it.` });
+  };
+  const go = () => {
+    const r = cal!.parse(date.trim());
+    if (!r.ok) setSaid({ text: r.error });
+    else if (!("value" in r) || r.value.precision !== "day") setSaid({ text: "an eclipse needs one day" });
+    else fit(cal!.toWorld(r.value.date));
+  };
+  return (
+    <details className="cal-eclipses" data-testid="moon-eclipses">
+      <summary>Eclipses and note{has("solar") || has("lunar") ? "" : " (none)"}</summary>
+      <div>{rate("solar", "total")}{rate("solar", "partial")}{rate("lunar", "total")}{rate("lunar", "partial")}
+        <label title="Years for the pattern of eclipses to go round. Earth's moon takes 18.6.">pattern of <input className="num" aria-label={`${moon.name} pattern years`} value={e?.nodes ?? ""} placeholder={String(DEFAULT_NODES)} onChange={(x) => set({ nodes: numOr(x.target.value) })} /> years</label>
+        {cal && (has("solar") || has("lunar")) && <div className="cal-fit">Make a <select value={what} aria-label={`${moon.name} eclipse kind`} onChange={(x) => { setWhat(x.target.value as "lunar" | "solar"); setSaid(null); }}><option value="lunar">lunar</option><option value="solar">solar</option></select> one happen on
+          <input className="cal-full" value={date} placeholder="a date" aria-label={`${moon.name} eclipse on`} onChange={(x) => { setDate(x.target.value); setSaid(null); }} onKeyDown={(x) => { if (x.key === "Enter") go(); }} />
+          <button disabled={!date.trim() || !has(what)} title={has(what) ? "Moves the whole pattern, so it can fit one date" : `Set how often ${what} eclipses happen first`} onClick={go}>Fit</button>
+          {said && <span role="status">{said.text}{said.near !== undefined && <button className="linkish" onClick={() => { const t = said.near!; setDate(cal.format({ date: cal.fromWorld(t), precision: "day" })); fit(t); }}>{cal.formatLong(cal.fromWorld(said.near))}</button>}</span>}</div>}
+        <label>note <input value={moon.note ?? ""} placeholder="[[Cosmology#Moon]]" aria-label={`${moon.name} note`} onChange={(x) => onSet({ note: x.target.value || undefined })} /></label>
+      </div>
+    </details>
   );
 }
 

@@ -7,6 +7,7 @@
  * Ported from the Phase 0 spike, with weekdays now skipping intercalary days as Calendarium does.
  */
 import { parse as parseYaml, parseDocument, isCollection, isMap, isSeq, type YAMLMap } from "yaml";
+import { skyErrors } from "./almanac/sky.ts";
 import { WB_FOLDER } from "./world.ts";
 
 export const CALENDARS_FOLDER = `${WB_FOLDER}/calendars`;
@@ -34,7 +35,19 @@ export interface LeapDayDef {
 }
 
 export interface EraDef { name: string; abbr?: string; fromYear: number; toYear?: number }
-export interface MoonDef { name: string; cycle: number; shift?: number; color?: string }
+/** Average years between eclipses. `partial` counts those that are only partial. */
+export interface EclipseRates { partial?: number; total?: number }
+export interface EclipseDef {
+  solar?: EclipseRates;
+  lunar?: EclipseRates;
+  /** Years for the pattern to go round. */
+  nodes?: number;
+  /** Days from day 0 to a moment when an eclipse is certain; set by "Make one happen on…". */
+  start?: number;
+}
+export interface MoonDef { name: string; cycle: number; shift?: number; color?: string; /** A link to its note, or to a heading. */ note?: string; eclipses?: EclipseDef }
+/** A total solar eclipse of the first moon while the others are in front of the sun too. `every`: average years. */
+export interface DoubleEclipseDef { name: string; moons: string[]; every: number }
 
 /** A season starts on a day (default 1) of a month (an index into months) and lasts until the next one. */
 export interface SeasonDef { name: string; month: number; day?: number; color?: string }
@@ -49,6 +62,7 @@ export interface CalendarDef {
   firstWeekday?: number;
   eras?: EraDef[];
   moons?: MoonDef[];
+  doubleEclipses?: DoubleEclipseDef[];
   seasons?: SeasonDef[];
   /** South of the equator, the season half a year away. */
   southernSeasons?: "opposite";
@@ -414,7 +428,15 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
   }
   const moons: MoonDef[] = [];
   for (const m of Array.isArray(raw.moons) ? raw.moons : []) {
-    if (m && typeof m === "object" && str(m.name) && num(m.cycle)) moons.push({ name: str(m.name)!, cycle: m.cycle, shift: num(m.shift), color: str(m.color) });
+    if (m && typeof m === "object" && str(m.name) && num(m.cycle)) {
+      const note = str(m.note), eclipses = eclipsesOf(m.eclipses);
+      moons.push({ name: str(m.name)!, cycle: m.cycle, shift: num(m.shift), color: str(m.color), ...(note && { note }), ...(eclipses && { eclipses }) });
+    }
+  }
+  const doubles: DoubleEclipseDef[] = [];
+  for (const d of Array.isArray(raw["double-eclipses"]) ? raw["double-eclipses"] : []) {
+    if (!d || typeof d !== "object" || !str(d.name) || !Array.isArray(d.moons) || !num(d.every)) { errors.push("each double eclipse needs a name, moons and every (years)"); continue; }
+    doubles.push({ name: str(d.name)!, moons: d.moons.map(String), every: d.every });
   }
   const seasons: SeasonDef[] = [];
   for (const s of Array.isArray(raw.seasons) ? raw.seasons : []) {
@@ -432,6 +454,7 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
     firstWeekday: num(raw["first-weekday"]),
     eras: eras.length ? eras : undefined,
     moons: moons.length ? moons : undefined,
+    doubleEclipses: doubles.length ? doubles : undefined,
     seasons: seasons.length ? seasons : undefined,
     southernSeasons: south === "opposite" ? "opposite" : undefined,
     epochName: str(raw["epoch-name"]),
@@ -442,8 +465,19 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
     importedFrom: str(raw["imported-from"]),
     importHash: str(raw["import-hash"]),
   };
-  try { new Calendar(def); } catch (e) { return { errors: [...errors, (e as Error).message] }; }
+  try { errors.push(...skyErrors(new Calendar(def))); } catch (e) { return { errors: [...errors, (e as Error).message] }; }
   return { def, errors };
+}
+
+function eclipsesOf(v: any): EclipseDef | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const rates = (r: any): EclipseRates | undefined => { const o = { partial: num(r?.partial), total: num(r?.total) }; return o.partial || o.total ? o : undefined; };
+  return { solar: rates(v.solar), lunar: rates(v.lunar), nodes: num(v.nodes), start: num(v.start) };
+}
+/** Without the parts that say nothing; undefined when none is left. */
+function filled(v: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  const out = Object.entries(v ?? {}).map(([k, x]) => [k, x && typeof x === "object" && !Array.isArray(x) ? filled(x as Record<string, unknown>) : x] as const).filter(([, x]) => x !== undefined);
+  return out.length ? Object.fromEntries(out) : undefined;
 }
 
 /** Does the file already say this? (`false` and nothing at all are the same, and so are 5000 and "5000".) */
@@ -491,11 +525,17 @@ export function writeCalendarText(prev: string | null, d: CalendarDef): string {
         (n as YAMLMap).flow = flow;
         return n;
       }
-      for (const [k, v] of Object.entries(it)) {
-        const o = m.get(k);
-        if (sameValue(o, v) || same(k, o, i)) continue;
-        if (v === undefined) m.delete(k); else m.set(k, v);
-      }
+      const edit = (m: YAMLMap, it: Record<string, unknown>, keys = Object.keys(it)) => {
+        for (const k of keys) {
+          const v = it[k], node = m.get(k), o = isSeq(node) ? node.toJS(doc) : node;
+          if (sameValue(o, v) || same(k, o, i)) continue;
+          if (v && typeof v === "object" && !Array.isArray(v) && isMap(node)) edit(node, v as Record<string, unknown>, k === "eclipses" ? ["solar", "lunar", "nodes", "start"] : ["partial", "total"]);
+          else if (v === undefined) m.delete(k);
+          else if (typeof v === "object") { const n = doc.createNode(v) as YAMLMap; n.flow = true; m.set(k, n); }
+          else m.set(k, v);
+        }
+      };
+      edit(m, it);
       return m;
     });
     if (seq) seq.items = nodes; else doc.set(key, doc.createNode(nodes));
@@ -510,7 +550,8 @@ export function writeCalendarText(prev: string | null, d: CalendarDef): string {
     return { name: l.name, month: d.months[l.month]?.name ?? l.month + 1, every: inc[0], "except-every": exc, "but-every": inc[1], offset: l.offset, intercalary: l.intercalary || undefined };
   }), (k, old, i) => k === "month" && (old === d.leapDays![i].month + 1 || (typeof old === "string" && old.trim().toLowerCase() === d.months[d.leapDays![i].month]?.name.toLowerCase())));
   list("eras", (d.eras ?? []).map((e) => ({ name: e.name, abbr: e.abbr, from: e.fromYear > -1e8 ? e.fromYear : undefined, to: e.toYear })));
-  list("moons", (d.moons ?? []).map((m) => ({ name: m.name, cycle: m.cycle, shift: m.shift, color: m.color })));
+  list("moons", (d.moons ?? []).map((m) => ({ name: m.name, cycle: m.cycle, shift: m.shift, color: m.color, note: m.note, eclipses: filled(m.eclipses as Record<string, unknown> | undefined) })));
+  list("double-eclipses", (d.doubleEclipses ?? []).map((x) => ({ name: x.name, moons: x.moons, every: x.every })));
   list("seasons", (d.seasons ?? []).map((s) => ({ name: s.name, from: `${d.months[s.month]?.name ?? s.month + 1}${(s.day ?? 1) > 1 ? ` ${s.day}` : ""}`, color: s.color })),
     (k, old, i) => { const s = d.seasons![i], was = k === "from" ? seasonFrom(d.months, old) : undefined; return !!was && was.month === s.month && (was.day ?? 1) === (s.day ?? 1); });
   set(["southern-seasons"], d.southernSeasons);

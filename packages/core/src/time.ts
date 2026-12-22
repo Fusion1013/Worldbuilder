@@ -7,6 +7,7 @@
  */
 import { Calendar, GREGORIAN, type CalendarDef, type ParsedDate, type Precision } from "./calendar.ts";
 import { everOccurs, nextInPattern, parseRecurring, patternSpans, type Occurrence, type RecurPattern } from "./almanac/recur.ts";
+import { neverHolds, nextWhen, whenHolds, whenSpans, type WhenQuery } from "./almanac/when.ts";
 import type { LinkRef, NoteRecord, Place, VaultPath } from "./types.ts";
 
 export type Cursor = number | null;
@@ -33,6 +34,10 @@ export interface NoteTime {
   /** Its date repeats (`*-06-21`): it has no single place in time, and `from`–`to` stay open. */
   recurring: boolean;
   pattern?: RecurPattern;
+  /** Or it takes place whenever this condition holds (ALMANAC.md §4.5). */
+  occurs?: string;
+  /** With `occurs`: days from each start. */
+  lasts?: number;
   /** A history note (type extends event, or a session): its span ends with its start date. */
   history: boolean;
   calendar: Calendar;
@@ -150,6 +155,8 @@ export interface TimeContext {
   resolve(target: string): VaultPath | undefined;
   get(path: VaultPath): NoteRecord | undefined;
   defaultSpace: string;
+  /** Compile a note's `occurs`. */
+  when(n: NoteRecord, src: string): WhenQuery;
 }
 
 const linkName = (s: string) => /^\s*!?\[\[([^\]|#^]+)/.exec(s)?.[1].trim() ?? s.trim();
@@ -200,6 +207,17 @@ export class TimeEngine {
       end = undefined;
       warnings.push("fc-end is ignored on a repeating date, also by Calendarium; use a range of days, or lasts");
     }
+    let occurs: string | undefined, lasts: number | undefined;
+    if (d.occurs !== undefined && d.occurs !== null && d.occurs !== "") {
+      if (typeof d.occurs !== "string") errors.push("occurs should be a condition in quotes");
+      else if (start || pattern) warnings.push("occurs is ignored, because the note has a date");
+      else {
+        occurs = d.occurs;
+        const n = typeof d.lasts === "string" && d.lasts.trim() ? Number(d.lasts) : d.lasts;
+        if (typeof n === "number" && Number.isInteger(n) && n >= 1) lasts = n;
+        else if (n !== undefined && n !== null && n !== "") warnings.push("lasts should be a whole number of days");
+      }
+    }
     let from = -Infinity, to = Infinity;
     if (start) { from = start.from; to = history ? start.to : Infinity; }
     if (end) {
@@ -218,7 +236,7 @@ export class TimeEngine {
       changes.get(base)!.push({ day: r.from, key: k, value: v, precision: r.precision });
     }
     for (const list of changes.values()) list.sort((a, b) => a.day - b.day);
-    t = { start, end, from, to, dated: !!(start || end), recurring: !!pattern, pattern, history, calendar: cal, errors, warnings, changes };
+    t = { start, end, from, to, dated: !!(start || end), recurring: !!pattern || occurs !== undefined, pattern, occurs, lasts, history, calendar: cal, errors, warnings, changes };
     this.cache.set(n, t);
     return t;
   }
@@ -230,22 +248,32 @@ export class TimeEngine {
     return t >= s.from && t <= s.to + linger;
   }
 
+  /** The condition of a note that has one that can be read. */
+  private whenOf(n: NoteRecord) {
+    const s = this.noteTime(n), q = s.occurs !== undefined ? this.ctx.when(n, s.occurs) : undefined;
+    return q?.ok ? q : undefined;
+  }
+
   /** When a repeating note takes place within the world days from–to (both included); [] for other notes. */
   occurrences(n: NoteRecord, from: number, to: number): Occurrence[] {
     const s = this.noteTime(n);
-    return s.pattern ? patternSpans(s.calendar, s.pattern, from, to) : [];
+    if (s.pattern) return patternSpans(s.calendar, s.pattern, from, to);
+    const q = this.whenOf(n);
+    return q ? whenSpans(q, from, to, s.lasts) : [];
   }
   /** The occurrence of a repeating note that is going on at t. */
   occurring(n: NoteRecord, t: Cursor): Occurrence | undefined { return t === null ? undefined : this.occurrences(n, t, t).pop(); }
   nextOccurrence(n: NoteRecord, t: number): Occurrence | undefined {
     const s = this.noteTime(n);
-    return s.pattern && nextInPattern(s.calendar, s.pattern, t);
+    if (s.pattern) return nextInPattern(s.calendar, s.pattern, t);
+    const q = this.whenOf(n), r = q && nextWhen(q, t);
+    return r ? (s.lasts ? { from: r.from, to: r.from + s.lasts - 1 } : r) : undefined;
   }
   private never = new WeakMap<NoteRecord, boolean>();
-  /** A repeating date that no year has. */
+  /** A repeating date that no year has, or a condition that never holds. */
   neverOccurs(n: NoteRecord): boolean {
     const s = this.noteTime(n);
-    if (!s.pattern) return false;
+    if (!s.pattern) { const q = this.whenOf(n); return !!q && neverHolds(q); }
     let r = this.never.get(n);
     if (r === undefined) { r = !everOccurs(s.calendar, s.pattern); this.never.set(n, r); }
     return r;
@@ -255,7 +283,9 @@ export class TimeEngine {
   onMap(n: NoteRecord, t: Cursor, linger = 0): boolean {
     if (t === null) return true;
     const s = this.noteTime(n);
-    return s.pattern && !this.ctx.isA(n.type, "place") ? !!this.occurring(n, t) : this.exists(n, t, linger);
+    if (!s.recurring || this.ctx.isA(n.type, "place")) return this.exists(n, t, linger);
+    const q = s.lasts ? undefined : this.whenOf(n);
+    return q ? whenHolds(q, t) : !!this.occurring(n, t);
   }
 
   /** 1 inside the span; fading towards `minAlpha` during the linger after it; 0 outside. */

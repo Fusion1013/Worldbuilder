@@ -20,6 +20,7 @@
  * - with `hideFuture`, everything after the lens's session: later notes and sessions, later dated
  *   values and end dates.
  */
+import { CALENDARS_FOLDER } from "./calendar.ts";
 import { parseDocument } from "yaml";
 import { deleteProperty, setProperty, splitNote } from "./frontmatter.ts";
 import type { FileContent, FileEntry, FileService, NoteRecord, VaultPath, WriteResult } from "./types.ts";
@@ -308,6 +309,8 @@ export class Redactor {
     for (const k of this.secretKeys(n)) if (k in n.data) text = deleteProperty(text, k);
     for (const [k, v] of Object.entries(n.data)) {
       if (this.secretKeys(n).has(k)) continue;
+      // a condition about something players don't know goes as a whole
+      if (k === "occurs" && typeof v === "string" && this.redactLinks(v) !== v) { text = deleteProperty(text, k); continue; }
       const r = this.redactValue(this.hideTruths(n, k, v));
       if (r === undefined) text = deleteProperty(text, k);
       else if (JSON.stringify(r) !== JSON.stringify(v)) text = setProperty(text, k, r);
@@ -323,6 +326,16 @@ export class Redactor {
     const sp = splitNote(text);
     const body = this.redactBody(n, sp.body);
     return text.slice(0, text.length - sp.body.length) + body;
+  }
+
+  /** A calendar without links to notes players don't know: on a moon, its note. */
+  redactCalendar(text: string): string {
+    const moons = (parseDocument(text).toJS() as any)?.moons;
+    const hides = (v: unknown) => typeof v === "string" && this.hiddenTarget(splitLink(linkTarget(v) ?? v).target) !== null;
+    if (!Array.isArray(moons) || !moons.some((m) => hides(m?.note))) return text;
+    const doc = parseDocument(text);
+    moons.forEach((m, i) => { if (hides(m?.note)) doc.deleteIn(["moons", i, "note"]); });
+    return doc.toString({ lineWidth: 0 });
   }
 
   /** The environment vocabulary without its secret attributes (and their defaults). */
@@ -440,6 +453,7 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
     if (path === CONFIG_PATH) { files.set(path, r.redactConfig(c.text)); continue; }
     if (path === ENVIRONMENT_PATH) { files.set(path, r.redactEnvironment(c.text)); continue; }
     if (path === WORKBENCH_PATH || path === PROSE_PATH) continue;   // they can name secrets
+    if (path.startsWith(CALENDARS_FOLDER + "/")) { files.set(path, r.redactCalendar(c.text)); continue; }
     // what a type expects is a note to the GM: its questions can give things away
     if (isWorldFile(path)) { files.set(path, path.startsWith(TYPES_FOLDER + "/") ? withoutExpected(c.text) : c.text); continue; }
     if (isSidecarPath(path)) {

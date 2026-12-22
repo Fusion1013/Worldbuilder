@@ -14,6 +14,7 @@
  * With a time cursor, property comparisons use the value at the cursor (`ruler = [[Queen Isra]]`
  * matches Varn in 1040 but not in 1020), and `active` means "exists at the cursor". `recurring` is a
  * note whose date repeats, and `occurring` one that takes place at the cursor (never with no date set).
+ * `dated(season = winter)` is a note whose own date fits (conditions: almanac/when.ts); a year alone never does.
  *
  *   ancestor-of [[Elmira]]   descendant-of [[Rodion]] and alive   kin-of [[Vanya]] depth 2
  *   related-to [[Aleks]] via parent, spouse depth 3   allied-with [[House Dorofei]]   path [[A]] to [[B]]
@@ -75,6 +76,8 @@ export interface QueryTime {
   /** Does its date repeat, and does it take place at the cursor? */
   recurring(n: NoteRecord): boolean;
   occurring(n: NoteRecord): boolean;
+  /** `dated(season = winter)`: notes whose own date fits a condition, or an error. */
+  dated(whenSrc: string): Predicate | string;
   /** Existence span of a note in world days (±Infinity for open ends). */
   span(n: NoteRecord): [number, number];
   /** Span of the note a link points to. */
@@ -356,6 +359,11 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
       const geo = ctx.geo;
       return (n) => geo.within(n, path);
     }
+    if (lw === "dated" && peek()?.k === "(") {
+      const inner = ts.group("dated");
+      const r = ctx.time ? ctx.time.dated(inner) : "needs the time engine, which isn't available here";
+      return typeof r === "string" ? fail(`dated(…): ${r}`, t) : r;
+    }
     if (lw === "here" && peek()?.k === "(") {
       const inner = ts.group("here");
       if (!ctx.env) return fail(`"here(…)" needs the environment, which isn't available here`, t);
@@ -465,3 +473,18 @@ export function queryValue(v: string): string {
   if (/^[\w\-/.]+$/.test(v) && !KEYWORDS.has(v.toLowerCase())) return v;
   return `"${v.replace(/"/g, "'")}"`;
 }
+
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0]; row[0] = i;
+    for (let k = 1; k <= b.length; k++) { const tmp = row[k]; row[k] = Math.min(row[k] + 1, row[k - 1] + 1, prev + (a[i - 1] === b[k - 1] ? 0 : 1)); prev = tmp; }
+  }
+  return row[b.length];
+}
+/** The word that was probably meant. */
+export const closestWord = (w: string, words: string[]) => {
+  let best: string | undefined, bd = Infinity;
+  for (const c of words) { const d = editDistance(w.toLowerCase(), c.toLowerCase()); if (d < bd) { bd = d; best = c; } }
+  return best !== undefined && bd <= Math.max(1, Math.floor(w.length / 3)) ? best : undefined;
+};

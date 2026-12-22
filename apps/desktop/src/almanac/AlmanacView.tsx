@@ -3,17 +3,18 @@
  * year below. The chosen day is the time cursor, so the map follows; paging through months leaves it alone.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { hasMonth, almanacSpan, monthPage, moonsOn, nearestMonth, seasonAt, stepMonth, yearPage, type AlmanacEntry, type AlmanacKind, type Calendar, type Cursor, type MoonDay, type NoteRecord, type Vault, type VagueEntry } from "@worldbuilder/core";
+import { eclipseLabel, eclipsesOn, hasMonth, almanacSpan, monthPage, moonsOn, nearestMonth, seasonAt, stepMonth, yearPage, type AlmanacEntry, type AlmanacKind, type Calendar, type Cursor, type MoonDay, type NoteRecord, type Eclipse, type Vault, type VagueEntry } from "@worldbuilder/core";
 import { Popover } from "../FilterBar.tsx";
 import { colorOf } from "../mapstyle.ts";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import { seasonColor } from "../timeui.ts";
+import { WhenSearch } from "./WhenSearch.tsx";
 import { MenuList } from "../workspace/Menu.tsx";
 
-type Layer = AlmanacKind | "moons";
+type Layer = AlmanacKind | "moons" | "eclipse";
 /** Kept with the layout. */
 export interface AlmanacPrefs { hide?: Layer[]; calendar?: string }
-const LAYERS: [Layer, string][] = [["moons", "Moons"], ["festival", "Festivals and other repeating dates"], ["farming", "Planting and harvest"], ["event", "Dated notes"], ["session", "Sessions"]];
+const LAYERS: [Layer, string][] = [["moons", "Moons"], ["eclipse", "Eclipses"], ["festival", "Festivals and other repeating dates"], ["farming", "Planting and harvest"], ["event", "Dated notes"], ["session", "Sessions"]];
 
 interface Props {
   vault: Vault;
@@ -84,6 +85,15 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
     if (yearly) onNew({ type: vault.schemas.has("recurring-event") ? "recurring-event" : "event", folder: "History", props: { "fc-date": `*-${pad(d.month + 1)}-${pad(d.day)}`, ...other }, what: `every year on ${d.day} ${cal.def.months[d.month].name}` });
     else onNew({ type: "event", folder: "History", props: { "fc-date": cals.fc(t, "day", cal), ...other }, what: `on ${label}` });
   };
+  /** An event that places an eclipse: lunar at a full moon, solar at a new one. */
+  const addSky = (t: number) => {
+    const all = moonsOn(vault, t), far = (p: number) => Math.min(Math.abs(p - 0.5), p, 1 - p), q = [...all].sort((a, b) => far(a.on.phase) - far(b.on.phase))[0];
+    const sky = Math.abs(q.on.phase - 0.5) < 0.25 ? "total lunar" : "total solar";
+    onNew({ type: "event", folder: "History", props: { "fc-date": cals.fc(t, "day", cal), ...(cal !== world ? { "fc-calendar": cal.name } : {}), sky, ...(all.length > 1 ? { "sky-moon": q.moon.name } : {}) }, what: `with a ${sky} eclipse on ${cals.format(t, "day", cal)}` });
+  };
+  const [searching, setSearching] = useState(false);
+  const moonNote = (s: string | undefined) => (s ? vault.resolve(s.replace(/^\[\[|\]\]$/g, "").split(/[#|]/)[0].trim()) : undefined);
+  const moonColor = (e: Eclipse) => world.def.moons?.find((x) => x.name === e.moons[0])?.color ?? "#d8dee9";
   const [menu, setMenu] = useState<{ x: number; y: number; t: number; doc: Document } | null>(null);
 
   // ---- moving by key: the focus follows the day, also into another month
@@ -134,6 +144,7 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
             {cals.list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         )}
+        <button aria-expanded={searching} className={searching ? "on" : ""} onClick={() => setSearching(!searching)}>When is the next…?</button>
         <Popover label="Show" active={hidden.size > 0} title="What the almanac shows">
           <div className="pick-list">
             {LAYERS.map(([k, label]) => (
@@ -143,19 +154,22 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
         </Popover>
       </div>
 
+      {searching && <WhenSearch vault={vault} version={version} now={now} onGo={onCursor} onSave={(occurs) => onNew({ type: vault.schemas.has("recurring-event") ? "recurring-event" : "event", folder: "History", props: { occurs }, what: `whenever ${occurs}` })} />}
+
       <div className="al-body">
         <div className="al-month">
           <div ref={grid} className="al-grid" role="group" aria-label={`${m.layout.name} ${year}`} style={{ gridTemplateColumns: `repeat(${m.layout.columns}, minmax(0, 1fr))` }} onKeyDown={onKey} data-testid="almanac-month">
             {m.layout.weekdays?.map((w, i) => <div key={"w" + i} className="al-weekday" title={w}>{w}</div>)}
             {m.layout.rows.flatMap((r, i) => r.cells.map((d, k) => {
               if (d === null) return <div key={`${i}/${k}`} />;
-              const x = m.days[d - 1], on = x.t === now, list = x.entries.filter(show), moons = hidden.has("moons") ? [] : x.moons;
-              const title = [cals.format(x.t, "day", cal), x.season?.name, ...moons.map((q) => `${q.moon.name}: ${q.on.name}`), ...list.map((e) => e.n.title)].filter(Boolean).join("\n");
+              const x = m.days[d - 1], on = x.t === now, list = x.entries.filter(show), moons = hidden.has("moons") ? [] : x.moons, dark = hidden.has("eclipse") ? [] : x.eclipses;
+              const title = [cals.format(x.t, "day", cal), x.season?.name, ...moons.map((q) => `${q.moon.name}: ${q.on.name}`), ...dark.map((e) => eclipseLabel(vault, e)), ...list.map((e) => e.n.title)].filter(Boolean).join("\n");
               return (
                 <button key={`${i}/${k}`} className={"al-day" + (on ? " on" : "") + (r.free ? " free" : "")} aria-pressed={on} aria-label={title.replace(/\n/g, ", ")} title={title} tabIndex={x.t === focusDay ? 0 : -1} data-day={x.t}
                   style={x.season ? { borderBottomColor: seasonColor(world.def, x.season) } : undefined}
                   onClick={() => onCursor(x.t)} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, t: x.t, doc: e.currentTarget.ownerDocument }); }}>
                   <span className="al-num">{d}<span className="al-moons">{moons.map((q) => <MoonIcon key={q.moon.name} on={q.on} color={q.moon.color} />)}</span></span>
+                  {dark.map((e, j) => <span key={"e" + j} className="al-chip al-eclipse" style={{ "--c": moonColor(e) } as React.CSSProperties}>{e.name}</span>)}
                   {list.slice(0, 3).map((e, j) => <span key={j} className="al-chip" style={{ "--c": colorOf(vault, e.n.type) } as React.CSSProperties}>{e.n.title}</span>)}
                   {list.length > 3 && <span className="al-more">+{list.length - 3}</span>}
                 </button>
@@ -170,8 +184,9 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
             <>
               <h3>{cals.format(now, "day", cal)}</h3>
               <div className="muted">{[cal.weekday(now), seasonAt(world, now)?.name, ...cals.list.filter((c) => c !== cal).map((c) => cals.format(now, "day", c))].filter(Boolean).join(" · ")}</div>
-              {!hidden.has("moons") && moonsOn(vault, now).length > 0 && <ul>{moonsOn(vault, now).map((q) => <li key={q.moon.name}><MoonIcon on={q.on} color={q.moon.color} size={13} /> {q.moon.name} <span className="muted">{q.on.name}</span></li>)}</ul>}
-              {today.entries.some(show) ? <ul>{today.entries.filter(show).map(row)}</ul> : <div className="muted">Nothing on this day.</div>}
+              {!hidden.has("moons") && moonsOn(vault, now).length > 0 && <ul>{moonsOn(vault, now).map((q) => <li key={q.moon.name}><MoonIcon on={q.on} color={q.moon.color} size={13} /> {moonNote(q.moon.note) ? <button className="linkish" onClick={() => onOpen(moonNote(q.moon.note)!)}>{q.moon.name}</button> : q.moon.name} <span className="muted">{q.on.name}</span></li>)}</ul>}
+              {!hidden.has("eclipse") && eclipsesOn(vault, now).length > 0 && <ul data-testid="almanac-eclipses">{eclipsesOn(vault, now).map((e, i) => <li key={i}><b>{eclipseLabel(vault, e)}</b>{e.note && <span className="muted"> set by <button className="linkish" onClick={() => onOpen(e.note!)}>{vault.get(e.note)?.title}</button></span>}</li>)}</ul>}
+              {today.entries.some(show) ? <ul>{today.entries.filter(show).map(row)}</ul> : (hidden.has("eclipse") || !eclipsesOn(vault, now).length) && <div className="muted">Nothing on this day.</div>}
               <div className="al-add">
                 <button onClick={() => add(now, false)}>+ Event</button>
                 <button onClick={() => add(now, true)}>+ Yearly event</button>
@@ -188,6 +203,7 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
           ))}
           {y.seasons.map((s) => <i key={s.from} className="al-strip-season" title={s.season.name} style={{ left: pct(s.from), width: `${((s.to - s.from) / (y.to + 1 - y.from)) * 100}%`, background: seasonColor(world.def, s.season) }} />)}
           {y.entries.filter(show).map((e, i) => <i key={i} className="al-strip-mark" style={{ left: pct(Math.max(y.from, e.from)), background: colorOf(vault, e.n.type) }} />)}
+          {!hidden.has("eclipse") && y.eclipses.map((e, i) => <i key={"e" + i} className="al-strip-mark al-strip-eclipse" title={`${eclipseLabel(vault, e)}, ${cals.format(e.day, "day", cal)}`} style={{ left: pct(e.day), background: moonColor(e) }} />)}
           {now !== null && now >= y.from && now <= y.to && <i className="al-strip-now" style={{ left: pct(now) }} />}
         </div>
         {vagueYear.length > 0 && <div className="al-vague" data-testid="almanac-vague-year"><h4>Some time in {cal.formatLong({ year, month: 0, day: 1 }, "year")}</h4><ul>{vagueYear.map(row)}</ul></div>}
@@ -196,6 +212,7 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
       {menu && <MenuList label="Day" at={menu} doc={menu.doc} onClose={() => setMenu(null)} items={[
         { label: "New event here", testid: "almanac-new-event", onClick: () => add(menu.t, false) },
         { label: "New yearly event here", testid: "almanac-new-yearly", onClick: () => add(menu.t, true) },
+        ...(moonsOn(vault, menu.t).length ? [{ label: "Place an eclipse here", testid: "almanac-new-eclipse", onClick: () => addSky(menu.t) }] : []),
       ]} />}
     </div>
   );

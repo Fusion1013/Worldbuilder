@@ -3,6 +3,8 @@ import { Vault } from "../packages/core/src/vault.ts";
 import { unfinishedNotes } from "../packages/core/src/workbench/unfinished.ts";
 import { wantedNotes } from "../packages/core/src/workbench/wanted.ts";
 import { suggestions } from "../packages/core/src/prose/suggest.ts";
+import { monthPage } from "../packages/core/src/almanac/month.ts";
+import { compileWhen, nextWhen } from "../packages/core/src/almanac/when.ts";
 import { NodeFileService } from "../packages/core/src/node-file-service.ts";
 const root = process.argv[2];
 for (let run = 0; run < 3; run++) {
@@ -23,4 +25,10 @@ for (let run = 0; run < 3; run++) {
   const facts = suggestions(v).length;
   const t6 = performance.now();
   console.log(`  from text: ${facts} facts, first ${(t6 - t5).toFixed(1)} ms`);
+  const t7 = performance.now(), mid = v.calendars.default.fromWorld(v.present() ?? 0);
+  monthPage(v, mid.year, mid.month);
+  const t8 = performance.now();
+  const q = compileWhen("day = 99", v);   // never holds, so all 5,000 years are tried
+  if (q.ok) nextWhen(q, 0);
+  console.log(`  almanac: a month ${(t8 - t7).toFixed(1)} ms, a 5,000-year search ${(performance.now() - t8).toFixed(1)} ms`);
 }

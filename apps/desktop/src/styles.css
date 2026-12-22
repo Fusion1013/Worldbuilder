@@ -1662,3 +1662,18 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
   .al-day { min-height: 40px; }
   .al-chip { height: 4px; flex: none; padding: 0; border: 0; background: var(--c); font-size: 0; border-radius: 2px; }
 }
+
+/* eclipses, and "When is the next…?" (ALMANAC.md §6.2) */
+.al-eclipse { font-weight: 600; }
+.al-strip-eclipse { width: 7px; height: 7px; border-radius: 50%; margin-left: -3px; }
+.al-search { border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px; flex: none; }
+.al-search-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.al-search-row input { flex: 1 1 16em; min-width: 0; font-family: var(--mono, monospace); }
+.al-search ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.al-search li:first-child { flex-basis: 100%; font-size: 15px; }
+.al-search .linkish.on { color: var(--accent); font-weight: 600; }
+.cal-eclipses { flex-basis: 100%; margin-bottom: 8px; }
+.cal-eclipses > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 4px 0 4px 14px; }
+.cal-every .num { width: 9ch; }
+.cal-fit { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.sky-pick { margin-right: 8px; }

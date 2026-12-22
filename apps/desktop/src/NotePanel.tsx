@@ -195,7 +195,7 @@ export function NotePanel(p: Props) {
               <div className="time-row" data-testid="note-repeats">
                 <span>{spanLabel(vault, note)}</span>
                 {next ? <> · <button className="linkish" onClick={() => jump(next.day)} title="Move the time cursor there">{next.text}</button></>
-                  : <span className="muted"> · {vault.time.neverOccurs(note) ? "no year has this date" : "not again"}</span>}
+                  : <span className="muted"> · {vault.time.neverOccurs(note) ? (nt.pattern ? "no year has this date" : "this never happens") : nt.pattern || vault.hints(note).every((h) => h.key !== "occurs") ? "not again" : "can't be read; see occurs"}</span>}
                 {p.onShowOnTimeline && <> · <button className="linkish" onClick={() => p.onShowOnTimeline!(note.path)} title="Open the timeline at this note">Show on timeline</button></>}
               </div>
             );

@@ -415,6 +415,8 @@ A1 and A2 don't depend on each other. Portals (feature 4) can start after A4.
 
 ### A4. Eclipses, conditions and search
 
+*Status: built* (2026-12-22, see [PHASEA4.md](PHASEA4.md)). Step 6 is proposed there and not added to the vault.
+
 1. `sky.ts`: rates, double eclipses, `start`, measured rates.
 2. Placed eclipses, and choosing among a year's new or full moons.
 3. `when.ts`, `occurs` on notes, and `dated(…)`.

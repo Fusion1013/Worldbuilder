@@ -712,6 +712,7 @@ icon: star
 color: "#e9c46a"
 fields:
   kind: { type: enum, values: [ festival, holy day, market, planting, harvest, custom ] }
+  occurs: { type: text }
   lasts: { type: number }
 `,
   battle: `name: Battle
