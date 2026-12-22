@@ -39,7 +39,7 @@ export function useLayouts(root: string, dockApi: MutableRefObject<DockviewApi |
   }, []);
 
 
-  /** A built-in from the workspace switch or the Layouts menu. Choosing it again reverts any changes. */
+  /** A built-in from the Layouts menu. Choosing it again reverts any changes. */
   const applyWorkspace = useCallback((id: string) => {
     const api = dockApi.current, b = builtin(id);
     if (!api || !b) return;

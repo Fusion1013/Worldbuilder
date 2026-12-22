@@ -1,6 +1,7 @@
 // The panel registry (DOCKING.md §4.2): every region of the workspace as a panel kind.
 // DockLayout hands them to dockview; dock.ts places them and layouts.ts holds the built-in arrangements.
 import type { ComponentType } from "react";
+import { AlmanacPanel } from "./panels/AlmanacPanel.tsx";
 import { BattlePanel } from "./panels/BattlePanel.tsx";
 import { ChecksPanel } from "./panels/ChecksPanel.tsx";
 import { HistoryPanel } from "./panels/HistoryPanel.tsx";
@@ -60,6 +61,7 @@ export const PANELS: Record<string, PanelKind> = Object.fromEntries([
   k("graph", "Graph", "🕸", { component: GraphPanel, defaultPlacement: { tabWith: "map" }, multi: true }),
   k("calculators", "Calculators", "🧮", { component: CalculatorsPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true }),
   k("workbench", "Workbench", "🛠", { component: WorkbenchPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true, minWidth: 300 }),
+  k("almanac", "Almanac", "🌙", { component: AlmanacPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true, minWidth: 300 }),
   k("text", "Text", "✎", { component: TextPanel, defaultPlacement: { tabWith: "map" }, keepAlive: true }),
   k("inspector", "Inspector", "ℹ", { component: InspectorPanel, defaultPlacement: { side: "right" }, multi: true, minWidth: 260 }),
   k("features", "Map features", "◆", { component: FeaturesPanelHost, defaultPlacement: { tabWith: "inspector" }, gmOnly: true, minWidth: 260 }),

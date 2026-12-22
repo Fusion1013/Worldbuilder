@@ -224,7 +224,7 @@ const FLAGS = ["land", "water", "sea", "lake", "coast", "island", "mainland", "r
 const LATER: Record<string, string> = {
   cell: "cell terms aren't supported yet; use within [[…]] or a zone",
 };
-const TIME_WORDS = new Set(["active", "between", "during", "before", "after"]);
+const TIME_WORDS = new Set(["active", "between", "during", "before", "after", "recurring", "occurring"]);
 
 function editDistance(a: string, b: string): number {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -524,11 +524,12 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
         const inner = ts.group("any");
         const check = compileQuery(inner, vault.queryContext(null));
         if (!check.ok) return fail(`any(…): ${check.error}`, tgt);
+        if (/\boccurring\b/.test(inner)) return fail("any(…) can't ask what is occurring: ranges don't follow single days", tgt);
         if (/\b(here|in-range)\b/.test(inner)) timed.push(yearPointId);   // these can ask about the time of year too
         const matching = (space: string, at: Cursor): Pt[] => {
           const q = compileQuery(inner, vault.queryContext(at));
           if (!q.ok) return [];
-          return vault.placedAt(space, at).filter(({ n }) => q.test(n)).map(({ place }) => [place.x, place.y] as Pt);
+          return vault.placedAt(space, at, undefined, { allYear: true }).filter(({ n }) => q.test(n)).map(({ place }) => [place.x, place.y] as Pt);
         };
         return leaf(
           (l) => matching(l.space, l.time).some((p) => Math.hypot(p[0] - l.at[0], p[1] - l.at[1]) <= distL(l)),

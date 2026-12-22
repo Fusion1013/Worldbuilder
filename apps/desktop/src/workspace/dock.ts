@@ -87,7 +87,7 @@ function placeFor(api: DockviewApi, self: string, closed: ClosedPlaces): { ref?:
   const tryTabs = (...ids: string[]) => { const id = ids.find(here); return id ? { ref: id, dir: "within" as Dir } : null; };
   const pl: Placement = kindDef(kind)?.defaultPlacement ?? { side: "center" };
   if ("tabWith" in pl) {
-    const t = pl.tabWith === "inspector" ? tryTabs("inspector", "outline", "features", "locality") : tryTabs(pl.tabWith, "text", "timeline", "calculators", "table", "graph", "workbench");
+    const t = pl.tabWith === "inspector" ? tryTabs("inspector", "outline", "features", "locality") : tryTabs(pl.tabWith, "text", "timeline", "calculators", "table", "graph", "workbench", "almanac");
     if (t) return t;
     return pl.tabWith === "inspector" ? { dir: "right" } : centerPlace(api, here);
   }
@@ -99,7 +99,7 @@ function placeFor(api: DockviewApi, self: string, closed: ClosedPlaces): { ref?:
   }
 }
 function centerPlace(api: DockviewApi, here: (id: string) => boolean): { ref?: string; dir?: Dir } {
-  const c = ["map", "text", "timeline", "calculators", "table", "graph", "workbench"].find(here);
+  const c = ["map", "text", "timeline", "calculators", "table", "graph", "workbench", "almanac"].find(here);
   if (c) return { ref: c, dir: "within" };
   if (here("explorer")) return { ref: "explorer", dir: "right" };
   return { dir: "right" };

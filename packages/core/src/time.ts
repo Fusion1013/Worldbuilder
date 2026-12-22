@@ -6,6 +6,7 @@
  * everything exists and properties show their plain (present) value.
  */
 import { Calendar, GREGORIAN, type CalendarDef, type ParsedDate, type Precision } from "./calendar.ts";
+import { everOccurs, nextInPattern, parseRecurring, patternSpans, type Occurrence, type RecurPattern } from "./almanac/recur.ts";
 import type { LinkRef, NoteRecord, Place, VaultPath } from "./types.ts";
 
 export type Cursor = number | null;
@@ -29,7 +30,9 @@ export interface NoteTime {
   from: number;
   to: number;
   dated: boolean;
+  /** Its date repeats (`*-06-21`): it has no single place in time, and `from`–`to` stay open. */
   recurring: boolean;
+  pattern?: RecurPattern;
   /** A history note (type extends event, or a session): its span ends with its start date. */
   history: boolean;
   calendar: Calendar;
@@ -174,16 +177,29 @@ export class TimeEngine {
     }
     const approx = d["date-precision"] === "approximate";
     const history = this.ctx.isA(n.type, "event") || this.ctx.isA(n.type, "session");
-    let recurring = false;
+    let pattern: RecurPattern | undefined;
     const read = (key: string): DateValue | undefined => {
       if (!(key in d) || d[key] === null || d[key] === "") return undefined;
       const r = cals.parse(d[key], cal, approx);
-      if ("error" in r) { if (r.recurring) recurring = true; else errors.push(`${key}: ${r.error}`); return undefined; }
+      if ("error" in r) { 
+        if (!r.recurring) errors.push(`${key}: ${r.error}`);
+        else if (key === "fc-end") { if (!pattern) errors.push("fc-end can't repeat"); }
+        else {
+          const p = parseRecurring(d[key], cal, d.lasts);
+          if ("error" in p) errors.push(`${key}: ${p.error}`);
+          else { pattern = p; warnings.push(...p.warnings.map((w) => `${key}: ${w}`)); }
+        }
+        return undefined;
+      }
       warnings.push(...r.warnings.map((w) => `${key}: ${w}`));
       return r;
     };
     const start = read("fc-date") ?? read("fc-start");
-    const end = read("fc-end");
+    let end = read("fc-end");
+    if (pattern && d["fc-end"] !== undefined && d["fc-end"] !== null && d["fc-end"] !== "") {
+      end = undefined;
+      warnings.push("fc-end is ignored on a repeating date, also by Calendarium; use a range of days, or lasts");
+    }
     let from = -Infinity, to = Infinity;
     if (start) { from = start.from; to = history ? start.to : Infinity; }
     if (end) {
@@ -202,7 +218,7 @@ export class TimeEngine {
       changes.get(base)!.push({ day: r.from, key: k, value: v, precision: r.precision });
     }
     for (const list of changes.values()) list.sort((a, b) => a.day - b.day);
-    t = { start, end, from, to, dated: !!(start || end), recurring, history, calendar: cal, errors, warnings, changes };
+    t = { start, end, from, to, dated: !!(start || end), recurring: !!pattern, pattern, history, calendar: cal, errors, warnings, changes };
     this.cache.set(n, t);
     return t;
   }
@@ -212,6 +228,34 @@ export class TimeEngine {
     if (t === null) return true;
     const s = this.noteTime(n);
     return t >= s.from && t <= s.to + linger;
+  }
+
+  /** When a repeating note takes place within the world days from–to (both included); [] for other notes. */
+  occurrences(n: NoteRecord, from: number, to: number): Occurrence[] {
+    const s = this.noteTime(n);
+    return s.pattern ? patternSpans(s.calendar, s.pattern, from, to) : [];
+  }
+  /** The occurrence of a repeating note that is going on at t. */
+  occurring(n: NoteRecord, t: Cursor): Occurrence | undefined { return t === null ? undefined : this.occurrences(n, t, t).pop(); }
+  nextOccurrence(n: NoteRecord, t: number): Occurrence | undefined {
+    const s = this.noteTime(n);
+    return s.pattern && nextInPattern(s.calendar, s.pattern, t);
+  }
+  private never = new WeakMap<NoteRecord, boolean>();
+  /** A repeating date that no year has. */
+  neverOccurs(n: NoteRecord): boolean {
+    const s = this.noteTime(n);
+    if (!s.pattern) return false;
+    let r = this.never.get(n);
+    if (r === undefined) { r = !everOccurs(s.calendar, s.pattern); this.never.set(n, r); }
+    return r;
+  }
+
+  /** Is it drawn on a map at t? As `exists`, but a repeating note only while it takes place (places stay). */
+  onMap(n: NoteRecord, t: Cursor, linger = 0): boolean {
+    if (t === null) return true;
+    const s = this.noteTime(n);
+    return s.pattern && !this.ctx.isA(n.type, "place") ? !!this.occurring(n, t) : this.exists(n, t, linger);
   }
 
   /** 1 inside the span; fading towards `minAlpha` during the linger after it; 0 outside. */

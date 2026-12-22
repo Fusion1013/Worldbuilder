@@ -2,6 +2,7 @@
  * Time helpers shared by the time bar, the map and the timeline.
  */
 import { useSyncExternalStore } from "react";
+import { describeRecurring, type CalendarDef, type SeasonDef } from "@worldbuilder/core";
 import type { Cursor, NoteRecord, Precision, Renderer, Vault } from "@worldbuilder/core";
 
 /** How a note is drawn over time: schema renderer, else by what its type extends. */
@@ -53,13 +54,26 @@ export function mapStartCursor(vault: Vault, date: string | undefined): Cursor |
 /** A readable span: "1039–1041", "c. 1040", "12 Frostmere 1040". */
 export function spanLabel(vault: Vault, n: NoteRecord): string {
   const t = vault.time.noteTime(n);
-  if (!t.dated) return t.recurring ? "repeats" : "";
+  if (!t.dated) return t.pattern ? describeRecurring(t.calendar, t.pattern) : "";
   const fmt = (d: NonNullable<typeof t.start>) => (d.approximate ? "c. " : "") + d.calendar.formatLong(d.parsed.date, d.precision);
   const labels = vault.schemas.resolve(n.type)?.dates;
   if (t.start && t.end) return `${fmt(t.start)} – ${fmt(t.end)}`;
   if (t.start) return t.history ? fmt(t.start) : `${labels?.start ?? "from"} ${fmt(t.start)}`;
   return `${labels?.end ?? "until"} ${fmt(t.end!)}`;
 }
+
+/** "going on now, until 5 Verra 1378", or "next in 152 days (1 Verra 1378)"; from the cursor, else the present. */
+export function nextLabel(vault: Vault, n: NoteRecord, cursor: Cursor): { text: string; day: number } | null {
+  const t = Math.floor(cursor ?? vault.present() ?? worldRange(vault)[0]);
+  const now = vault.time.occurring(n, t);
+  if (now) return { text: now.to === now.from ? "today" : `going on now, until ${vault.calendars.format(now.to)}`, day: now.from };
+  const next = vault.time.nextOccurrence(n, t);
+  return next ? { text: `next in ${(next.from - t).toLocaleString("en-US")} day${next.from - t === 1 ? "" : "s"} (${vault.calendars.format(next.from)})`, day: next.from } : null;
+}
+
+const SEASON_COLORS = ["#a8c5da", "#8cb369", "#f4a259", "#bc6c25", "#b28dce", "#5fb3b3"];
+export const defaultSeasonColor = (i: number) => SEASON_COLORS[i % SEASON_COLORS.length];
+export const seasonColor = (d: CalendarDef, s: SeasonDef) => s.color ?? defaultSeasonColor(Math.max(0, (d.seasons ?? []).findIndex((x) => x.name === s.name)));
 
 // Playing at a year a second or faster: seasons would only flicker, so ranges show the whole year's.
 let fastPlay = false;

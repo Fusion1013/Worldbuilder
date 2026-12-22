@@ -706,6 +706,14 @@ map:
   renderer: pin
   linger: 1y
 `,
+  "recurring-event": `name: Recurring event
+extends: event
+icon: star
+color: "#e9c46a"
+fields:
+  kind: { type: enum, values: [ festival, holy day, market, planting, harvest, custom ] }
+  lasts: { type: number }
+`,
   battle: `name: Battle
 extends: event
 icon: swords

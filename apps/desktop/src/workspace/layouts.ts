@@ -77,7 +77,7 @@ export interface SavedDock {
   version: 1;
   dock: SerializedDockview;
   closed: ClosedPlaces;
-  /** Before Phase 11c: the built-in last chosen from the workspace switch. Now `wb.dock.name:<root>`. */
+  /** Before Phase 11c: the built-in last chosen from the top bar's workspace switch (since removed). Now `wb.dock.name:<root>`. */
   workspace?: string;
 }
 

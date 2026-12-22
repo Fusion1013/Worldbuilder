@@ -270,8 +270,6 @@ export class Calendar {
       const o = value as Record<string, unknown>;
       if ([o.year, o.month, o.day].some((x) => x === "*")) return { ok: true, recurring: true, raw: value, warnings };
       const segs = [o.year, o.month, o.day].map((x) => (x === undefined || x === null ? undefined : String(x)));
-      // Calendarium's object months are 0-based numbers
-      if (typeof o.month === "number") segs[1] = String(o.month + 1);
       return this.fromSegments(segs, typeof o.order === "string" ? o.order : undefined, warnings);
     }
     if (typeof value !== "string") return { ok: false, error: "unsupported date value" };

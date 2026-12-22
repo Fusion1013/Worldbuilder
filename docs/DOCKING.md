@@ -200,7 +200,7 @@ Moving a tab must not remount a Leaflet map or a CodeMirror editor. So:
 2. activates its tab and un-maximizes anything covering it, and focuses its OS window if it is popped out;
 3. if none is open, opens one at its last place (`closed[...]`) or its default placement.
 
-The 18 `setViewMode(...)` calls become `reveal(...)`. The View switch in the top bar becomes a **workspace switch**: buttons for the built-in layouts *Map*, *Map + Timeline*, *Write*, *Calculators* (§7.2). Table and Graph move to the Window menu.
+The 18 `setViewMode(...)` calls become `reveal(...)`. The View switch in the top bar becomes a **workspace switch**: buttons for the built-in layouts *Map*, *Map + Timeline*, *Write*, *Calculators* (§7.2). Table and Graph move to the Window menu. *(Removed on 2026-12-22: the switch chose the same built-ins as the Layouts menu, §7.1, which is now the one place to choose a layout.)*
 
 ### 5.5 Focus and shortcuts
 

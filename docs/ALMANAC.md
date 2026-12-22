@@ -173,7 +173,7 @@ at: "[[Velmira, City of Watchful Waters]]"
 - **Any** note with a repeating `fc-date` recurs. The new starter type `recurring-event` extends `event` and adds `kind`.
 - Dates that don't exist in a year are skipped. A note with both `fc-date` and `occurs` uses `fc-date`, with a warning. `fc-end` on a repeating date is ignored, also with a warning.
 - Repeating dates are always written in quotes. An unquoted `*` is an error in YAML.
-- Phase 0 confirmed `*` and `[a-b]` from Calendarium's source. An open range (`[1186-*]`) and `lasts` were not checked. `lasts` and `occurs` are Worldbuilder's own, and Calendarium will ignore them.
+- Calendarium's source confirms `*`, `[a-b]` and open years (`[1186-*]`), and that it ignores `fc-end` on a repeating date. `lasts` and `occurs` are Worldbuilder's own, and Calendarium will ignore them.
 
 ### 4.4 Placed eclipses, as notes
 
@@ -333,7 +333,7 @@ A panel like Workbench, opened as a tab beside the map.
 |---|---|
 | Time bar | The date's tooltip adds the season, eclipses and today's festivals. The step menu gains **season** |
 | Timeline | A **Recurring** lane, as in [HISTORY-UX.md §4.3](HISTORY-UX.md#43-repeating-events-are-invisible-p3-m), replaces "*n* repeating not shown". Seasons tint the axis when a year is wider than about 200 pixels |
-| Map | With a date set, a recurring event with a place shows only while it takes place. Timeless shows it always |
+| Map | With a date set, a recurring note with a place shows only while it takes place, unless it is itself a place. Timeless shows it always |
 | Note panel | "Every year, 1–8 Verra · next in 152 days" on recurring notes. Planes and deities list the influences on them |
 | Date field | **Repeats** switches a date to every year or every month, with a preview of the next three |
 | Locality | The season at the cursor, in the header |
@@ -393,6 +393,8 @@ A1 and A2 don't depend on each other. Portals (feature 4) can start after A4.
 
 ### A2. Recurring events
 
+*Status: built* (2026-12-22, see [PHASEA2.md](PHASEA2.md)), except step 5, which waits for question 4.
+
 1. First check in Calendarium itself how it treats `[1186-*]` and `fc-end` on a repeating date. If it doesn't read open ranges, use separate `since` and `until` keys.
 2. `recur.ts`, and the pattern on `NoteTime`.
 3. The `recurring-event` type, **Repeats** in the date field, and the lane, tooltip and map rule.
@@ -402,6 +404,8 @@ A1 and A2 don't depend on each other. Portals (feature 4) can start after A4.
 *Done when:* the Festival of Remembrance shows on 1–8 Verra each year, on the timeline and at Velmira on the map, and a festival on a leap day appears only in leap years.
 
 ### A3. The Almanac panel
+
+*Status: built* (2026-12-22, see [PHASEA3.md](PHASEA3.md)).
 
 1. `month.ts`, taking over the year preview's month layout from the calendar editor.
 2. The panel: month, side list, year strip, switches, adding from a day.

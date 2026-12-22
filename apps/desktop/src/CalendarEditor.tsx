@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { parseDocument } from "yaml";
-import { Calendar, CALENDARS_FOLDER, GREGORIAN, mergeCalendarium, nextFull, seasonAt, shiftForFull, slug, writeCalendarText, type CalendarDef, type MoonDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
+import { Calendar, CALENDARS_FOLDER, GREGORIAN, hasMonth, mergeCalendarium, monthLayout, nextFull, seasonAt, shiftForFull, slug, writeCalendarText, type CalendarDef, type MoonDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
+import { defaultSeasonColor, seasonColor } from "./timeui.ts";
 import { useEscape } from "./util.ts";
 
 interface Props {
@@ -70,7 +71,8 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
   const fullFrom = (cal: Calendar) => vault.present() ?? cal.daysBeforeYear(year) + (cal.def.epochOffset ?? 0);
 
   // ---- preview of one year
-  const preview = check.cal && draft ? yearPreview(check.cal, year) : null;
+  const cal = check.cal;
+  const preview = cal && draft ? cal.def.months.map((_, m) => m).filter((m) => hasMonth(cal, year, m)).map((m) => monthLayout(cal, year, m)) : null;
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -214,11 +216,13 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
                 {preview && (
                   <div className="cal-months" data-testid="calendar-preview">
                     {preview.map((m) => (
-                      <div key={m.name} className={"cal-month" + (m.intercalary ? " inter" : "")}>
+                      <div key={m.month} className={"cal-month" + (m.intercalary ? " inter" : "")}>
                         <div className="cal-month-name">{m.name} <span className="muted">{m.days}</span></div>
-                        <div className="cal-days" style={{ gridTemplateColumns: `repeat(${Math.max(1, m.week)}, 1fr)` }}>
-                          {Array.from({ length: m.lead }, (_, k) => <span key={"l" + k} />)}
-                          {Array.from({ length: m.days }, (_, k) => <span key={k} className={m.extra.includes(k + 1) ? "leap" : ""} title={m.seasons[k]?.name} style={m.seasons[k] ? { boxShadow: `inset 0 -2px ${seasonColor(draft, m.seasons[k]!)}` } : undefined}>{k + 1}</span>)}
+                        <div className="cal-days" style={{ gridTemplateColumns: `repeat(${m.columns}, 1fr)` }}>
+                          {m.rows.flatMap((r, i) => r.cells.map((d, k) => {
+                            const s = d === null ? undefined : seasonAt(check.cal!, m.from + d - 1);
+                            return <span key={`${i}/${k}`} className={d !== null && d > draft!.months[m.month].length ? "leap" : ""} title={s?.name} style={s ? { boxShadow: `inset 0 -2px ${seasonColor(draft!, s)}` } : undefined}>{d}</span>;
+                          }))}
                         </div>
                       </div>
                     ))}
@@ -266,12 +270,10 @@ function setCond(cs: CalendarDef["leapDays"] extends (infer L)[] | undefined ? L
   return v ? [...rest, { interval: v, exclusive: exclusive || undefined }] : rest;
 }
 
-const SEASON_COLORS = ["#a8c5da", "#8cb369", "#f4a259", "#bc6c25", "#b28dce", "#5fb3b3"];
-const seasonColor = (d: CalendarDef, s: SeasonDef) => s.color ?? SEASON_COLORS[Math.max(0, (d.seasons ?? []).findIndex((x) => x.name === s.name)) % SEASON_COLORS.length];
 /** A new season, a quarter of the year after the last one in the list. */
 function nextSeason(d: CalendarDef): SeasonDef {
   const n = d.seasons?.length ?? 0, last = d.seasons?.[n - 1];
-  return { name: `Season ${n + 1}`, month: last ? (last.month + Math.max(1, Math.round(d.months.length / 4))) % d.months.length : 0, color: SEASON_COLORS[n % SEASON_COLORS.length] };
+  return { name: `Season ${n + 1}`, month: last ? (last.month + Math.max(1, Math.round(d.months.length / 4))) % d.months.length : 0, color: defaultSeasonColor(n) };
 }
 
 function setDefaultMutation(vault: Vault, id: string): Mutation {
@@ -282,21 +284,3 @@ function setDefaultMutation(vault: Vault, id: string): Mutation {
 }
 
 /** Each month of a year: length, where its first day falls in the week, and its leap days. */
-function yearPreview(cal: Calendar, year: number) {
-  const out: { name: string; days: number; lead: number; week: number; intercalary: boolean; extra: number[]; seasons: (SeasonDef | undefined)[] }[] = [];
-  const week = cal.def.weekdays?.length ?? 7;
-  for (let m = 0; m < cal.def.months.length; m++) {
-    if (!cal.monthExists(m, year)) continue;
-    const md = cal.def.months[m];
-    const days = cal.daysInMonth(m, year);
-    let lead = 0;
-    if (!md.intercalary && cal.def.weekdays?.length && days > 0) {
-      const wd = cal.weekday(cal.toWorld({ year, month: m, day: 1 }));
-      lead = Math.max(0, cal.def.weekdays.indexOf(wd ?? ""));
-    }
-    const extra: number[] = [];
-    for (let d = md.length + 1; d <= days; d++) extra.push(d);
-    out.push({ name: md.name, days, lead, week: md.intercalary ? Math.min(week, Math.max(1, days)) : week, intercalary: !!md.intercalary, extra, seasons: Array.from({ length: days }, (_, k) => seasonAt(cal, cal.toWorld({ year, month: m, day: k + 1 }))) });
-  }
-  return out;
-}

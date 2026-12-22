@@ -64,7 +64,7 @@ export interface ScenarioInfo {
 }
 export interface HistoryIssue {
   note: NoteRecord;
-  kind: "season" | "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session";
+  kind: "season" | "recurring" | "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session";
   text: string;
   related?: VaultPath;
   /** A one-click fix: set this key to this value. */
@@ -382,16 +382,17 @@ export class Vault {
 
   /**
    * Notes on a space's map at a time: placed by (dated) coords or by an `at` link, existing then
-   * (or lingering for `linger(n)` days after their end). Timeless: everything placed.
+   * (or lingering for `linger(n)` days after their end); a repeating event only while it takes place,
+   * unless `allYear`. Timeless: everything placed.
    */
-  placedAt(space: string, t: Cursor, linger: (n: NoteRecord) => number = () => 0): { n: NoteRecord; place: Place }[] {
+  placedAt(space: string, t: Cursor, linger: (n: NoteRecord) => number = () => 0, opts: { allYear?: boolean } = {}): { n: NoteRecord; place: Place }[] {
     const out: { n: NoteRecord; place: Place }[] = [];
     for (const n of this.notes.values()) {
       if (n.data["map-hidden"] === true) continue;
       const simple = !n.data.at && !Object.keys(n.data).some((k) => k.startsWith("coords@") || k.startsWith("space@"));
       const place = simple ? n.place : this.time.placeAt(n, t);
       if (!place || place.space !== space) continue;
-      if (t !== null && !this.time.exists(n, t, linger(n))) continue;
+      if (t !== null && !(opts.allYear ? this.time.exists(n, t, linger(n)) : this.time.onMap(n, t, linger(n)))) continue;
       out.push({ n, place });
     }
     return out;
@@ -641,7 +642,7 @@ export class Vault {
     for (const n of this.notes.values()) {
       if (!("shape" in n.data) && !Object.keys(n.data).some((k) => k.startsWith("shape@"))) continue;
       if (n.data["map-hidden"] === true) continue;
-      if (t !== null && !this.time.exists(n, t, linger(n))) continue;
+      if (t !== null && !this.time.onMap(n, t, linger(n))) continue;
       const s = this.shapeAt(n, t);
       if (s && s.space === space) out.push({ n, s });
     }
@@ -810,6 +811,7 @@ export class Vault {
     for (const n of this.notes.values()) {
       const nt = time.noteTime(n);
       if (n.type === "session") sessions.push(n);
+      if (time.neverOccurs(n)) out.push({ note: n, kind: "recurring", text: `repeats on a date that no year of ${nt.calendar.name} has` });
       // a temporal property whose plain value disagrees with the dated value in force at the present
       const present = this.present();
       if (present !== null) for (const [key, list] of nt.changes) {
@@ -895,6 +897,8 @@ export class Vault {
       env: { here: (src) => herePredicate(this, src, cursor), inRange: (target) => inRangePredicate(this, target, cursor) },
       time: {
         cursor,
+        recurring: (n) => time.noteTime(n).recurring,
+        occurring: (n) => !!time.occurring(n, cursor),
         span: (n) => { const s = time.noteTime(n); return [s.from, s.to]; },
         spanOf: (t) => this.spanOf(t),
         valueAt: (n, key) => time.valueAt(n, key, cursor),

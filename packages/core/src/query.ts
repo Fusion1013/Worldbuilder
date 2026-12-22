@@ -12,7 +12,8 @@
  * Words next to each other are joined with `and`. A bare word matches a note whose property of
  * that name is set (`map-hidden`), or whose title, aliases, tags or text contain it.
  * With a time cursor, property comparisons use the value at the cursor (`ruler = [[Queen Isra]]`
- * matches Varn in 1040 but not in 1020), and `active` means "exists at the cursor".
+ * matches Varn in 1040 but not in 1020), and `active` means "exists at the cursor". `recurring` is a
+ * note whose date repeats, and `occurring` one that takes place at the cursor (never with no date set).
  *
  *   ancestor-of [[Elmira]]   descendant-of [[Rodion]] and alive   kin-of [[Vanya]] depth 2
  *   related-to [[Aleks]] via parent, spouse depth 3   allied-with [[House Dorofei]]   path [[A]] to [[B]]
@@ -71,6 +72,9 @@ export interface QueryGeo {
 export interface QueryTime {
   /** World day, or null for timeless. */
   cursor: number | null;
+  /** Does its date repeat, and does it take place at the cursor? */
+  recurring(n: NoteRecord): boolean;
+  occurring(n: NoteRecord): boolean;
   /** Existence span of a note in world days (±Infinity for open ends). */
   span(n: NoteRecord): [number, number];
   /** Span of the note a link points to. */
@@ -198,7 +202,7 @@ export function parseBoolean<T>(s: TokStream, term: () => T, ops: BoolOps<T>): T
 export const KEYWORDS = new Set(["and", "or", "not"]);
 const LATER: Record<string, string> = {};
 const RELATION_WORDS = new Set(["related-to", "ancestor-of", "descendant-of", "kin-of", "path"]);
-const TIME_WORDS = new Set(["active", "alive", "between", "during", "before", "after"]);
+const TIME_WORDS = new Set(["active", "alive", "between", "during", "before", "after", "recurring", "occurring"]);
 
 type Val = { k: "link" | "str" | "num" | "word"; v: string | number };
 
@@ -320,6 +324,8 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
       };
       const overlaps = (n: NoteRecord, a: number, b: number) => { const [f, e] = tm.span(n); return f <= b && e >= a; };
       if (lw === "active" || lw === "alive") return (n) => { const c = tm.cursor; if (c === null) return true; const [f, e] = tm.span(n); return c >= f && c <= e; };
+      if (lw === "recurring") return (n) => tm.recurring(n);
+      if (lw === "occurring") return (n) => tm.occurring(n);
       if (lw === "between") {
         const a = dateArg("between");
         if (!isWord(peek(), "and")) fail('between needs "and": between 0900 and 1040');

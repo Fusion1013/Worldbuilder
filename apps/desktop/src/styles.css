@@ -1075,6 +1075,10 @@ input.bad, .link-input.unresolved input { border-color: var(--danger); }
 .dp-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .dp-days button { padding: 2px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dp-days button.on { background: var(--accent); color: #1b1f24; border-color: var(--accent); }
+.dp-repeat { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 4px 0; }
+.dp-repeat label { display: inline-flex; gap: 4px; align-items: center; }
+.dp-repeat .num { width: 56px; }
+.dp-repeat > div { flex-basis: 100%; }
 .dp-foot { display: flex; gap: 4px; flex-wrap: wrap; }
 
 /* ---- Calculators (POPULATION.md §11) ---- */
@@ -1618,3 +1622,43 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .expected-line button.icon { background: none; border: 0; color: var(--muted); padding: 0 5px; }
 .field-row { grid-template-columns: 1.1fr 90px 1.3fr 1fr 34px 30px 34px 30px; }
 .schema-inherited label.chk { display: inline-flex; flex-direction: row; margin-right: 12px; }
+
+/* ---------- Almanac (ALMANAC.md §6.1) ---------- */
+.almanac { height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: auto; container-type: inline-size; }
+.al-head { position: relative; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.al-head .popover-host { position: static; }
+.al-head .popover { right: 0; left: auto; }
+.al-yearno { width: 64px; }
+.al-season { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.al-season i { width: 9px; height: 9px; border-radius: 2px; }
+.al-body { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; }
+.al-grid { display: grid; gap: 3px; }
+.al-weekday { color: var(--muted); font-size: 11px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-day { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 58px; padding: 3px 4px; text-align: left; border-radius: 4px; background: var(--panel); border-bottom-width: 2px; overflow: hidden; }
+.al-day.free { border-top-style: dashed; border-left-style: dashed; border-right-style: dashed; }
+.al-day.on { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--panel-2); }
+.al-num { display: flex; justify-content: space-between; align-items: center; gap: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.al-moons { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+.al-moon { flex: none; vertical-align: -1px; }
+.al-chip { border-left: 3px solid var(--c); padding-left: 4px; font-size: 11px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-more { font-size: 10px; color: var(--muted); }
+.al-side h3 { margin: 0 0 2px; font-size: 15px; }
+.al-side ul, .al-vague ul { list-style: none; margin: 6px 0; padding: 0; }
+.al-side li { padding: 1px 0; overflow-wrap: anywhere; }
+.al-side .linkish, .al-vague .linkish { text-align: left; color: var(--text); }
+.al-side .linkish.on, .al-vague .linkish.on { color: var(--accent); }
+.al-add { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.al-vague { margin-top: 8px; }
+.al-vague h4 { margin: 0; font-size: 12px; color: var(--muted); font-weight: 600; }
+.al-vague ul { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 2px 0; }
+.al-strip { position: relative; height: 40px; flex: none; }
+.al-strip-month { position: absolute; top: 0; height: 24px; padding: 0 2px; border-radius: 0; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--panel); color: var(--muted); }
+.al-strip-month.on { background: var(--panel-2); color: var(--text); border-color: var(--accent); z-index: 1; }
+.al-strip-season { position: absolute; top: 24px; height: 4px; }
+.al-strip-mark { position: absolute; top: 30px; width: 3px; height: 9px; border-radius: 1px; }
+.al-strip-now { position: absolute; top: 0; width: 2px; height: 40px; background: #ffd166; z-index: 2; pointer-events: none; }
+@container (max-width: 620px) {
+  .al-body { grid-template-columns: minmax(0, 1fr); }
+  .al-day { min-height: 40px; }
+  .al-chip { height: 4px; flex: none; padding: 0; border: 0; background: var(--c); font-size: 0; border-radius: 2px; }
+}

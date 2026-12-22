@@ -10,17 +10,8 @@ import { MenuButton } from "../Menu.tsx";
 import { layoutMenu, windowMenu } from "../menus.ts";
 import { chosenName } from "../layouts.ts";
 
-/** The workspace switch: built-in arrangements (DOCKING.md §5.4, §7.2). Table and Graph are in the Window menu. */
-const WORKSPACES: [string, string, string, string][] = [
-  ["map", "Map", "Explorer, Map and Inspector", "view-map"],
-  ["timeline", "Timeline", "Explorer, Timeline and Inspector", "view-timeline"],
-  ["both", "Both", "Map above, timeline below", "view-split"],
-  ["calc", "Calc", "Calculators: population, farmland and hinterland", "view-calc"],
-  ["write", "Text", "Write the selected note: source and preview side by side, with its outline (Ctrl+Shift+E opens the Text panel)", "view-text"],
-];
-
 export const TopBar = memo(function TopBar() {
-  const { applyWorkspace, chosen, configErrors, currentView, drift, filter, gm, gmVersion, importLayout, info, layout, layoutModified, lensLbl, link, mapInfo, onOpenVault, placedHere, players, previewing, pv, queryError, redo, reveal, selected, setAssets, setCalendarEditor, setCanvasImport, setGedcomImport, setFilter, setPlayers, setSchemaEditor, setSentView, setStatus, setSwitcher, switcher, timeErrors, title, undo, vault, version, workspace } = useWs();
+  const { chosen, configErrors, currentView, drift, filter, gm, gmVersion, importLayout, info, layout, layoutModified, lensLbl, link, mapInfo, onOpenVault, placedHere, players, previewing, pv, queryError, redo, reveal, selected, setAssets, setCalendarEditor, setCanvasImport, setGedcomImport, setFilter, setPlayers, setSchemaEditor, setSentView, setStatus, setSwitcher, switcher, timeErrors, title, undo, vault, version } = useWs();
   const importRef = useRef<HTMLInputElement>(null);
   const snapshot = useWorkspaceStore().getState;
   return (
@@ -36,11 +27,6 @@ export const TopBar = memo(function TopBar() {
           { label: "Import a canvas…", testid: "world-canvas", title: previewing ? "Not while previewing as a player" : "Turn an Obsidian canvas of a family or of relations into notes", disabled: previewing, onClick: () => setCanvasImport(true) },
           { label: "Import a family tree…", testid: "world-gedcom", title: previewing ? "Not while previewing as a player" : "Read a GEDCOM file from a genealogy program", disabled: previewing, onClick: () => setGedcomImport(true) },
         ]} />
-        <div className="seg" role="group" aria-label="Workspace">
-          {WORKSPACES.map(([id, label, tip, testid]) => (
-            <button key={id} className={workspace === id ? "on" : ""} onClick={() => applyWorkspace(id)} title={tip} data-testid={testid}>{label}</button>
-          ))}
-        </div>
         <MenuButton label="Window ▾" title="Open or bring forward any panel" testid="window-menu" items={() => windowMenu(snapshot())} />
         <MenuButton label={<>{chosenName(chosen)}{layoutModified ? "*" : ""} ▾</>} title={"Layouts: the arrangement of the panels" + (layoutModified ? ". Changed since it was chosen (*)." : "")} testid="layout-menu"
           items={() => layoutMenu(snapshot(), () => importRef.current?.click())} />

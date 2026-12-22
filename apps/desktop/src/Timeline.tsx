@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { seasonSpans } from "@worldbuilder/core";
 import type { Cursor, DateValue, Mutation, NoteRecord, Precision, Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
-import { cursorLabel, spanLabel, worldRange } from "./timeui.ts";
+import { cursorLabel, nextLabel, seasonColor, spanLabel, worldRange } from "./timeui.ts";
 import { niceStep } from "./TimeBar.tsx";
 
 export type GroupMode = "type" | "region" | "faction" | "part-of" | "characters" | "custom";
@@ -40,7 +41,11 @@ interface Item {
   timelineX?: number;
 }
 
-interface Lane { key: string; label: string; y: number; rows: Item[][]; items: Item[]; color: string; density: Density }
+interface Lane { key: string; label: string; y: number; rows: Item[][]; items: Item[]; color: string; density: Density; count?: number }
+/** The lane of repeating notes, one row each (ALMANAC.md §6.3). */
+const RECURRING = "~recurring";
+/** Occurrences are drawn when at most this many years are in view. */
+const RECUR_YEARS = 8;
 
 const ROW = 24, HEAD = 22, AXIS = 30, BAND = 18, TOP = 4, STRIP = 18;
 /** Lanes with more items than this start compact. */
@@ -129,6 +134,8 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
     return out.sort((a, b) => a.from - b.from || a.n.title.localeCompare(b.n.title));
   }, [vault, version, match, cals]);
 
+  const recurring = useMemo(() => [...vault.notes.values()].filter((n) => vault.time.noteTime(n).recurring && (!match || match(n))).sort((a, b) => a.title.localeCompare(b.title)), [vault, version, match]);
+
   const reigns = useMemo(() => items.filter((it) => vault.schemas.isA(it.n.type, "reign") || vault.schemas.isA(it.n.type, "era")), [items, vault]);
   const played = useMemo(() => (showPlayed ? vault.time.playedThrough(vault.notes.values()) : []), [vault, version, showPlayed]);
   const laneId = (k: string) => `${mode}:${k}`;
@@ -172,6 +179,13 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
     const labelled = new Set<Item>();
     /** Where each note is: its row's top, and its lane. */
     const pos = new Map<string, { y: number; lane: string }>();
+    let recur: Lane | null = null;
+    if (recurring.length) {
+      const dens: Density = density[laneId(RECURRING)] ?? "collapsed";
+      recur = { key: RECURRING, label: "Recurring", y, rows: [], items: [], color: "#e9c46a", density: dens, count: recurring.length };
+      recurring.forEach((n, i) => pos.set(n.path, { y: dens === "collapsed" ? y : y + HEAD + i * ROW, lane: RECURRING }));
+      y += HEAD + (dens === "collapsed" ? STRIP : recurring.length * ROW) + 6;
+    }
     for (const k of keys) {
       const its = groups.get(k)!;
       const dens = densityOf(k, its.length);
@@ -216,8 +230,8 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
       lanes.push({ key: k, label, y, rows: rows.map((r) => r.items), items: its, color, density: dens });
       y += HEAD + rows.length * ROW + 6;
     }
-    return { lanes, height: y + 10, labelled, pos };
-  }, [items, reigns, mode, custom, view, width, vault, density]);   // eslint-disable-line react-hooks/exhaustive-deps
+    return { lanes, height: y + 10, labelled, pos, recur };
+  }, [items, recurring, reigns, mode, custom, view, width, vault, density]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Where an item's marker starts, and where its label starts (sticky at the left edge for long bars). */
   function startX(it: Item) { return it.timelineX ?? (Number.isFinite(it.from) ? x(it.from) : -1e9); }
@@ -266,6 +280,17 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
   const pendingScroll = useRef<string | null>(null);
   const reveal = (path: string, zoom: boolean) => {
     const it = items.find((i) => i.n.path === path) ?? reigns.find((i) => i.n.path === path);
+    if (!it && width > 0 && recurring.some((n) => n.path === path)) {
+      // a repeating note: go to its next time, close enough to see its days
+      const next = nextLabel(vault, vault.get(path)!, cursor);
+      if (next) setView((v) => {
+        const dpp = zoom ? Math.min(v.dpp, (year * 2) / width) : v.dpp, span = width * dpp;
+        return !zoom && next.day >= v.start && next.day <= v.start + span ? v : { dpp, start: next.day - span / 2 };
+      });
+      pendingScroll.current = path;
+      setFlash(path);
+      return;
+    }
     if (!it || width <= 0) return;
     const a = Number.isFinite(it.from) ? it.from : it.to;
     if (!Number.isFinite(a)) return;
@@ -301,8 +326,8 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
     if (!path) return;
     const p = layout.pos.get(path);
     if (!p) { pendingScroll.current = null; return; }
-    const lane = layout.lanes.find((l) => l.key === p.lane);
-    if (lane?.density === "collapsed") { setLane(lane.key, "compact"); return; }
+    const lane = p.lane === RECURRING ? layout.recur : layout.lanes.find((l) => l.key === p.lane);
+    if (lane?.density === "collapsed") { setLane(lane.key, lane.key === RECURRING ? "expanded" : "compact"); return; }
     pendingScroll.current = null;
     const el = host.current;
     if (el && (p.y < el.scrollTop || p.y + ROW > el.scrollTop + el.clientHeight)) el.scrollTo({ top: Math.max(0, p.y - el.clientHeight / 3), behavior: "smooth" });
@@ -502,7 +527,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
 
   const laneHead = (lane: Lane) => {
     const collapsed = lane.density === "collapsed";
-    const count = lane.items.length;
+    const count = lane.count ?? lane.items.length;
     return (
       <g className="tl-lane-head">
         <g className="tl-lane-toggle" role="button" aria-label={`${collapsed ? "Show" : "Collapse"} ${lane.label}`}
@@ -513,7 +538,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
           <text x={31} y={lane.y + 15} className="tl-group">{lane.label} <tspan className="muted">{count}</tspan></text>
           <title>{collapsed ? "Show this lane" : "Collapse this lane"}</title>
         </g>
-        {!collapsed && mode !== "characters" && (
+        {!collapsed && mode !== "characters" && lane.key !== RECURRING && (
           <text x={width - 8} y={lane.y + 15} textAnchor="end" className="tl-density" role="button"
             onPointerDown={(e) => { e.stopPropagation(); setLane(lane.key, lane.density === "compact" ? "expanded" : "compact"); }}>
             {lane.density === "compact" ? "Compact ▾" : "Expanded ▾"}
@@ -528,7 +553,37 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
   const eras = cals.default.def.eras ?? [];
   const lanesH = Math.max(layout.height, height);
   const createPreview = drag?.kind === "create" ? { a: Math.min(drag.x0, drag.x), b: Math.max(drag.x0, drag.x) } : null;
-  const undated = [...vault.notes.values()].filter((n) => !vault.time.noteTime(n).dated && vault.time.noteTime(n).recurring).length;
+  /** Occurrences are drawn up close; further out they would run together, so each note says when it repeats. */
+  const close = (viewEnd - view.start) / year <= RECUR_YEARS;
+  const occurrenceMarks = (n: NoteRecord, top: number, h: number) => (close ? vault.time.occurrences(n, view.start, viewEnd) : []).map((o) => {
+    const a = x(o.from), w = x(o.to + 1) - a, color = colorOf(vault, n.type);
+    const title = <title>{n.title} · {cals.format(o.from)}{o.to > o.from ? ` – ${cals.format(o.to)}` : ""}</title>;
+    return w > h
+      ? <rect key={o.from} x={a} y={top} width={w} height={h} rx={3} fill={color} opacity={0.85}>{title}</rect>
+      : <path key={o.from} d={`M${a + w / 2} ${top} l${h / 2} ${h / 2} l${-h / 2} ${h / 2} l${-h / 2} ${-h / 2} z`} fill={color} stroke="#1b1f24">{title}</path>;
+  });
+  const recurringLane = (lane: Lane) => {
+    const top = lane.y + HEAD;
+    if (lane.density === "collapsed") return (
+      <g className="tl-strip" data-testid="recurring-strip" onPointerDown={(e) => { e.stopPropagation(); setLane(RECURRING, "expanded"); }}>
+        <rect x={0} y={top} width={width} height={STRIP} fill="rgba(255,255,255,0.03)"><title>{recurring.length} repeating note{recurring.length === 1 ? "" : "s"} · click to show them</title></rect>
+        {close ? recurring.map((n) => <g key={n.path}>{occurrenceMarks(n, top + 4, STRIP - 8)}</g>)
+          : <text x={8} y={top + 13} className="tl-label">{recurring.slice(0, 3).map((n) => n.title).join(" · ")}{recurring.length > 3 ? ` · ${recurring.length - 3} more` : ""}</text>}
+      </g>
+    );
+    return recurring.map((n, i) => {
+      const y = top + i * ROW, sel = n.path === selected;
+      const text = `${n.title} · ${spanLabel(vault, n)}`;
+      return (
+        <g key={n.path} className={"tl-item tl-recur" + (sel ? " sel" : "") + (flash === n.path ? " flash" : "")} data-path={n.path} onPointerDown={(e) => { if (e.button === 0) { e.stopPropagation(); select(n.path); } }}>
+          <rect x={0} y={y + 2} width={width} height={ROW - 4} fill={sel ? "rgba(255,255,255,0.08)" : "transparent"}><title>{text}</title></rect>
+          {occurrenceMarks(n, y + 4, ROW - 8)}
+          <text x={8} y={y + ROW / 2 + 4} className="tl-label">{text}</text>
+        </g>
+      );
+    });
+  };
+  const seasons = year / view.dpp > 200 ? seasonSpans(cals.default, view.start, viewEnd) : [];
   const eraSpans = eras.map((er) => {
     const cal = cals.default;
     return { name: er.name, a: er.fromYear > -1e8 ? x(cal.daysBeforeYear(er.fromYear)) : -10, b: er.toYear !== undefined ? x(cal.daysBeforeYear(er.toYear + 1)) : width + 10 };
@@ -557,13 +612,19 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
         <label className="toggle" title="Shade the in-world time the party has played through"><input type="checkbox" checked={showPlayed} onChange={(e) => setShowPlayed(e.target.checked)} /> Played through</label>
         <button onClick={onNewSession} title="Create the next session note">New session</button>
         <div className="spacer" />
-        <span className="muted" data-testid="timeline-count">{items.length} dated notes{undated ? ` · ${undated} repeating not shown` : ""} · {mode === "type" ? "drag on a lane to add" : "group by type to add by dragging"}</span>
+        <span className="muted" data-testid="timeline-count">{items.length} dated notes{recurring.length ? ` · ${recurring.length} repeating` : ""} · {mode === "type" ? "drag on a lane to add" : "group by type to add by dragging"}</span>
       </div>
       <div className="tl-body" onWheel={onWheel}>
         {/* the axis, eras and reigns, and the cursor's date: pinned while the lanes scroll */}
         <svg width={width} height={AXIS + BAND} className="tl-svg tl-head" data-testid="timeline-axis"
           onPointerDown={(e) => down(e, "cursor")} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}>
           <rect x={0} y={0} width={width} height={AXIS} fill="#161a1f" />
+          {seasons.map((s) => (
+            <g key={s.from} data-testid="tl-season"><title>{s.season.name}</title>
+              <rect x={x(s.from)} y={0} width={x(s.to) - x(s.from)} height={AXIS} fill={seasonColor(cals.default.def, s.season)} opacity={0.12} />
+              <rect x={x(s.from)} y={AXIS - 2} width={x(s.to) - x(s.from)} height={2} fill={seasonColor(cals.default.def, s.season)} opacity={0.8} />
+            </g>
+          ))}
           <rect x={0} y={AXIS} width={width} height={BAND} fill="var(--bg)" />
           {eraSpans.map((s, k) => <rect key={"era" + k} x={s.a} y={AXIS} width={s.b - s.a} height={BAND} fill={k % 2 ? "rgba(255,255,255,0.025)" : "rgba(255,255,255,0.05)"} />)}
           {ticks.map((tk) => (
@@ -614,6 +675,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
             ))}
             {ticks.map((tk) => <line key={tk.t} x1={x(tk.t)} x2={x(tk.t)} y1={0} y2={lanesH} stroke={tk.major ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.05)"} pointerEvents="none" />)}
             {/* lanes */}
+            {layout.recur && <g>{laneHead(layout.recur)}{recurringLane(layout.recur)}</g>}
             {layout.lanes.map((g) => (
               <g key={g.key}>
                 {laneHead(g)}

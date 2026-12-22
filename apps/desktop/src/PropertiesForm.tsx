@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
 import { useFastPlay } from "./timeui.ts";
-import { compileWhere, FOUND_IN, formatArea, NOT_FOUND_IN, rangeOf, rangeRegions, splitClause } from "@worldbuilder/core";
+import { compileWhere, describeRecurring, FOUND_IN, formatArea, NOT_FOUND_IN, parseRecurring, rangeOf, rangeRegions, splitClause } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
@@ -439,7 +439,13 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
       const v = note.data[k];
       if (v !== undefined && v !== null && v !== "") {
         const r = vault.calendars.parse(v, nt.calendar, note.data["date-precision"] === "approximate");
-        if ("error" in r) extras.notes!.push(<span className="bad-text">{r.recurring ? "A repeating date (Calendarium); not on the timeline" : r.error}</span>);
+        if ("error" in r && r.recurring) {
+          const p = k === "fc-end" ? undefined : parseRecurring(v, nt.calendar, note.data.lasts);
+          extras.notes!.push(!p ? <span className="bad-text">An end date can't repeat</span> : "error" in p ? <span className="bad-text">{p.error}</span> : <>{describeRecurring(nt.calendar, p)}</>);
+          if (p && "warnings" in p) for (const w of p.warnings) extras.notes!.push(<span className="bad-text">{w}</span>);
+          if (vault.time.neverOccurs(note)) extras.notes!.push(<span className="bad-text">No year of {nt.calendar.name} has this date</span>);
+        } else if ("error" in r) extras.notes!.push(<span className="bad-text">{r.error}</span>);
+        else if (k === "fc-end" && nt.recurring) extras.notes!.push(<span className="bad-text">Ignored: the start date repeats. Use a range of days, or <code>lasts</code>.</span>);
         else extras.notes!.push(<>{r.approximate ? "c. " : ""}{nt.calendar.formatLong(r.parsed.date, r.precision)}{nt.calendar !== vault.calendars.default ? ` (${nt.calendar.name})` : ""}</>);
         if (typeof v === "number" && !disabled) extras.notes!.push(<>Calendarium reads a bare number as a repeating date. <button className="linkish" onClick={() => onSet(k, String(v).padStart(4, "0"))}>Write "{String(v).padStart(4, "0")}"</button></>);
       }

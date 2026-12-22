@@ -12,6 +12,8 @@ export * from "./search.ts";
 export * from "./calendar.ts";
 export * from "./almanac/sky.ts";
 export * from "./almanac/seasons.ts";
+export * from "./almanac/recur.ts";
+export * from "./almanac/month.ts";
 export * from "./time.ts";
 export * from "./dataview.ts";
 export * from "./geometry.ts";

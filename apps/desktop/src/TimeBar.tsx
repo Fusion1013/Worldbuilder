@@ -93,8 +93,10 @@ export function TimeBar({ vault, version, cursor, onChange, sync, onSync, window
   const weekday = cursor !== null ? cals.default.weekday(Math.floor(cursor)) : undefined;
   const season = cursor !== null ? seasonAt(cals.default, cursor)?.name : undefined;
   const moons = cursor !== null ? (cals.default.def.moons ?? []).filter((m) => m.cycle > 0).map((m) => `${m.name}: ${moonDay(cals.default, m, cursor).name}`) : [];
+  const repeating = useMemo(() => [...vault.notes.values()].filter((n) => vault.time.noteTime(n).recurring), [vault, version]);
+  const today = cursor !== null ? repeating.filter((n) => vault.time.occurring(n, cursor)).map((n) => n.title) : [];
   const title = cursor === null ? "Timeless: everything is shown, properties at their present value"
-    : [weekday, season, ...moons, ...cals.list.filter((c) => c !== cals.default).map((c) => `${c.name}: ${cals.format(cursor, "day", c)}`)].filter(Boolean).join(" · ");
+    : [weekday, season, ...today.slice(0, 5), today.length > 5 && `${today.length - 5} more`, ...moons, ...cals.list.filter((c) => c !== cals.default).map((c) => `${c.name}: ${cals.format(cursor, "day", c)}`)].filter(Boolean).join(" · ");
   const windows: [string, number | null][] = [["By type", null], ["1 month", Math.round(year / 12)], ["1 year", Math.round(year)], ["10 years", Math.round(year * 10)], ["100 years", Math.round(year * 100)], ["All history", Infinity]];
 
   return (

@@ -2,7 +2,7 @@ import { backlinkLines, formatArea, formatHa, populationFor, populationKind, ser
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
-import { spanLabel } from "./timeui.ts";
+import { nextLabel, spanLabel } from "./timeui.ts";
 import { renderDataview } from "./DataviewView.ts";
 import type { Tool } from "./MapEditor.tsx";
 import { newVersionMutations } from "./shapeedit.ts";
@@ -179,7 +179,7 @@ export function NotePanel(p: Props) {
         onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />}
       {!only && <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
         dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />}
-      {(nt.dated || changes.length > 0 || history.length > 0) && (
+      {(nt.dated || nt.recurring || changes.length > 0 || history.length > 0) && (
         <section className="note-time" data-testid="note-time">
           <h3>Timeline</h3>
           {nt.dated && (
@@ -189,6 +189,17 @@ export function NotePanel(p: Props) {
               {p.onShowOnTimeline && <> · <button className="linkish" onClick={() => p.onShowOnTimeline!(note.path)} title="Open the timeline at this note">Show on timeline</button></>}
             </div>
           )}
+          {nt.recurring && (() => {
+            const next = nextLabel(vault, note, p.cursor);
+            return (
+              <div className="time-row" data-testid="note-repeats">
+                <span>{spanLabel(vault, note)}</span>
+                {next ? <> · <button className="linkish" onClick={() => jump(next.day)} title="Move the time cursor there">{next.text}</button></>
+                  : <span className="muted"> · {vault.time.neverOccurs(note) ? "no year has this date" : "not again"}</span>}
+                {p.onShowOnTimeline && <> · <button className="linkish" onClick={() => p.onShowOnTimeline!(note.path)} title="Open the timeline at this note">Show on timeline</button></>}
+              </div>
+            );
+          })()}
           {nt.errors.map((e) => <div key={e} className="hint">{e}</div>)}
           {changes.map((c) => (
             <div key={c.key} className="time-row">

@@ -5,7 +5,7 @@
  * the user types and commits on Enter or blur; Esc puts the saved value back.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { linkCompletions, vaultTags, type Calendar, type CalDate, type Cursor, type Precision, type Vault } from "@worldbuilder/core";
+import { linkCompletions, nextInPattern, parseRecurring, vaultTags, type Calendar, type CalDate, type Cursor, type Precision, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { useOutsideClose } from "./FilterBar.tsx";
 
@@ -293,24 +293,55 @@ export function DateInput({ vault, k, value, cal, cursor, disabled, placeholder,
         onKeyDown={(e) => { blurOnEnter(e); if (e.key === "Escape") cancel(e.currentTarget); }} />
       {!disabled && <button className="icon" title="Pick a date" aria-label={`Pick a date for ${k}`} aria-expanded={open} onClick={() => setOpen(!open)}>📅</button>}
       {open && <DatePicker vault={vault} cal={cal} value={check?.ok && "value" in check ? check.value : undefined} cursor={cursor}
+        repeats={k === "fc-date" || k === "fc-start" ? { text: check?.ok && "recurring" in check ? draft.trim() : undefined } : undefined} onWrite={(t) => { setDraft(t); onCommit(t); }}
         onPick={(t) => { setDraft(t); onCommit(t); setOpen(false); }} onClose={() => setOpen(false)} />}
     </span>
   );
 }
 
-function DatePicker({ vault, cal, value, cursor, onPick, onClose }: {
+function DatePicker({ vault, cal, value, cursor, repeats, onWrite, onPick, onClose }: {
   vault: Vault; cal: Calendar; value?: { date: CalDate; precision: Precision }; cursor: Cursor;
+  /** The date may repeat; `text` is the repeating date it has now. */
+  repeats?: { text?: string };
+  /** Write a date and keep the picker open. */
+  onWrite: (text: string) => void;
   onPick: (text: string) => void; onClose: () => void;
 }) {
+  const pattern = useMemo(() => { const p = repeats?.text ? parseRecurring(repeats.text, cal) : undefined; return p && !("error" in p) ? p : undefined; }, [repeats?.text, cal]);
+  const [every, setEvery] = useState<"" | "year" | "month">(() => (!pattern ? "" : pattern.month[0] === null && pattern.month[1] === null ? "month" : "year"));
+  const [span, setSpan] = useState(() => (pattern?.day && pattern.day[0] !== null && pattern.day[1] !== null ? pattern.day[1] - pattern.day[0] + 1 : 1));
   // start at the value, else the time cursor, else the calendar's first year
-  const start: CalDate = value?.date ?? (cursor !== null && Number.isFinite(cursor) ? cal.fromWorld(Math.floor(cursor)) : { year: cal.def.firstYear ?? 1, month: 0, day: 1 });
+  const at: CalDate = value?.date ?? (cursor !== null && Number.isFinite(cursor) ? cal.fromWorld(Math.floor(cursor)) : { year: cal.def.firstYear ?? 1, month: 0, day: 1 });
+  const start: CalDate = pattern ? { year: pattern.year[0] ?? at.year, month: pattern.month[0] ?? at.month, day: pattern.day?.[0] ?? 1 } : at;
   const [year, setYear] = useState(start.year);
   const [yearText, setYearText] = useState(String(start.year));
   const [month, setMonth] = useState(start.month);
   const months = cal.def.months.map((m, i) => ({ m, i })).filter(({ i }) => cal.monthExists(i, year));
   const mo = cal.monthExists(month, year) ? month : months[0]?.i ?? 0;
   const days = cal.daysInMonth(mo, year);
-  const write = (p: Precision, day = 1) => onPick(cal.format({ date: { year, month: mo, day }, precision: p }));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  // changing a repeating date keeps the years it runs for ("[1186-*]")
+  const years = repeats?.text && /^(\*|\[[^\]]*\])/.exec(repeats.text)?.[0] || "*";
+  const repeating = (kind: "year" | "month", day: number | null, n = span) => {
+    const to = day === null ? 0 : Math.min(day + Math.max(1, n) - 1, days);
+    const d = day === null ? "" : `-${to > day ? `[${day}-${to}]` : pad(day)}`;
+    return `${years}-${kind === "month" ? "*" : pad(mo + 1)}${d}`;
+  };
+  const write = (p: Precision, day = 1) => onPick(every ? repeating(every, p === "day" ? day : null) : cal.format({ date: { year, month: mo, day }, precision: p }));
+  /** The day the date has now, repeating or not. */
+  const dayNow = pattern ? pattern.day?.[0] ?? null : value?.precision === "day" ? value.date.day : null;
+  const setRepeats = (v: "" | "year" | "month") => {
+    setEvery(v);
+    if (dayNow === null) return;   // nothing to rewrite until a day is picked
+    onWrite(v ? repeating(v, Math.min(dayNow, days)) : cal.format({ date: { year, month: mo, day: Math.min(dayNow, days) }, precision: "day" }));
+  };
+  const from = Math.floor(cursor ?? vault.present() ?? cal.daysBeforeYear(cal.def.firstYear ?? 1));
+  const soon = useMemo(() => {
+    const out: string[] = [];
+    if (pattern) for (let t = from - 1; out.length < 3;) { const o = nextInPattern(cal, pattern, t); if (!o) break; out.push(cal.formatLong(cal.fromWorld(o.from))); t = o.from; }
+    return out;
+  }, [pattern, cal, from]);
+  const inRange = (d: number) => !!pattern?.day && (every === "month" || pattern.month[0] === null || (mo >= pattern.month[0] && mo <= (pattern.month[1] ?? mo))) && d >= (pattern.day[0] ?? 1) && d <= (pattern.day[1] ?? days);
   const sel = value && value.date.year === year && value.date.month === mo && value.precision === "day" ? value.date.day : null;
   const step = (d: number) => {
     const list = cal.def.months.map((_, i) => i);
@@ -336,13 +367,23 @@ function DatePicker({ vault, cal, value, cursor, onPick, onClose }: {
       </div>
       <div className="dp-days">
         {Array.from({ length: days }, (_, i) => i + 1).map((d) => (
-          <button key={d} className={d === sel ? "on" : ""} onClick={() => write("day", d)}>{d}</button>
+          <button key={d} className={d === sel || inRange(d) ? "on" : ""} onClick={() => write("day", d)}>{d}</button>
         ))}
       </div>
+      {repeats && (
+        <div className="dp-repeat">
+          <label>Repeats <select value={every} aria-label="Repeats" onChange={(e) => setRepeats(e.target.value as "" | "year" | "month")}>
+            <option value="">never</option><option value="year">every year</option><option value="month">every month</option>
+          </select></label>
+          {every && <label title="A range of days in one month. For longer, or into the next month, add the property lasts.">for <input className="num" type="number" min={1} max={days} value={span} aria-label="Days in a row"
+            onChange={(e) => { const n = Math.max(1, Math.min(days, Math.floor(Number(e.target.value)) || 1)); setSpan(n); if (dayNow !== null) onWrite(repeating(every, dayNow, n)); }} /> day{span === 1 ? "" : "s"}</label>}
+          {every && pattern && <div className="muted small" data-testid="repeat-preview">{soon.length ? `Next: ${soon.join(" · ")}` : "It doesn't come again"}</div>}
+        </div>
+      )}
       <div className="dp-foot">
-        <button className="subtle" onClick={() => write("month")} title="Only the month is known">{cal.def.months[mo]?.name} {year}</button>
-        <button className="subtle" onClick={() => write("year")} title="Only the year is known">{year}</button>
-        {cursor !== null && Number.isFinite(cursor) && <button className="subtle" title="The time cursor's date" onClick={() => onPick(vault.calendars.fc(Math.floor(cursor), "day", cal))}>Cursor</button>}
+        {every !== "month" && <button className="subtle" onClick={() => write("month")} title={every ? "The whole month, every year" : "Only the month is known"}>{cal.def.months[mo]?.name}{every ? "" : ` ${year}`}</button>}
+        {!every && <button className="subtle" onClick={() => write("year")} title="Only the year is known">{year}</button>}
+        {!every && cursor !== null && Number.isFinite(cursor) && <button className="subtle" title="The time cursor's date" onClick={() => onPick(vault.calendars.fc(Math.floor(cursor), "day", cal))}>Cursor</button>}
       </div>
       <div className="muted small">{cal.name}</div>
     </div>
