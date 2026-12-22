@@ -1,4 +1,5 @@
 import { placedSkyIssue } from "./almanac/sky.ts";
+import { openPredicate, portalIssues } from "./planes/portals.ts";
 import { influencedPredicate, parseSky, skyFileErrors, SKY_PATH, type SkySettings } from "./almanac/influences.ts";
 import { compileWhen, whenHolds } from "./almanac/when.ts";
 import { LinkResolver } from "./links.ts";
@@ -67,7 +68,7 @@ export interface ScenarioInfo {
 }
 export interface HistoryIssue {
   note: NoteRecord;
-  kind: "season" | "recurring" | "sky" | "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session";
+  kind: "season" | "portal" | "recurring" | "sky" | "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session";
   text: string;
   related?: VaultPath;
   /** A one-click fix: set this key to this value. */
@@ -819,6 +820,7 @@ export class Vault {
       const nt = time.noteTime(n);
       if (n.type === "session") sessions.push(n);
       if (time.neverOccurs(n)) out.push({ note: n, kind: "recurring", text: nt.pattern ? `repeats on a date that no year of ${nt.calendar.name} has` : `its condition never holds: ${nt.occurs}` });
+      for (const x of portalIssues(this, n)) out.push({ note: n, kind: "portal", text: x.message });
       const sky = placedSkyIssue(this, n);
       if (sky) out.push({ note: n, kind: "sky", text: sky });
       // a temporal property whose plain value disagrees with the dated value in force at the present
@@ -909,6 +911,7 @@ export class Vault {
         cursor,
         recurring: (n) => time.noteTime(n).recurring,
         occurring: (n) => !!time.occurring(n, cursor),
+        open: openPredicate(this, cursor),
         influenced: () => influencedPredicate(this, cursor),
         dated: (src) => {
           const q = compileWhen(src, this);
@@ -928,7 +931,7 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n)];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n)];
   }
 
   private occursHints(n: NoteRecord): Hint[] {

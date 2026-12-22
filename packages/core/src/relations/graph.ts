@@ -5,6 +5,7 @@
  */
 import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Cursor } from "../time.ts";
+import type { FieldDef } from "../schema.ts";
 import type { Vault } from "../vault.ts";
 import { autoKind, findKind, type RelationKind } from "./registry.ts";
 import { claimsOf, heldBy, noteKind, PUBLIC, TRUTH, type Claim, type Perspective } from "./perspective.ts";
@@ -135,6 +136,8 @@ interface Draft {
   to: string;
   labelFrom: string;
   labelTo: string;
+  /** Overrides the kind's: a property its type doesn't define is a plain link. */
+  category?: string;
   backwards: boolean;
   valence?: number;
   feelings?: { from?: number; to?: number };
@@ -209,6 +212,12 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
     return kinds.get(a.id)!;
   };
 
+  // the kind of a property without `kind`: from the first type, by name, that defines it as a link, so the
+  // order notes are read in doesn't matter. The labels on a relation are those of its own note's type.
+  const defined = new Map<string, FieldDef>();
+  for (const type of vault.schemas.types()) for (const f of vault.schemas.resolve(type)?.fields ?? [])
+    if ((f.type === "link" || f.type === "links") && !f.kind && !defined.has(f.name)) defined.set(f.name, f);
+
   // ---- property relations ----
   for (const n of vault.notes.values()) {
     if (vault.schemas.isA(n.type, "relationship")) continue;   // read below, as a whole
@@ -232,13 +241,13 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
       let kind: RelationKind;
       if (field?.kind) kind = kindFor(field.kind, n.path, `${base}`);
       else {
-        const id = base;
-        if (!kinds.has(id)) kinds.set(id, autoKind(id, field?.relation, field?.symmetric === true, field?.line, field ? "other" : "link"));
-        kind = kinds.get(id)!;
+        const def = defined.get(base);
+        if (!kinds.has(base)) kinds.set(base, autoKind(base, def?.relation, def?.symmetric === true, def?.line, def ? "other" : "link"));
+        kind = kinds.get(base)!;
       }
       const inverse = field?.inverse === true && !kind.symmetric;
       const auto = kind.auto === true;
-      const words = field?.relation;
+      const words = field?.relation ?? (field?.kind ? undefined : base);   // never another type's words
       // labels: the field's `relation` is the owner's words; the kind gives the other end's
       const ownerLabel = words ?? (inverse ? kind.inverse ?? kind.label : kind.label);
       const otherLabel = auto ? words ?? kind.label : kind.symmetric ? kind.label : inverse ? kind.label : kind.inverse ?? kind.label;
@@ -251,7 +260,7 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
         if (!other || other.id === ownerId) continue;
         const from = inverse ? other.id : ownerId, to = inverse ? ownerId : other.id;
         drafts.push({
-          kind, from, to,
+          kind, from, to, category: field ? undefined : "link",
           labelFrom: inverse ? otherLabel : ownerLabel,
           labelTo: inverse ? ownerLabel : otherLabel,
           backwards: inverse ? false : otherBackwards,
@@ -325,7 +334,7 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
     const feelings = d.feelings && (a === d.from ? d.feelings : { from: d.feelings.to, to: d.feelings.from });
     if (!prev) {
       merged.set(id, {
-        id, kind: d.kind.id, from: a, to: b, symmetric: d.kind.symmetric, category: d.kind.category,
+        id, kind: d.kind.id, from: a, to: b, symmetric: d.kind.symmetric, category: d.category ?? d.kind.category,
         labelFrom: a === d.from ? d.labelFrom : d.labelTo, labelTo: a === d.from ? d.labelTo : d.labelFrom, backwards: d.backwards,
         valence: d.valence ?? d.kind.valence, ...(feelings ? { feelings } : {}), reasons: [...d.reasons], variant: d.variant,
         secret: false, truth: d.truth, public: d.public, claim: d.claim, beliefs: [...d.beliefs], derived: false,
@@ -334,6 +343,10 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
       continue;
     }
     prev.sources.push(d.source);
+    if (prev.category === "link" && !d.category) {     // a defined property says more than an undefined one
+      prev.category = d.kind.category;
+      prev.labelFrom = a === d.from ? d.labelFrom : d.labelTo; prev.labelTo = a === d.from ? d.labelTo : d.labelFrom; prev.backwards = d.backwards;
+    }
     prev.truth ||= d.truth;
     prev.public ||= d.public;                         // public as soon as one place says it openly
     prev.claim ||= d.claim;

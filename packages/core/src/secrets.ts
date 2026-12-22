@@ -36,6 +36,7 @@ import { compileScenario, parseScenario, unitAt, writeScenario, type Keyframe } 
 import { fnv1a } from "./memory-file-service.ts";
 import { ENVIRONMENT_PATH } from "./environment.ts";
 import { SEASONAL, providedKeys } from "./locality.ts";
+import { isPortal } from "./planes/portals.ts";
 import { claimsOf, endId, heldBy, noteKind } from "./relations/perspective.ts";
 import { PROSE_PATH } from "./prose/settings.ts";
 import { NOT_NEEDED, WORKBENCH_PATH } from "./workbench/settings.ts";
@@ -59,6 +60,15 @@ export interface LensInfo {
 
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v]);
 const baseKey = (k: string) => (k.includes("@") ? k.slice(0, k.indexOf("@")) : k);
+/**
+ * Properties that hold a condition (ALMANAC.md §4.5), and what players get in place of one that tells
+ * too much. Without `opens` a portal counts as always open, so that one is replaced (PLANES.md §7).
+ */
+const CONDITION_KEYS: Record<string, { on?: (vault: Vault, n: NoteRecord) => boolean; instead?: string }> = { occurs: {}, opens: { on: isPortal, instead: "unpredictable" } };
+const conditionKey = (vault: Vault, n: NoteRecord, base: string) => {
+  const c = Object.hasOwn(CONDITION_KEYS, base) ? CONDITION_KEYS[base] : undefined;
+  return c && (!c.on || c.on(vault, n)) ? c : undefined;
+};
 const linkTarget = (s: string) => /^\s*!?\[\[([^\]|#^]+)/.exec(s)?.[1].trim();
 const WIKILINK = /(!?)\[\[([^\]\n]+?)\]\]/g;
 
@@ -315,15 +325,31 @@ export class Redactor {
     return Object.fromEntries(Object.entries(v).map(([season, x]) => [season, x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !hidden(k))) : x]));
   }
 
+  /** A dated value from after what players have seen. */
+  private isLater(n: NoteRecord, k: string): boolean {
+    if (this.info.cutoff === null || !k.includes("@")) return false;
+    const d = this.vault.time.noteTime(n).changes.get(baseKey(k))?.find((x) => x.key === k);
+    return !!d && d.day > this.info.cutoff;
+  }
+
   /** The note file for players, or null if they don't get it. */
   redactNote(n: NoteRecord): string | null {
     if (this.isHidden(n)) return null;
     let text = n.text;
-    for (const k of this.secretKeys(n)) if (k in n.data) text = deleteProperty(text, k);
+    const gone = new Set<string>();
+    for (const k of this.secretKeys(n)) if (k in n.data) {
+      // without `opens` a portal would count as open; what only comes later just goes
+      const instead = conditionKey(this.vault, n, baseKey(k))?.instead;
+      text = instead === undefined || this.isLater(n, k) ? deleteProperty(text, k) : setProperty(text, k, instead);
+    }
+    // where it comes out says something about a place they don't know
+    if (isPortal(this.vault, n) && Object.entries(n.data).some(([k, v]) => baseKey(k) === "leads-to" && (this.secretKeys(n).has(k) || asList(this.redactValue(v)).length < asList(v).length)))
+      for (const k of Object.keys(n.data)) if (baseKey(k) === "exit") { text = deleteProperty(text, k); gone.add(k); }
     for (const [k, v] of Object.entries(n.data)) {
-      if (this.secretKeys(n).has(k)) continue;
-      // a condition about something players don't know goes as a whole
-      if (k === "occurs" && typeof v === "string" && this.tellsHidden(v)) { text = deleteProperty(text, k); continue; }
+      if (this.secretKeys(n).has(k) || gone.has(k)) continue;
+      // a condition about something players don't know goes as a whole, in every dated version
+      const cond = conditionKey(this.vault, n, baseKey(k));
+      if (cond && typeof v === "string" && this.tellsHidden(v)) { text = cond.instead === undefined ? deleteProperty(text, k) : setProperty(text, k, cond.instead); continue; }
       const r = this.redactValue(baseKey(k) === SEASONAL ? this.redactSeasonal(n, v) : this.hideTruths(n, k, v));
       if (r === undefined) text = deleteProperty(text, k);
       else if (JSON.stringify(r) !== JSON.stringify(v)) text = setProperty(text, k, r);

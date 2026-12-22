@@ -16,9 +16,9 @@ export const Dialogs = memo(function Dialogs() {
   return (
     <>
       {newNote && <NewNoteDialog key={newNoteKey} request={newNote} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
-        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} onCreate={(path, name, type, secret) => {
+        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} vault={vault} onCreate={(path, name, type, secret, own) => {
           const { secret: _, ...props } = newNote.props ?? {};
-          void create(path, name, type, { ...newNote, props: secret ? { ...props, secret: true } : props });
+          void create(path, name, type, { ...newNote, props: { ...props, ...own, ...(secret && { secret: true }) } });
         }} onCancel={() => { const done = newNote.onDone; setNewNote(null); done?.(); }} />}
       {switcher && <QuickSwitcher vault={vault} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
       {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}

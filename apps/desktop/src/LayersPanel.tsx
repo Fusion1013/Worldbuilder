@@ -16,10 +16,13 @@ export function LayersPanel({ vault, types, layers, onChange }: { vault: Vault; 
     [backToFront[i], backToFront[j]] = [backToFront[j], backToFront[i]];
     onChange({ ...layers, order: backToFront });
   };
+  const portals = types.some(([t]) => t === "portal" || vault.schemas.isA(t, "portal"));
   const hiddenCount = types.filter(([t]) => layers.hidden.has(t)).length;
   return (
     <Popover label={hiddenCount ? `Layers (${types.length - hiddenCount}/${types.length})` : "Layers"} active={hiddenCount > 0} wide>
       <label className="pick-row"><input type="checkbox" checked={layers.labels} onChange={(e) => onChange({ ...layers, labels: e.target.checked })} /> Labels</label>
+      {portals && <label className="pick-row" data-testid="portals-open-only"><input type="checkbox" checked={!!layers.openOnly} onChange={(e) => onChange({ ...layers, openOnly: e.target.checked })} /> Portals: only open ones</label>}
+      {portals && <label className="pick-row"><input type="checkbox" checked={!!layers.portalLinks} onChange={(e) => onChange({ ...layers, portalLinks: e.target.checked })} /> Portals: lines to the other end</label>}
       <div className="layer-list">
         {ordered.map(([t, c], i) => {
           const on = !layers.hidden.has(t);

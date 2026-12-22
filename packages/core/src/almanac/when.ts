@@ -4,6 +4,8 @@
  *   season in (autumn, winter)      month = Verra      day <= 8      weekday = Taidar
  *   phase Junon = full              eclipse            eclipse = total-lunar
  *   planet Gaia = brightest           (also hidden, and visible: not hidden)
+ *   every 10 days                   every 10 days from 1378-01-01
+ *   open [[Moon Gate]]                (a day this portal is open, PLANES.md §4.2)
  *   on [[Festival of Remembrance]]  within 3 days of (phase Junon = full)      (also after, before)
  *
  * The seasons are those north of the equator, and dates are in the world's default calendar.
@@ -15,6 +17,7 @@ import { closestWord as closest, lex, parseBoolean, QueryError, TokStream, type 
 import { planetDay, planetSpan, PLANET_STATES } from "./planets.ts";
 import { seasonSpans } from "./seasons.ts";
 import type { Occurrence } from "./recur.ts";
+import { isPortal, openingAfter, portals, portalSpells } from "../planes/portals.ts";
 import { eclipseNames, eclipsesOn, eclipseWord, eclipseWords, hasEclipses, moonDay, moonDays, nextEclipse, placedSkies, type Eclipse } from "./sky.ts";
 
 type Dir = 1 | -1;
@@ -98,7 +101,7 @@ function build(ts: TokStream, vault: Vault, seen: VaultPath[]): WhenNode {
 
   const term = (): WhenNode => {
     const t = ts.next()!;
-    if (t.k !== "word") return ts.fail(t.k === "link" ? `a note needs "on" before it, like on [[${t.v}]]` : "expected season, month, day, weekday, phase, eclipse, planet, on or within", t);
+    if (t.k !== "word") return ts.fail(t.k === "link" ? `a note needs "on" before it, like on [[${t.v}]]` : "expected season, month, day, weekday, phase, eclipse, planet, every, open, on or within", t);
     const w = t.v.toLowerCase();
     if (w === "season") {
       const names = (cal.def.seasons ?? []).map((s) => s.name);
@@ -197,6 +200,43 @@ function build(ts: TokStream, vault: Vault, seen: VaultPath[]): WhenNode {
       const from = nt.start.from, to = Math.max(from, nt.end?.to ?? nt.start.to);
       return { test: (d) => d >= from && d <= to, jump: (d, dir, end) => { const r = dir > 0 ? Math.max(d, from) : Math.min(d, to); return r >= from && r <= to && (end - r) * dir >= 0 ? r : null; } };
     }
+    if (w === "open") {
+      const l = ts.next();
+      if (l?.k !== "link" && l?.k !== "str") return ts.fail("open needs a portal, like open [[Moon Gate]]", l ?? t);
+      const path = vault.resolve(l.v) ?? vault.resolveLoose(l.v), n = path ? vault.get(path) : undefined;
+      if (!n) return ts.fail(`no note "${l.v}"`, l);
+      if (!isPortal(vault, n)) return ts.fail(`${n.title} isn't a portal`, l);
+      if (seen.includes(n.path)) return ts.fail(`this leads back to ${n.title}`, l);
+      const spells = portalSpells(vault, n, (src) => compile(src, vault, [...seen, n.path]));
+      for (const s of spells) if (s.rule.kind === "when" && !s.rule.q.ok) return ts.fail(`${n.title}: ${s.rule.q.error}`, l);
+      const test = (d: number) => spells.some((s) => d >= s.from && d <= s.to && (s.rule.kind === "always" || (s.rule.kind === "when" && s.rule.q.ok && s.rule.q.node.test(d))));
+      return { test, jump: (d, dir, end) => {
+        if (test(d)) return (end - d) * dir >= 0 ? d : null;
+        const o = openingAfter(spells, d, dir), r = o && (dir > 0 ? o.from : Math.min(o.to, d));
+        return r !== null && (end - r) * dir >= 0 ? r : null;
+      } };
+    }
+    if (w === "every") {
+      const n = ts.next();
+      if (n?.k !== "num" || !Number.isInteger(n.v) || n.v < 1 || n.v > 100000) return ts.fail("every needs a number of days from 1 to 100000, like every 10 days", n ?? t);
+      if (!ts.isWord(ts.peek(), "days") && !ts.isWord(ts.peek(), "day")) return ts.fail(`every ${n.v} needs "days"`);
+      ts.next();
+      let start = 0;   // without a date they count from the calendar's first day
+      if (ts.isWord(ts.peek(), "from")) {
+        ts.next();
+        const at = ts.next(), example = `like every ${n.v} days from 1000-01-01`;
+        if (at?.k !== "word" && at?.k !== "str" && at?.k !== "num") return ts.fail(`from needs a date, ${example}`, at);
+        const date = vault.calendars.parse(String(at.v));
+        if ("error" in date) return ts.fail(date.error, at);
+        if (date.precision !== "day") return ts.fail(`from needs a date with a day, ${example}`, at);
+        start = Math.floor(date.from);
+      }
+      const N = n.v, past = (d: number) => (((d - start) % N) + N) % N;   // days since the last one; also before the start
+      return {
+        test: (d) => past(d) === 0,
+        jump: (d, dir, end) => { const p = past(d), r = dir > 0 ? d + ((N - p) % N) : d - p; return (end - r) * dir >= 0 ? r : null; },
+      };
+    }
     if (w === "within") {
       const n = ts.next();
       if (n?.k !== "num" || !Number.isInteger(n.v) || n.v < 1 || n.v > 1000) return ts.fail("within needs a number of days from 1 to 1000, like within 3 days of (…)", n ?? t);
@@ -213,7 +253,7 @@ function build(ts: TokStream, vault: Vault, seen: VaultPath[]): WhenNode {
       const a = r === "before" ? 1 : -n.v, b = r === "after" ? -1 : n.v;
       return near(inner, a, b);
     }
-    return unknown("condition", t.v, ["season", "month", "day", "weekday", "phase", "eclipse", "planet", "on", "within"], t);
+    return unknown("condition", t.v, ["season", "month", "day", "weekday", "phase", "eclipse", "planet", "every", "open", "on", "within"], t);
   };
 
   return parseBoolean<WhenNode>(ts, term, {
@@ -299,7 +339,7 @@ export function neverHolds(q: Compiled): boolean {
   return (q.memo.never ??= !q.node.test(0) && !nextWhen(q, 0, 1, years) && !(q.node.jump && nextWhen(q, 0, -1, years)));
 }
 
-export interface WhenChoice { group: "Eclipses" | "Moons" | "Planets" | "Seasons" | "Repeating events"; label: string; src: string }
+export interface WhenChoice { group: "Eclipses" | "Moons" | "Planets" | "Seasons" | "Days" | "Portals" | "Repeating events"; label: string; src: string }
 /** Ready-made searches from the world's own data. */
 export function whenChoices(vault: Vault): WhenChoice[] {
   const d = vault.calendars.default.def, out: WhenChoice[] = [], moons = (d.moons ?? []).filter((m) => m.cycle > 0);
@@ -314,8 +354,12 @@ export function whenChoices(vault: Vault): WhenChoice[] {
   for (const m of moons) for (const p of ["full", "new"]) out.push({ group: "Moons", label: moons.length > 1 ? `${p === "full" ? "Full" : "New"} ${m.name}` : `${p === "full" ? "Full" : "New"} moon`, src: `phase ${quote(m.name)} = ${p}` });
   for (const p of d.planets ?? []) out.push({ group: "Planets", label: `${p.name} at its brightest`, src: `planet ${quote(p.name)} = brightest` }, { group: "Planets", label: `${p.name} hidden behind the sun`, src: `planet ${quote(p.name)} = hidden` });
   for (const s of d.seasons ?? []) out.push({ group: "Seasons", label: s.name, src: `season = ${quote(s.name)}` });
+  out.push({ group: "Days", label: "Every 10 days", src: "every 10 days" });
+  const link = (n: { title: string; path: VaultPath }) => `[[${vault.resolve(n.title) === n.path ? n.title : n.path.replace(/\.md$/, "")}]]`;
+  for (const n of [...portals(vault)].sort((a, b) => a.title.localeCompare(b.title)))
+    if (portalSpells(vault, n).some((s) => s.rule.kind === "when" && s.rule.q.ok)) out.push({ group: "Portals", label: `${n.title} opens`, src: `open ${link(n)}` });
   const again = [...vault.notes.values()].filter((n) => vault.time.noteTime(n).recurring).sort((a, b) => a.title.localeCompare(b.title));
-  for (const n of again) out.push({ group: "Repeating events", label: n.title, src: `on [[${vault.resolve(n.title) === n.path ? n.title : n.path.replace(/\.md$/, "")}]]` });
+  for (const n of again) out.push({ group: "Repeating events", label: n.title, src: `on ${link(n)}` });
   return out;
 }
 /** What narrows a search: a season or a month. */

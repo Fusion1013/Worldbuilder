@@ -3,13 +3,17 @@
  * vault given is a player vault, so there's nothing secret to hide here; this only renders.
  * Markdown is turned into React elements by markdown/render.tsx (never HTML), so a note can't inject markup.
  */
-import { splitNote, type Cursor, type Vault } from "@worldbuilder/core";
+import { isPortal, splitNote, type Cursor, type Vault } from "@worldbuilder/core";
+import { NotePortals } from "../planes/Portals.tsx";
 import { NoteInfluences } from "../almanac/Influences.tsx";
 import { colorOf } from "../mapstyle.ts";
 import { spanLabel } from "../timeui.ts";
 import { inline, Markdown, type MdContext } from "../markdown/render.tsx";
 
 const HIDDEN_KEYS = new Set(["type", "coords", "space", "fc-date", "fc-end", "fc-start", "fc-calendar", "date-precision", "aliases", "tags", "icon", "image", "shape", "art", "scenario", "map-hidden", "bounds"]);
+
+/** Shown in the portal's own section, or (when it opens) not at all. */
+const PORTAL_KEYS = new Set(["leads-to", "one-way", "needs", "opens"]);
 
 /** A value in words; values by season as "winter: terrain ice; summer: …". */
 const valueText = (v: unknown): string => (v && typeof v === "object" && !Array.isArray(v)
@@ -20,7 +24,8 @@ export function ReadNote({ vault, path, cursor, onOpen, onClose }: { vault: Vaul
   if (!note) return <aside className="note-panel read"><div className="empty">Players don't know about this note.</div></aside>;
   // the title is in the header: drop a first heading that repeats it
   const body = splitNote(note.text).body.replace(/^\s*#\s+(.+)\n?/, (m, h: string) => (h.trim().toLowerCase() === note.title.toLowerCase() ? "" : m));
-  const props = Object.keys(note.data).filter((k) => !k.includes("@") && !HIDDEN_KEYS.has(k))
+  const portal = isPortal(vault, note);
+  const props = Object.keys(note.data).filter((k) => !k.includes("@") && !HIDDEN_KEYS.has(k) && !(portal && PORTAL_KEYS.has(k)))
     .map((k) => [k, vault.time.valueAt(note, k, cursor)] as const).filter(([, v]) => v !== undefined && v !== null && v !== "");
   const ctx: MdContext = { vault, note, onOpen, headingShift: 1 };
   const img = typeof note.data.image === "string" ? vault.resolveAsset(note.data.image) : undefined;
@@ -37,6 +42,7 @@ export function ReadNote({ vault, path, cursor, onOpen, onClose }: { vault: Vaul
         {onClose && <button onClick={onClose} aria-label="Close">×</button>}
       </header>
       {img && <img className="read-image" src={vault.assetUrl(img)} alt="" />}
+      <NotePortals vault={vault} version={vault.version} note={note} cursor={cursor} onOpen={onOpen} />
       {props.length > 0 && (
         <dl className="read-props">
           {props.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{(Array.isArray(v) ? v : [v]).map((x, i) => <span key={i}>{i ? ", " : ""}{inline(valueText(x), ctx, k + i)}</span>)}</dd></div>)}

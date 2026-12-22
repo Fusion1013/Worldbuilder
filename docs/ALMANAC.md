@@ -198,6 +198,8 @@ One small language, sharing the lexer and the `and`, `or`, `not` of filters and 
 | `season`, `month`, `day`, `weekday` | `season in (autumn, winter)`, `month = Verra` |
 | `phase <moon>` | `phase Junon = full`, `phase Junon in (waxing-gibbous, full)` |
 | `eclipse` | `eclipse`, `eclipse = total-lunar`, `eclipse = "Shattered Eclipse"` |
+| `every N days` | `every 10 days`, `every 10 days from 1378-01-01`. Without a date it counts from the calendar's first day. Added in [PLANES.md](PLANES.md) C0 |
+| `open [[Moon Gate]]` | A day on which that portal is open. Added in [PLANES.md](PLANES.md) C1 |
 | `on [[note]]` | `on [[Festival of Remembrance]]`: a day it takes place |
 | `within N days of (…)` | `within 3 days of (phase Junon = full)`. Also `after` and `before` in place of `of` |
 
@@ -210,7 +212,7 @@ Unknown names are errors with a suggestion, as in where-queries. A chain of `on 
 | `occurs` on a note, `when` in an influence, the Almanac's search | The whole language |
 | Where-queries (`found-in`) | `season` and `month`, as designed in [GEOGRAPHY.md §6.1](GEOGRAPHY.md) |
 | Filters: `dated(season = winter)` | Notes whose own date fits. Needs a date fine enough to tell, so a year alone never matches |
-| Filters: `recurring`, `occurring`, `influenced` | Repeats at all; takes place at the cursor's date; is under an influence then |
+| Filters: `recurring`, `occurring`, `influenced`, `open` | Repeats at all; takes place at the cursor's date; is under an influence then; is a portal that is open then |
 
 **With no date set (Timeless)**, a where-query with season terms holds where it would hold at *some* time of year. A species found in the north in summer and the south in winter shows both. `occurring` and `influenced` match nothing.
 

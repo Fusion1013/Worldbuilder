@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { isPlane, type Vault } from "@worldbuilder/core";
+import { OpensPicker } from "./planes/Portals.tsx";
 import { BAD_NAME, useEscape } from "./util.ts";
 
 export interface NewNoteRequest {
@@ -30,11 +32,13 @@ interface Props {
   templateFor: (type: string) => string | undefined;
   /** Is the type a map (or a subtype)? A map note gets its own space instead of a pin. */
   isMap?: (type: string) => boolean;
-  onCreate: (path: string, name: string, type: string, secret: boolean) => void;
+  /** For a portal: where it can lead, and when it can open. */
+  vault?: Vault;
+  onCreate: (path: string, name: string, type: string, secret: boolean, props: Record<string, unknown>) => void;
   onCancel: () => void;
 }
 
-export function NewNoteDialog({ request, types, exists, templateFor, isMap, onCreate, onCancel }: Props) {
+export function NewNoteDialog({ request, types, exists, templateFor, isMap, vault, onCreate, onCancel }: Props) {
   useEscape(onCancel);
   const placed = request.x !== undefined;
   const [name, setName] = useState(request.name ?? "");
@@ -42,6 +46,9 @@ export function NewNoteDialog({ request, types, exists, templateFor, isMap, onCr
   const template = templateFor(type.trim());
   const [folder, setFolder] = useState(request.folder ?? (placed ? "Places" : ""));
   const [secret, setSecret] = useState(request.props?.secret === true);
+  const [leads, setLeads] = useState(""), [opens, setOpens] = useState("");
+  const portal = !!vault && (type.trim() === "portal" || vault.schemas.isA(type.trim(), "portal"));
+  const ends = useMemo(() => (portal ? [...vault.notes.values()].filter((n) => isPlane(vault, n) || vault.schemas.isA(n.type, "place")).map((n) => n.title).sort((a, b) => a.localeCompare(b)) : []), [portal, vault]);
   const ownFolder = useRef(false);
   const follow = (t: string, s: boolean) => { if (request.folderFor && !ownFolder.current) { const f = t && request.folderFor(t, s); if (f || types.includes(t)) setFolder(f); } };
   const pickType = (t: string) => { setType(t); follow(t.trim(), secret); };
@@ -51,7 +58,7 @@ export function NewNoteDialog({ request, types, exists, templateFor, isMap, onCr
   const clean = name.trim();
   const path = (folder.trim().replace(/^\/+|\/+$/g, "") ? folder.trim().replace(/^\/+|\/+$/g, "") + "/" : "") + clean + ".md";
   const error = !clean ? "" : BAD_NAME.test(clean) ? "Names can't contain \\ / : * ? \" < > | # ^ [ ]" : exists(path) ? "A note with this name is already in that folder" : "";
-  const submit = (e: React.FormEvent) => { e.preventDefault(); if (clean && !error) onCreate(path, clean, type.trim() || "note", secret); };
+  const submit = (e: React.FormEvent) => { e.preventDefault(); if (clean && !error) onCreate(path, clean, type.trim() || "note", secret, portal ? { ...(leads.trim() && { "leads-to": `[[${leads.trim()}]]` }), ...(opens.trim() && { opens: opens.trim() }) } : {}); };
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
@@ -59,6 +66,11 @@ export function NewNoteDialog({ request, types, exists, templateFor, isMap, onCr
         <h3>New note{placed ? ` at ${request.x}, ${request.y}` : ""}{request.what ? ` ${request.what}` : ""}</h3>
         <label>Name<input ref={ref} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Type<input value={type} onChange={(e) => pickType(e.target.value)} placeholder="note" list="wb-types" /></label>
+        {portal && <>
+          <label>Leads to<input value={leads} onChange={(e) => setLeads(e.target.value)} placeholder="a plane or a place" list="wb-portal-ends" data-testid="new-portal-to" /></label>
+          <datalist id="wb-portal-ends">{ends.map((t) => <option key={t} value={t} />)}</datalist>
+          <label>Opens<OpensPicker vault={vault!} value={opens} onPick={setOpens} /></label>
+        </>}
         {request.hint && type.trim() !== request.hint && <div className="muted">Perhaps a <button type="button" className="linkish" onClick={() => pickType(request.hint!)} data-testid="new-note-hint">{request.hint}</button>, by the heading it's under</div>}
         <datalist id="wb-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
         <label>Folder<input value={folder} onChange={(e) => { ownFolder.current = true; setFolder(e.target.value); }} placeholder="(vault root)" /></label>

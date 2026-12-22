@@ -5,6 +5,7 @@
  */
 import type { Calendar, MoonDef, SeasonDef } from "../calendar.ts";
 import type { NoteRecord } from "../types.ts";
+import { isPortal, portalOpenings } from "../planes/portals.ts";
 import type { Vault } from "../vault.ts";
 import { planetsOn, type PlanetOn } from "./planets.ts";
 import { seasonAt, seasonSpans } from "./seasons.ts";
@@ -77,7 +78,7 @@ export function monthLayout(cal: Calendar, year: number, month: number): MonthLa
 }
 
 /** What a mark stands for; each can be switched off in the panel. */
-export type AlmanacKind = "festival" | "farming" | "session" | "event";
+export type AlmanacKind = "festival" | "farming" | "session" | "event" | "portal";
 export interface AlmanacEntry {
   n: NoteRecord;
   kind: AlmanacKind;
@@ -98,8 +99,14 @@ export function almanacSpan(vault: Vault, from: number, to: number, match?: ((n:
   const long = Math.max(1, ...vault.calendars.default.def.months.map((m) => m.length));
   for (const n of vault.notes.values()) {
     const t = time.noteTime(n);
-    if (!t.recurring && !t.dated) continue;
+    const portal = isPortal(vault, n);
+    if (!t.recurring && !t.dated && !portal) continue;
     if (match && !match(n)) continue;
+    if (portal) for (const o of portalOpenings(vault, n, from, to)) {
+      if (!o.conditional) continue;
+      const ends = o.to - o.from < long ? [undefined] : (["start", "end"] as const);
+      for (const end of ends) { const a = end === "end" ? o.to : o.from, b = end === "start" ? o.from : o.to; if (b >= from && a <= to) entries.push({ n, kind: "portal", from: a, to: b, approximate: false, ...(end && { end }) }); }
+    }
     if (t.recurring) {
       const kind = n.data.kind === "planting" || n.data.kind === "harvest" ? "farming" : "festival";
       for (const o of time.occurrences(n, from, to)) entries.push({ n, kind, ...o, approximate: false });
@@ -122,7 +129,7 @@ export function almanacSpan(vault: Vault, from: number, to: number, match?: ((n:
   const order = (a: AlmanacEntry, b: AlmanacEntry) => a.from - b.from || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.n.title.localeCompare(b.n.title);
   return { entries: entries.sort(order), vague: vague.sort(order) };
 }
-const KINDS: AlmanacKind[] = ["festival", "farming", "session", "event"];
+const KINDS: AlmanacKind[] = ["festival", "farming", "session", "event", "portal"];
 
 export interface MoonOn { moon: MoonDef; on: MoonDay }
 /** Every moon on a world day. */

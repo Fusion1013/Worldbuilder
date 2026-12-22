@@ -295,6 +295,15 @@ function environment(root, where) {
     geology: "basalt", "env-terrain": "mountains", "env-magic": 6 }, "# The Ember Caldera\n\nBlack basalt around [[Mount Ember]]. Its `magic` is a secret attribute: the GM sees it, players never do.\n");
   // GM-only: a ley line under Merrow
   const [cx, cy] = where["Coral Reach"];
+  // planes and portals (PLANES.md): one always open, one at the full moon and sealed during the war
+  note("Cosmology/The Emberdeep.md", { type: "plane", kind: "inner" },
+    "# The Emberdeep\n\nA plane of slow fire under the world. Its portals are listed with whether they are open now.\n");
+  note("Places/Caldera Rift.md", { type: "portal", kind: "rift", coords: [1262, 1088], region: "[[Aldor]]", "leads-to": ["[[The Emberdeep]]"] },
+    "# Caldera Rift\n\nA crack in the black basalt under [[Mount Ember]]. It has never closed.\n");
+  const full = "phase Selune = full";
+  note("Places/The Moon Gate.md", { type: "portal", kind: "gate", coords: [3080, 1180], region: "[[Thessan Isles]]", "leads-to": ["[[The Emberdeep]]"],
+    opens: full, "opens@0598-01-01": full, "opens@1036-05-01": "never", "opens@1039-08-20": full },
+    "# The Moon Gate\n\nA ring of standing stones above [[Thessa]]. It opens when Selune is full. The Concord sealed it for the length of [[The Salt War]].\n");
   note("GM/The Ember Ley.md", { type: "zone", space: "world", shape: area("the-ember-ley", areaOf((x, y) => south(x, y) && Math.hypot(x - cx + 80, y - cy + 60) < 130, C, tol, 1000, 2)),
     "env-magic": 9 }, "# The Ember Ley\n\nGM only. The fires of 1020 were no accident: the ley under Merrow woke.\n");
   // the region's own climate and biome, for where no biome zone says otherwise

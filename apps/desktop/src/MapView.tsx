@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "./leafletPopout.ts";
 import { journeyStops, routeProgress, type Cursor, type MapInfo, type NoteRecord, type Place, type Vault } from "@worldbuilder/core";
+import { isPortal, portalAt, portals, portalState } from "@worldbuilder/core";
+import { portalLeads, portalText } from "./planes/Portals.tsx";
 import { roundCoord } from "./util.ts";
 import { IconImages, typeStyle, type TypeStyle } from "./mapstyle.ts";
 import { lingerOf, rendererOf, spanLabel } from "./timeui.ts";
@@ -15,6 +17,9 @@ export interface LayerState {
   opacity: Record<string, number>;   // per type, 0..1
   order: string[];                   // back to front; types not listed keep their natural order
   labels: boolean;
+  /** Portals: leave out those that aren't open, and draw lines to the other end on the same map. */
+  openOnly?: boolean;
+  portalLinks?: boolean;
 }
 
 export interface LinkSettings {
@@ -116,13 +121,21 @@ const SafeCanvas = L.Canvas.extend({
       ctx.beginPath(); ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
       ctx.lineWidth = 2; ctx.strokeStyle = "#ffd166"; ctx.stroke();
     }
+    if (o.wbPortal && !["closed", "unknown", "gone"].includes(o.wbPortal)) {   // open: a full ring; "open if": broken; not known when: dotted
+      const pr = r + (o.wbRing ? 8 : 4.5);
+      ctx.beginPath(); ctx.arc(p.x, p.y, pr, 0, Math.PI * 2);
+      ctx.lineCap = o.wbPortal === "open" || o.wbPortal === "needs" ? "butt" : "round";
+      ctx.setLineDash(o.wbPortal === "needs" ? [7, 4] : o.wbPortal === "open" ? [] : [0.5, 5]);
+      ctx.lineWidth = 3; ctx.strokeStyle = "#d8b4fe"; ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = "butt";
+    }
     if (o.wbSecret) {   // GM-only: dashed outer ring
-      ctx.beginPath(); ctx.arc(p.x, p.y, r + (o.wbRing ? 7 : 3.5), 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + (o.wbRing ? 7 : 3.5) + (o.wbPortal ? 5 : 0), 0, Math.PI * 2);
       ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = "#ff8fa3"; ctx.stroke(); ctx.setLineDash([]);
     }
     ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = o.fillColor; ctx.fill();
-    ctx.lineWidth = o.weight; ctx.strokeStyle = o.color; ctx.stroke();
+    const shut = o.wbPortal === "closed" || o.wbPortal === "unknown" || o.wbPortal === "gone";   // hollow
+    ctx.fillStyle = shut ? "#1b1f24" : o.fillColor; ctx.fill();
+    ctx.lineWidth = shut ? 2 : o.weight; ctx.strokeStyle = o.wbPortal === "unknown" ? "#ff9f43" : shut && o.color !== "#ffffff" ? o.fillColor : o.color; ctx.stroke();   // orange: something is wrong with it
     const img: HTMLImageElement | null = o.wbImage ? o.wbImage() : null;
     if (img && r >= 5) { const s = r * 1.35; ctx.drawImage(img, p.x - s / 2, p.y - s / 2, s, s); }
     ctx.restore();
@@ -477,6 +490,7 @@ export function MapView(p: Props) {
       if (rendererOf(vault, n.type) === "path") continue;   // drawn as routes below
       const ok = !match || match(n);
       if (!ok && filterMode === "hide" && n.path !== selected) continue;
+      if (layers.openOnly && n.path !== selected && isPortal(vault, n) && !["open", "needs"].includes(portalState(vault, n, cursor))) continue;
       const ts = styleOf(n.type);
       const linger = lingerFn(n);
       let pulse = 0;
@@ -496,10 +510,11 @@ export function MapView(p: Props) {
       const sel = n.path === selected;
       const anchors = vault.spacesAnchoredAt(n.path).length > 0;
       const iconName = ts.icon;
+      const portal = isPortal(vault, n);
       const opts = {
         radius: sel ? r + 3 : r, color: sel ? "#ffffff" : "#1b1f24", weight: sel ? 3 : 1.5, fillColor: ts.color, fillOpacity: 1,
         wbAlpha: (dim ? 0.28 : 1) * (layers.opacity[n.type] ?? 1) * alpha, wbPulse: pulse,
-        wbRing: anchors, wbSecret: vault.isSecret(n),
+        wbRing: anchors, wbSecret: vault.isSecret(n), wbPortal: portal ? portalState(vault, n, cursor) : undefined,
         wbCurrent: sel && !!p.mentions, wbMention: !sel && !!p.mentions?.has(n.path), wbBeat: p.pulse === n.path,
         wbMinZoom: ts.minZoom, wbMaxZoom: ts.maxZoom,
         wbImage: plainDots && !sel ? null : () => s.icons.get(iconName),
@@ -532,6 +547,13 @@ export function MapView(p: Props) {
       Object.assign(m.options, opts);
       m.setRadius(opts.radius);   // also requests the redraw
       const when = time.noteTime(n).dated ? ` · ${spanLabel(vault, n)}` : "";
+      if (portal) {   // its state in words is looked up when the tooltip opens, not on every frame
+        (m as any).wbTip = () => { const d = document.createElement("div"); d.textContent = `${n.title}${when} ${portalLeads(vault, n, cursor)} · ${portalText(vault, n, cursor)}`; return d; };
+        const mk = m as any;
+        if (typeof m.getTooltip()?.getContent() !== "function") { m.unbindTooltip(); m.bindTooltip(() => mk.wbTip(), { direction: "top", offset: [0, -8], className: "wb-tip" }); }
+        else if (m.isTooltipOpen()) m.getTooltip()!.update();
+        continue;
+      }
       const tip = n.title + when + (anchors ? " · double-click to open its map" : "");
       if (m.getTooltip()?.getContent() !== tip) { m.unbindTooltip(); m.bindTooltip(tip, { direction: "top", offset: [0, -8], className: "wb-tip" }); }
     }
@@ -608,7 +630,7 @@ export function MapView(p: Props) {
     s.labels.setItems(items, layers.labels);
 
     // ---- history: journeys, the party's route, what a treaty changes
-    drawHistory(s, vault, space, cursor, lingerFn, pos, { match, filterMode, hidden: layers.hidden, selected, styleOf }, (path) => props.current.onSelect(path));
+    drawHistory(s, vault, space, cursor, lingerFn, pos, { match, filterMode, hidden: layers.hidden, selected, styleOf, openOnly: layers.openOnly, portalLinks: layers.portalLinks }, (path) => props.current.onSelect(path));
 
     // ---- links
     const visible = new Map(shown.map((x) => [x.n.path, x.place]));
@@ -761,7 +783,7 @@ function curve(a: L.LatLng, b: L.LatLng): L.LatLng[] {
  * moving, the party's route across sessions, and the places a treaty changes flashing at its date.
  */
 function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, lingerFn: (n: NoteRecord) => number, pos: Map<string, Place>,
-  f: { match: ((n: NoteRecord) => boolean) | null; filterMode: "hide" | "dim"; hidden: Set<string>; selected: string | null; styleOf: (t: string) => TypeStyle },
+  f: { match: ((n: NoteRecord) => boolean) | null; filterMode: "hide" | "dim"; hidden: Set<string>; selected: string | null; styleOf: (t: string) => TypeStyle; openOnly?: boolean; portalLinks?: boolean },
   open: (path: string) => void) {
   s.history.clearLayers();
   const time = vault.time;
@@ -775,6 +797,20 @@ function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, l
     new IconMarker(ll, { renderer: s.renderer, radius: big ? 7 : 6, color: "#ffffff", weight: 2, fillColor: color, fillOpacity: 1, bubblingMouseEvents: false })
       .bindTooltip(tip, { direction: "top", offset: [0, -8], className: "wb-tip" })
       .on("click", () => open(path)).addTo(s.history);
+
+  // portals with both ends on this map: a line between them
+  for (const n of portals(vault)) {
+    if (!(f.portalLinks || n.path === f.selected) || f.hidden.has(n.type) || !pos.has(n.path)) continue;
+    if (f.match && !f.match(n) && f.filterMode === "hide" && n.path !== f.selected) continue;
+    const p = portalAt(vault, n, cursor);
+    if (f.openOnly && n.path !== f.selected && p.state !== "open" && p.state !== "needs") continue;
+    if (!p.near || !p.far || p.far.space !== space || p.near.space !== space) continue;
+    const shut = p.state !== "open" && p.state !== "needs";
+    const tip = document.createElement("span");
+    tip.textContent = `${n.title} ${portalLeads(vault, n, cursor)}`;
+    L.polyline([toLL(p.near.x, p.near.y), toLL(p.far.x, p.far.y)], { renderer: s.renderer, color: "#d8b4fe", weight: 2, opacity: shut ? 0.35 : 0.9, dashArray: "8 6", interactive: true, bubblingMouseEvents: false })
+      .bindTooltip(tip, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history).bringToBack();
+  }
 
   for (const n of vault.notes.values()) {
     const kind = rendererOf(vault, n.type);

@@ -1701,3 +1701,14 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .season-scroll td select, .season-scroll td input { width: 9.5em; }
 .season-scroll td.wide input { width: 16em; }
 .season-scroll .unset { color: var(--muted); }
+
+/* portals (PLANES.md §6): the mark has the ring the map draws */
+.note-portal { padding: 6px 0 10px; border-top: 1px solid var(--line); }
+.note-portal h3 { margin: 4px 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.portal-mark { display: inline-block; flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid #b07cf0; background: radial-gradient(#7b2cbf 45%, transparent 50%); vertical-align: -2px; }
+.pm-needs { border-style: dashed; }
+.pm-unpredictable, .pm-sometimes { border-style: dotted; }
+.pm-closed, .pm-unknown, .pm-gone { background: none; border-color: #8a63b8; border-width: 1.5px; }
+.time-row[data-testid="portal-state"] { flex-wrap: nowrap; align-items: baseline; }
+select[data-testid="opens-picker"] { max-width: 100%; }
+.portal-mark.pm-unknown { border-color: #ff9f43; }

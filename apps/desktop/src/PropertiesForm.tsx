@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
 import { SeasonTable, seasonTableKey } from "./SeasonTable.tsx";
 import { nextLabel, useFastPlay } from "./timeui.ts";
-import { compileWhere, describeRecurring, FOUND_IN, formatArea, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause } from "@worldbuilder/core";
+import { compileWhere, describeRecurring, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
+import { OpensPicker, portalText } from "./planes/Portals.tsx";
 import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
 
 interface Props {
@@ -467,6 +468,10 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
     if (k === "occurs" && nt.occurs && !hintsFor(k).length) {
       const next = nextLabel(vault, note, cursor);
       extras.notes!.push(next ? <>{next.text}</> : <span className="bad-text">{vault.time.neverOccurs(note) ? "This never happens" : "Not again"}</span>);
+    }
+    if (k === "opens" && isPortal(vault, note)) {
+      extras.notes!.push(<OpensPicker vault={vault} value={note.data.opens} self={note.title} disabled={disabled} onPick={(x) => onSet("opens", x)} />);
+      if (!ghost && !hintsFor(k).length) extras.notes!.push(<>{portalText(vault, note, cursor)}</>);
     }
     // dated values: a history popover, and the value in force at the cursor
     if (datedBases.includes(k) || (f?.temporal && !ghost)) {

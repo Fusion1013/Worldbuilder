@@ -10,6 +10,7 @@ import { ExpectedLine } from "./workbench/ExpectedLine.tsx";
 import { FoundLine } from "./workbench/Found.tsx";
 import { NoteInfluences } from "./almanac/Influences.tsx";
 import { NoteRelations } from "./NoteRelations.tsx";
+import { NotePortals } from "./planes/Portals.tsx";
 
 interface Props {
   vault: Vault;
@@ -174,6 +175,7 @@ export function NotePanel(p: Props) {
           {p.onPreviewAt && <div><button onClick={() => p.onPreviewAt!(note.path)} title="What players knew after this session">Preview as players saw it then</button></div>}
         </section>
       )}
+      {!only && <NotePortals vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} onShowOnMap={p.onShowOnMap} />}
       {!only && <ExpectedLine key={note.path} vault={vault} note={note} run={p.run} />}
       {!only && <FoundLine key={"found " + note.path} vault={vault} version={p.version} note={note} run={p.run} onLook={p.onFromText} />}
       {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen}

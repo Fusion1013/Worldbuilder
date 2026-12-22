@@ -519,6 +519,31 @@ extends: place
 icon: tower
 color: "#00798c"
 `,
+  portal: `name: Portal
+extends: place
+icon: gate
+color: "#7b2cbf"
+dates: { start: Opened, end: Closed }
+fields:
+  kind: { type: enum, values: [ rift, gate, circle, crossing, flux ] }
+  leads-to: { type: links, target: [ plane, place ], relation: "leads to", temporal: step }
+  one-way: { type: bool }
+  opens: { type: text, temporal: step }
+  needs: { type: text, temporal: step }
+expected: { fields: [ leads-to ] }
+`,
+  plane: `name: Plane
+icon: gate
+color: "#7b2cbf"
+fields:
+  kind: { type: enum, values: [ material, inner, transitive, outer, bubble, minor ] }
+  attuned_god: { type: link, target: [ character ], relation: "attuned to" }
+  echoes: { type: link, target: [ plane ], relation: "echoes" }
+  encompasses: { type: links, target: [ plane ], relation: "encompasses" }
+  inside: { type: link, target: [ plane ], relation: "a pocket of" }
+  touches: { type: links, target: [ plane ], relation: "touches" }
+expected: { fields: [ kind ] }
+`,
   character: `name: Character
 icon: person
 color: "#3d8bd9"

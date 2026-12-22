@@ -15,7 +15,7 @@ import { MenuList } from "../workspace/Menu.tsx";
 type Layer = AlmanacKind | "moons" | "planets" | "eclipse" | "influence";
 /** Kept with the layout. */
 export interface AlmanacPrefs { hide?: Layer[]; calendar?: string }
-const LAYERS: [Layer, string][] = [["moons", "Moons"], ["planets", "Planets"], ["eclipse", "Eclipses"], ["festival", "Festivals and other repeating dates"], ["farming", "Planting and harvest"], ["event", "Dated notes"], ["session", "Sessions"], ["influence", "Influences"]];
+const LAYERS: [Layer, string][] = [["moons", "Moons"], ["planets", "Planets"], ["eclipse", "Eclipses"], ["festival", "Festivals and other repeating dates"], ["farming", "Planting and harvest"], ["event", "Dated notes"], ["session", "Sessions"], ["portal", "Portals opening"], ["influence", "Influences"]];
 
 interface Props {
   vault: Vault;
@@ -113,7 +113,7 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
 
   const what = (e: AlmanacEntry | VagueEntry) => {
     const labels = vault.schemas.resolve(e.n.type)?.dates;
-    const end = e.end === "start" ? (labels?.start ?? "begins") : e.end === "end" ? (labels?.end ?? "ends") : "";
+    const end = e.kind === "portal" ? (e.end === "end" ? "closes" : "opens") : e.end === "start" ? (labels?.start ?? "begins") : e.end === "end" ? (labels?.end ?? "ends") : "";
     const span = !e.end && e.to > e.from && !("precision" in e) ? `${cals.format(e.from, "day", cal)} – ${cals.format(e.to, "day", cal)}` : "";
     return [e.approximate && "about then", end.toLowerCase(), span].filter(Boolean).join(" · ");
   };
