@@ -582,7 +582,7 @@ Feelings aren't always mutual. A relationship note can carry `valence-a` and `va
 
 ### 10.4 Roll-up from people to houses to nations
 
-Relations between members imply relations between their groups. A **roll-up derivation** turns "Erast Dorofei married to Lana Gerasim" into "House Dorofei ↔ House Gerasim: union (1 marriage, 1320)", and characters at war into their nations at war. The board's **level** setting (people / houses / nations) chooses what to show; rolled-up edges list their underlying relations on hover. Which kinds roll up, and into what, is set per kind (`rollup: { via: member, as: union }`). This connects the two canvases: the family tree and the house connections become two levels of one board.
+Relations between members imply relations between their groups. A **roll-up derivation** turns "Erast Dorofei married to Lana Gerasim" into "House Dorofei ↔ House Gerasim: union (1 marriage, 1320)", and characters at war into their nations at war. The board's **level** setting (people / houses / realms) chooses what to show; rolled-up edges list their underlying relations on hover. Which kinds roll up, and into what, is set per kind (`roll-up: tied` in `relations.yaml`; `self` keeps the kind). This connects the two canvases: the family tree and the house connections become two levels of one board.
 
 ### 10.5 Relation queries and kinship calculator
 
@@ -796,10 +796,10 @@ Phases sized like the existing PHASE docs. Each phase is usable on its own.
 | **R1. Relation model** *(built: [PHASER1.md](PHASER1.md))* | Registry and `relations.yaml`, `kind` on schema fields, property and relationship-note extractors, RelationGraph at T, placeholders, Relations section in the note panel | Relations exist as a first-class model; nothing new to look at yet except the note panel |
 | **R2. Boards and auto layout** *(built: [PHASER2.md](PHASER2.md))* | Board notes and `.board.json`, BoardView, elkjs worker, network, layered and circle layouts, scoring, pins, stable re-layout, cards, replace `GraphView` | The house connections canvas can be rebuilt as a live board |
 | **R3. Family layout** | Union nodes, generations and time axis, house clusters, birth order, orthogonal routing, linked copies, collapse, derived siblings and in-laws, quick actions and keyboard entry | The noble houses canvas can be rebuilt and kept up to date easily *(built: [PHASER3.md](PHASER3.md))* |
-| **R4. Map anchored mode** | Anchor rules, Unplaced tray, aggregation and stacks, arcs and bundling, choropleth, Relations layer on maps, editing on the map | Relations visible on the world map at any date *(built, without roll-up: [PHASER4.md](PHASER4.md))* |
+| **R4. Map anchored mode** | Anchor rules, Unplaced tray, aggregation and stacks, arcs and bundling, choropleth, Relations layer on maps, editing on the map | Relations visible on the world map at any date *(built: [PHASER4.md](PHASER4.md); roll-up came in R7)* |
 | **R5. Canvas import and checks** | Canvas import wizard, consistency checks, relation queries | The Erathis WIP canvases become notes; errors are caught *(built: [PHASER5.md](PHASER5.md))* |
 | **R6. Secrets and perspectives** | Secret relations, perspectives, player view boards, reveals | GM and player versions of the same chart *(built: [PHASER6.md](PHASER6.md))* |
-| **R7. Extras** | Roll-up levels, matrix and timeline modes, ego view, succession, kinship calculator, sentiment view, story hulls, GEDCOM, export | The suggested features, in any order |
+| **R7. Extras** | Roll-up levels, matrix and timeline modes, ego view, succession, kinship calculator, sentiment view, story hulls, GEDCOM, export | The suggested features, in any order *(built: [PHASER7.md](PHASER7.md))* |
 
 ---
 

@@ -38,6 +38,8 @@ export interface RelationKind {
   secret: boolean;
   /** Variants a relation of this kind can have (biological, adoptive…). */
   variants: string[];
+  /** The kind it becomes between the houses of the people in it (its own id: the same kind). None: it stays between people. */
+  rollUp?: string;
   /** Only computed, never written (siblings). */
   derived: boolean;
   /** Made up from a schema field with no `kind` (its key and `relation` label). */
@@ -80,17 +82,18 @@ categories:
 kinds:
   parent: { label: "parent of", inverse: "child of", category: kinship, layout: descent, lasting: true, variants: [ biological, adoptive, foster, claimed ] }
   sibling: { label: "sibling of", symmetric: true, category: kinship, lasting: true, derived: true }
-  spouse: { label: "married to", symmetric: true, category: kinship, layout: union, union-kind: marriage }
-  betrothed: { label: "betrothed to", symmetric: true, category: kinship, layout: union, union-kind: betrothal }
+  spouse: { label: "married to", symmetric: true, category: kinship, layout: union, union-kind: marriage, roll-up: tied }
+  betrothed: { label: "betrothed to", symmetric: true, category: kinship, layout: union, union-kind: betrothal, roll-up: tied }
   lover: { label: "lover of", symmetric: true, category: romance, layout: union, union-kind: affair, style: { dash: true } }
+  tied: { label: "joined by marriage to", symmetric: true, category: kinship, valence: 1, derived: true }
   member: { label: "member of", inverse: "has member", category: membership, layout: cluster }
   leads: { label: "leads", inverse: "led by", category: membership }
   holds: { label: "holds", inverse: "held by", category: political, badge: crown }
-  ally: { label: "allied with", symmetric: true, category: political, valence: 2, style: { color: "#2a9d8f" } }
-  rival: { label: "rival of", symmetric: true, category: political, valence: -1, style: { color: "#f4a261", dash: true } }
-  enemy: { label: "at war with", symmetric: true, category: military, valence: -3, style: { color: "#e63946", dash: true, width: 3 } }
-  vassal: { label: "vassal of", inverse: "liege of", category: political, layout: hierarchy }
-  trade: { label: "trades with", symmetric: true, category: economic, valence: 1 }
+  ally: { label: "allied with", symmetric: true, category: political, valence: 2, roll-up: self, style: { color: "#2a9d8f" } }
+  rival: { label: "rival of", symmetric: true, category: political, valence: -1, roll-up: self, style: { color: "#f4a261", dash: true } }
+  enemy: { label: "at war with", symmetric: true, category: military, valence: -3, roll-up: self, style: { color: "#e63946", dash: true, width: 3 } }
+  vassal: { label: "vassal of", inverse: "liege of", category: political, layout: hierarchy, roll-up: self }
+  trade: { label: "trades with", symmetric: true, category: economic, valence: 1, roll-up: self }
   related: { label: "related to", symmetric: true, category: other }
 
 reasons: [ ideals, history, trade, religion, territory, blood, honor ]
@@ -148,6 +151,7 @@ function readInto(reg: RelationRegistry, raw: any, file: string) {
         lasting: has("lasting") ? k.lasting === true : prev?.lasting ?? false,
         secret: has("secret") ? k.secret === true : prev?.secret ?? false,
         variants: has("variants") ? strList(k.variants) : prev?.variants ?? [],
+        rollUp: has("roll-up") ? ((w) => (w === "self" ? id : w === "none" ? undefined : w))(str(k["roll-up"])) : prev?.rollUp,
         derived: has("derived") ? k.derived === true : prev?.derived ?? false,
       };
       if (!reg.categories.has(kind.category)) reg.errors.push(`${file}: kind ${id}: no category "${kind.category}"`);
@@ -186,6 +190,7 @@ export function parseRelations(text: string | null): RelationRegistry {
     try { raw = parseYaml(text); } catch (e) { reg.errors.push("relations.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return reg; }
     readInto(reg, raw, "relations.yaml");
   }
+  for (const k of reg.kinds.values()) if (k.rollUp && !reg.kinds.has(k.rollUp)) { reg.errors.push(`relations.yaml: kind ${k.id}: roll-up: no kind "${k.rollUp}"`); k.rollUp = undefined; }
   for (const [type, k] of reg.noteKinds) if (!reg.kinds.has(k)) reg.errors.push(`relations.yaml: note-kinds ${type}: no kind "${k}"`);
   return reg;
 }

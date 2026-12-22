@@ -1457,3 +1457,37 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .rl-new { animation: rl-new 1.1s ease-out; }
 .rl-gone { animation: rl-gone .85s ease-out forwards; }
 @media (prefers-reduced-motion: reduce) { .rl-new, .rl-gone { animation: none; } .rl-gone { display: none; } }
+
+/* relation boards: the extras (RELATIONS.md phase R7) */
+.rel-show { margin-left: 8px; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.bv-around { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; margin-top: 4px; }
+.bv-around .bv-scope { width: 100%; }
+.bv-around input[type="number"] { width: 48px; }
+.bv-kinship, .bv-succession { display: flex; flex-direction: column; gap: 4px; }
+.bv-succession select { width: 100%; }
+.bv-succession ol, .bv-succession ul { margin: 2px 0; padding-left: 20px; }
+.bv-parts { margin: 4px 0; padding-left: 16px; }
+.bv-node.heir .bv-card { stroke: #2eaa6e; stroke-width: 2.5; }
+.bv-node.heir .bv-compact-title { fill: #2eaa6e; }
+.bv-node.center .bv-card { stroke: #e0b25c; stroke-width: 2.5; }
+.bv-stories path { fill: hsl(var(--hue) 55% 55% / .08); stroke: hsl(var(--hue) 55% 65% / .6); stroke-dasharray: 4 4; pointer-events: none; }
+.bv-stories text { fill: hsl(var(--hue) 55% 75%); font-size: 12px; font-style: italic; cursor: pointer; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.bv-matrix, .bv-timeline { position: absolute; inset: 0; overflow: auto; padding: 10px 12px; }
+.bv-matrix table { border-collapse: separate; border-spacing: 2px; margin-top: 6px; font-size: 12px; }
+.bv-matrix thead th { height: 120px; vertical-align: bottom; padding: 0; font-weight: 500; }
+.bv-matrix thead th div { width: 46px; height: 116px; display: flex; align-items: flex-end; justify-content: center; }
+.bv-matrix thead th span { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 114px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bv-matrix tbody th { text-align: right; font-weight: 500; white-space: nowrap; position: sticky; left: -12px; background: var(--bg); padding: 0 6px 0 12px; }
+.bv-matrix tbody th .on { color: var(--accent); font-weight: 600; }
+.bv-matrix td { width: 46px; height: 26px; padding: 0; border-radius: 4px; background: var(--panel); }
+.bv-matrix td.self, .bv-matrix thead td { background: none; }
+.bv-matrix td button { width: 46px; height: 26px; padding: 0; border: 0; border-radius: 4px; background: none; font-size: 11px; color: #fff; overflow: hidden; }
+.bv-matrix td button:hover:not(:disabled) { outline: 2px solid var(--accent); }
+.bv-matrix .rl-dialog { position: fixed; z-index: 20; }
+.bv-timeline svg { display: block; }
+.bv-lane { fill: var(--text); font-size: 12px; }
+.bv-band { cursor: pointer; }
+.bv-band rect { opacity: .85; }
+.bv-band:hover rect { opacity: 1; stroke: var(--text); }
+.bv-band.secret rect { stroke: #ff8fa3; stroke-dasharray: 3 2; }
+.bv-band text { fill: #14181c; font-size: 11px; font-weight: 600; pointer-events: none; }

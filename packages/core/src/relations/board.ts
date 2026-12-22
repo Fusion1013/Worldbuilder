@@ -10,6 +10,8 @@ import type { Vault } from "../vault.ts";
 import { compileQuery } from "../query.ts";
 import type { Relation, RelationNode } from "./graph.ts";
 import { PUBLIC, readPerspective, TRUTH, type Perspective } from "./perspective.ts";
+import { LEVELS, rollUp, type Level } from "./rollup.ts";
+import { endId } from "./perspective.ts";
 import { isFamilyGraph, LAYOUTS, type LayoutGraph, type LayoutName, type Positions } from "./layout.ts";
 
 export const BOARD_FILE_KEY = "board-file";
@@ -63,13 +65,26 @@ export interface BoardSettings {
   claims: boolean;
   /** Map mode: pull lines that run the same way into trunks, when there are many. */
   bundle: boolean;
+  /** People, or the houses (and realms) they belong to, with their relations rolled up. */
+  level: Level;
+  /** Only what is within `hops` steps of this note, laid out around it. */
+  center?: string;
+  hops: number;
+  /** Lines in their kind's colour, or red to green by how the two stand to each other. */
+  colors: "kind" | "feeling";
+  /** Draw events around the cards that took part in them. */
+  stories: boolean;
+  /** Events not drawn. */
+  hideStories: string[];
   errors: string[];
 }
+export const COLORS = ["kind", "feeling"] as const;
 
 export const DEFAULT_BOARD: BoardSettings = {
   scope: "", kinds: [], hideKinds: [], layout: "auto", mode: "auto", card: "auto", cardFields: [],
   labels: true, mentions: false, ghosts: false, placeholders: true, isolated: false, valencePull: true,
-  past: false, axis: "generations", copies: true, tint: false, bundle: true, claims: true, errors: [],
+  past: false, axis: "generations", copies: true, tint: false, bundle: true, claims: true,
+  level: "people", hops: 2, colors: "kind", stories: false, hideStories: [], errors: [],
 };
 export const AXES = ["generations", "time"] as const;
 
@@ -112,6 +127,13 @@ export function boardSettings(n: NoteRecord | Record<string, unknown>): BoardSet
   s.bundle = bool(d.bundle, true);
   if (str(d.perspective)) s.perspective = str(d.perspective);
   s.claims = bool(d.claims, true);
+  s.level = pick("level", LEVELS, "people");
+  if (str(d.center)) s.center = str(d.center);
+  const hops = Number(d.hops ?? 2);
+  if (Number.isFinite(hops) && hops >= 1) s.hops = Math.min(9, Math.round(hops)); else s.errors.push("hops should be a number from 1 up");
+  s.colors = pick("colors", COLORS, "kind");
+  s.stories = bool(d.stories, false);
+  s.hideStories = list(d["hide-stories"]);
   return s;
 }
 
@@ -219,7 +241,12 @@ export interface BoardEdge {
   unionKind?: string;
   role: "descent" | "hierarchy" | "union" | "cluster" | "none";
   rel?: Relation;
+  /** Rolled up: the relations between people it stands for. */
+  parts?: Relation[];
 }
+
+/** An event some of the board's notes took part in. */
+export interface BoardStory { id: VaultPath; title: string; members: string[]; when?: number; secret: boolean; hidden: boolean }
 
 export interface BoardData {
   nodes: BoardNode[];
@@ -230,6 +257,10 @@ export interface BoardData {
   perspective: Perspective;
   /** The board names a perspective that isn't there. */
   perspectiveError?: string;
+  /** With `stories`: events with two or more of these notes in them. */
+  stories: BoardStory[];
+  /** The note in the middle, when the board is about one note. */
+  center?: string;
   /** Kinds on the board before the kind filter, with counts (for the filter list). */
   kindCounts: Map<string, number>;
   /** Too many notes: the best connected were kept. */
@@ -279,7 +310,11 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
     if (q.ok) test = q.test as (n: NoteRecord) => boolean; else scopeError = q.error;
   }
   const extraSet = new Set(extra);
-  const inScope = new Set<string>();
+  const linkOf = (v: string) => { const m = /\[\[([^\]|#]+)/.exec(v), p = vault.resolve((m ? m[1] : v).trim()); return p && vault.get(p) ? p : undefined; };
+  const centre = s.center ? linkOf(s.center) : undefined;
+  if (s.center && !centre) scopeError ??= `no note "${s.center.replace(/^\[\[|\]\]$/g, "")}" to put in the middle`;
+  if (centre) extraSet.add(centre);
+  let inScope = new Set<string>();
   for (const n of vault.notes.values()) {
     if (NOT_ON_BOARDS.has(n.type) || vault.schemas.isA(n.type, "relationship")) continue;
     // someone else's version: a secret note only if they have a relation with it
@@ -288,12 +323,18 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
     inScope.add(n.path);
   }
   const want = (kind: string) => (!s.kinds.length || s.kinds.includes(kind)) && !s.hideKinds.includes(kind);
+  const alive = (e: Relation) => began(e) && !(past && [e.from, e.to].some((x) => { const n = vault.get(x); return !!n && !startedBy(n); }));
+  const rolled = s.level === "people" ? undefined : rollUp(vault, g, s.level, inScope, alive);
+  if (rolled) inScope = rolled.scope;
+  const relations = rolled ? rolled.edges : g.edges;
+  /** A rolled-up relation is wanted when it, or a relation it stands for, is. */
+  const wantRel = (e: Relation) => want(e.kind) || (!s.hideKinds.includes(e.kind) && !!rolled?.parts.get(e.id)?.some((x) => want(x.kind)));
   const kindCounts = new Map<string, number>();
   const edges: BoardEdge[] = [];
   const outside = new Map<string, number>();
   const placeholders = new Map<string, RelationNode>();
   const onBoard = (n: RelationNode | undefined) => !!n && (n.path ? inScope.has(n.path) : s.placeholders);
-  for (const e of g.edges) {
+  for (const e of relations) {
     if (!began(e)) continue;
     const a = g.nodes.get(e.from), b = g.nodes.get(e.to);
     if (past && [a, b].some((x) => x?.path && !startedBy(vault.get(x.path)!))) continue;
@@ -303,12 +344,12 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
     if (!ina && !inb) continue;
     if ((!aNote && !inb) || (!bNote && !ina) || (!aNote && !bNote)) continue;
     if (!ina || !inb) {
-      if (want(e.kind) && e.category !== "link") { const inside = ina ? e.from : e.to; outside.set(inside, (outside.get(inside) ?? 0) + 1); }
+      if (wantRel(e) && e.category !== "link") { const inside = ina ? e.from : e.to; outside.set(inside, (outside.get(inside) ?? 0) + 1); }
       continue;
     }
     if (e.category === "link" && !s.mentions) continue;   // plain property links count as mentions
     kindCounts.set(e.kind, (kindCounts.get(e.kind) ?? 0) + 1);
-    if (!want(e.kind)) continue;
+    if (!wantRel(e)) continue;
     if (!aNote) placeholders.set(a!.id, a!);
     if (!bNote) placeholders.set(b!.id, b!);
     edges.push(edgeOf(e));
@@ -321,6 +362,7 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
       category: e.category, color: k?.style.color ?? cat?.color, dash: k?.style.dash, width: k?.style.width,
       valence: e.valence, reasons: e.reasons, secret: e.secret, derived: e.derived, role: (k?.layout ?? "none") as BoardEdge["role"], rel: e,
       ended: past && e.until !== undefined && e.until < t!, unionKind: k?.unionKind,
+      ...(rolled?.parts.has(e.id) ? { parts: rolled.parts.get(e.id) } : {}),
     };
   }
   const ghosts: BoardEdge[] = [];
@@ -364,6 +406,24 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
       shown = edges.filter((e) => keep.has(e.from) && keep.has(e.to));
     }
   }
+  // one note's world: what is within a few steps of it. A house on the way doesn't bring in all its members
+  if (centre && inScope.has(centre)) {
+    const next = new Map<string, BoardEdge[]>();
+    for (const e of shown) for (const id of [e.from, e.to]) (next.get(id) ?? next.set(id, []).get(id)!).push(e);
+    const near = new Set([centre]);
+    let row = [centre];
+    for (let d = 0; d < s.hops && row.length; d++) {
+      const out: string[] = [];
+      for (const id of row) for (const e of next.get(id) ?? []) {
+        const o = e.from === id ? e.to : e.from;
+        if (near.has(o)) continue;
+        if (id !== centre && e.to === id && (e.role === "cluster" || e.kind === "leads")) continue;
+        near.add(o); out.push(o);
+      }
+      row = out;
+    }
+    shown = shown.filter((e) => near.has(e.from) && near.has(e.to));
+  }
   // folded descendants: everyone below a collapsed card, and partners who are only there through them
   const folded = new Map<string, number>();
   if (collapsed.length) {
@@ -389,7 +449,8 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
   // the nodes: notes in scope that exist (or ghosts), joined to something unless isolated ones are wanted
   const linked = new Set(shown.flatMap((e) => [e.from, e.to]));
   // a claim can bring in a card of its own, unless the board is cut to a bloodline or folded
-  const cut = !!s.bloodline || collapsed.length > 0;
+  if (centre && inScope.has(centre)) linked.add(centre);
+  const cut = !!s.bloodline || !!centre || collapsed.length > 0;
   if (!cut) for (const e of ghosts) { linked.add(e.from); linked.add(e.to); }
   for (const e of ghosts) if (!kindCounts.has(e.kind)) kindCounts.set(e.kind, 0);
   const nodes: BoardNode[] = [];
@@ -458,7 +519,21 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
   }
   finalNodes.sort((a, b) => a.id.localeCompare(b.id));
   const there = new Set(finalNodes.map((n) => n.id));
-  return { nodes: finalNodes, edges: kept, ghosts: ghosts.filter((e) => there.has(e.from) && there.has(e.to)), perspective, perspectiveError, kindCounts, capped, scopeError, at: t, family };
+  const stories: BoardStory[] = [];
+  if (s.stories) {
+    const off = new Set(s.hideStories.map(linkOf));
+    for (const n of vault.notes.values()) {
+      if (!vault.schemas.isA(n.type, "event") || (!gm && vault.isSecret(n)) || (!gm && vault.isSecretProperty(n, "participants"))) continue;
+      const nt = vault.time.noteTime(n);
+      if (t !== null && nt.from > t) continue;
+      const v = vault.time.valueAt(n, "participants", t);
+      const who = (Array.isArray(v) ? v : [v]).map((x) => endId(vault, x)).filter((x): x is string => !!x).map((x) => (rolled ? rolled.rep(x) ?? x : x));
+      const members = [...new Set(who)].filter((x) => there.has(x));
+      if (members.length > 1) stories.push({ id: n.path, title: n.title, members, when: nt.start?.from, secret: vault.isSecret(n), hidden: off.has(n.path) });
+    }
+    stories.sort((a, b) => ((a.when ?? Infinity) === (b.when ?? Infinity) ? 0 : (a.when ?? Infinity) - (b.when ?? Infinity)) || a.title.localeCompare(b.title));
+  }
+  return { nodes: finalNodes, edges: kept, ghosts: ghosts.filter((e) => there.has(e.from) && there.has(e.to)), perspective, perspectiveError, stories, ...(centre && there.has(centre) ? { center: centre } : {}), kindCounts, capped, scopeError, at: t, family };
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -479,7 +554,7 @@ export function layoutGraphOf(d: BoardData): LayoutGraph {
     nodes: d.nodes.map((n) => ({ id: n.id, w: n.w, h: n.h, group: n.group?.id, t: n.born })),
     edges: d.edges.map((e) => ({
       id: e.id, from: e.from, to: e.to, role: e.role, directed: e.directed, valence: e.valence,
-      order: e.rel?.order, unionKind: e.unionKind, derived: e.derived || undefined,
+      order: e.rel?.order, unionKind: e.unionKind, derived: (e.derived && !e.parts) || undefined,
     })),
   };
 }

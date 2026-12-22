@@ -110,7 +110,7 @@ export class Redactor {
     }
     if (!h && this.vault.schemas.isA(n.type, "relationship")) h = this.tellsTooMuch(n);
     // a board drawn around someone players don't know would name them
-    if (!h && n.type === "board") h = ["scope", "bloodline"].some((k) => typeof n.data[k] === "string" && [...(n.data[k] as string).matchAll(WIKILINK)].some((m) => this.hiddenTarget(m[2].split("|")[0].split("#")[0].trim()) !== null));
+    if (!h && n.type === "board") h = ["scope", "bloodline", "center"].some((k) => typeof n.data[k] === "string" && [...(n.data[k] as string).matchAll(WIKILINK)].some((m) => this.hiddenTarget(m[2].split("|")[0].split("#")[0].trim()) !== null));
     this.hidden.set(n.path, h);
     return h;
   }

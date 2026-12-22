@@ -7,9 +7,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AXES, BOARD_FILE_KEY, boardData, boardFileFor, boardSettings, CARDS, DEFAULT_BOARD, kinPlan, LAYOUTS, layoutGraphOf, parseKinLine, writeBoardFile,
+  hullPath, LEVELS, valenceColor,
   type BoardData, type BoardEdge, type BoardFile, type BoardNode, type BoardSettings, type Cursor, type LayoutResult, type Mutation, type Positions, type Vault, type XY,
 } from "@worldbuilder/core";
 import { KnownEditor, PerspectivePicker } from "./Known.tsx";
+import { BoardExport } from "./BoardExport.tsx";
+import { KinshipPanel, SuccessionPanel } from "./Kin.tsx";
+import { Matrix } from "./Matrix.tsx";
+import { RelTimeline } from "./RelTimeline.tsx";
 import { colorOf } from "../mapstyle.ts";
 import { freeName } from "../shapeedit.ts";
 import { layoutAsync } from "./layoutClient.ts";
@@ -38,12 +43,14 @@ interface Props {
   viewer?: boolean;
   /** While previewing as players: no settings that only the GM has. */
   readOnly?: boolean;
+  /** Who players are, for the players' version of an export. */
+  lens?: import("@worldbuilder/core").Lens;
   /** Map mode: give a note its own marker. Left out while previewing as players: then the map is read-only. */
   onPlace?: (path: string, space: string, x: number, y: number) => void;
 }
 
 type View = { x: number; y: number; k: number };
-const SETTING_KEYS: Record<string, string> = { hideKinds: "hide-kinds", cardFields: "card-fields", valencePull: "valence-pull" };
+const SETTING_KEYS: Record<string, string> = { hideKinds: "hide-kinds", cardFields: "card-fields", valencePull: "valence-pull", hideStories: "hide-stories" };
 const keyOf = (k: string) => SETTING_KEYS[k] ?? k;
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 
@@ -60,6 +67,14 @@ function exitPoint(c: XY, p: XY, w: number, h: number): XY {
   if (!dx && !dy) return c;
   const s = Math.min(Math.abs(dx) > 1e-9 ? w / 2 / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-9 ? h / 2 / Math.abs(dy) : Infinity);
   return { x: c.x + dx * Math.min(1, s), y: c.y + dy * Math.min(1, s) };
+}
+
+/** An event in a sentence or two: its `summary`, or the start of its text. */
+function summaryOf(vault: Vault, path: string): string {
+  const n = vault.get(path);
+  const s = typeof n?.data.summary === "string" ? n.data.summary : (n?.text ?? "").replace(/^---\n[\s\S]*?\n---\n/, "").split(/\n\s*\n/).map((x) => x.trim()).find((x) => x && !/^[#>|`!-]/.test(x)) ?? "";
+  const t = s.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/[*_`]/g, "");
+  return t.length > 260 ? t.slice(0, 257).replace(/\s+\S*$/, "") + "…" : t;
 }
 
 export function BoardView(p: Props) {
@@ -79,6 +94,8 @@ export function BoardView(p: Props) {
 
   // ---- layout: in the worker, from the last positions, animated ----
   const onMap = settings.mode === "map";
+  /** Cards and lines, laid out here; not the map, the matrix or the timeline. */
+  const chart = settings.mode === "auto" || settings.mode === "free";
   const [pos, setPos] = useState<Positions>({});
   const posRef = useRef(pos);
   posRef.current = pos;
@@ -89,13 +106,15 @@ export function BoardView(p: Props) {
   const req = useRef(0);
   const anim = useRef(0);
   const graph = useMemo(() => layoutGraphOf(data), [data]);
-  const shape = useMemo(() => JSON.stringify([graph, settings.layout, settings.valencePull, settings.axis, settings.copies, pins]), [graph, settings.layout, settings.valencePull, settings.axis, settings.copies, pins]);
+  const shape = useMemo(() => JSON.stringify([graph, settings.layout, settings.valencePull, settings.axis, settings.copies, data.center, pins]), [graph, settings.layout, settings.valencePull, settings.axis, settings.copies, data.center, pins]);
+  const about = [data.center, settings.level, settings.scope].join("\n"), around = useRef(about);
+  if (around.current !== about) { around.current = about; fresh.current = true; chosen.current = null; }   // another picture: lay out and fit from scratch
   useEffect(() => {
-    if (onMap) { fresh.current = true; return; }   // laid out (and fitted) again when it comes back
+    if (!chart) { fresh.current = true; return; }   // laid out (and fitted) again when it comes back
     const id = ++req.current;
     const prev = fresh.current ? undefined : posRef.current;
     const layout = settings.layout === "auto" && !fresh.current && chosen.current ? chosen.current as BoardSettings["layout"] : settings.layout;
-    void layoutAsync(graph, { layout, pins, previous: prev && Object.keys(prev).length ? prev : undefined, valencePull: settings.valencePull, axis: settings.axis, copies: settings.copies, seed: 1 }).then((r) => {
+    void layoutAsync(graph, { layout, pins, previous: prev && Object.keys(prev).length ? prev : undefined, valencePull: settings.valencePull, axis: settings.axis, copies: settings.copies, center: data.center, seed: 1 }).then((r) => {
       if (id !== req.current) return;   // a newer layout is on its way
       chosen.current = r.layout;
       const { positions, ...rest } = r;
@@ -117,7 +136,7 @@ export function BoardView(p: Props) {
       };
       anim.current = requestAnimationFrame(step);
     });
-  }, [shape, nonce, onMap]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shape, nonce, chart]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- view: pan, zoom, fit ----
   const svg = useRef<SVGSVGElement>(null);
@@ -196,6 +215,7 @@ export function BoardView(p: Props) {
   // ---- pointer: pan the background, drag cards (pins them) ----
   const [hover, setHover] = useState<string | null>(null);
   const [hoverEdge, setHoverEdge] = useState<BoardEdge | null>(null);
+  const [story, setStory] = useState<string | null>(null);
   const [edgeId, setEdgeId] = useState<string | null>(null);
   const allEdges = useMemo(() => [...data.edges, ...data.ghosts], [data]);
   const picked = edgeId ? allEdges.find((e) => e.id === edgeId) ?? null : null;
@@ -230,13 +250,21 @@ export function BoardView(p: Props) {
 
   // ---- what's highlighted ----
   const focus = hover ?? (p.selected && data.nodes.some((n) => n.id === p.selected) ? p.selected : null);
+  const [trail, setTrail] = useState<string[] | null>(null);
+  const [heir, setHeir] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  /** The people a kinship runs through stay lit until something is pointed at. */
+  const lit = trail && !hover && trail.some((id) => data.nodes.some((n) => n.id === id)) ? trail : null;
+  const steps = useMemo(() => new Set((lit ?? []).slice(1).flatMap((b, i) => [`${lit![i]}\n${b}`, `${b}\n${lit![i]}`])), [lit]);
+  const lights = (e: BoardEdge) => (lit ? steps.has(`${e.from}\n${e.to}`) && (e.role === "descent" || e.role === "union" || !data.family) : !focus || (near.has(e.from) && near.has(e.to) && (e.from === focus || e.to === focus)));
   const near = useMemo(() => {
+    if (lit) return new Set(lit);
     const s = new Set<string>();
     if (!focus) return s;
     s.add(focus);
     for (const e of allEdges) { if (e.from === focus) s.add(e.to); if (e.to === focus) s.add(e.from); }
     return s;
-  }, [focus, allEdges]);
+  }, [focus, allEdges, lit]);
   const nodeById = useMemo(() => new Map(data.nodes.map((n) => [n.id, n])), [data]);
   // parallel edges between the same pair fan out
   const fan = useMemo(() => {
@@ -349,6 +377,7 @@ export function BoardView(p: Props) {
   // ---- drawing ----
   const orderMarks: React.ReactNode[] = [];
   const marked = new Set<string>();
+  const feeling = settings.colors === "feeling";
   const ghostIds = useMemo(() => new Set(data.ghosts.map((e) => e.id)), [data]);
   const edgeProps = (e: BoardEdge) => ({
     "data-testid": ghostIds.has(e.id) ? "board-claim" : "board-edge", "data-id": e.id,
@@ -362,9 +391,9 @@ export function BoardView(p: Props) {
     if (fam && e.derived) return null;   // siblings are the bar; derived lines only add noise
     const route = routes?.[e.id];
     if (route && route.length > 1 && dragging !== e.from && dragging !== e.to) {
-      const on = !focus || (near.has(e.from) && near.has(e.to) && (e.from === focus || e.to === focus));
+      const on = lights(e);
       const d = "M" + route.map((q) => `${q.x},${q.y}`).join(" L");
-      const color = e.role === "descent" ? "#8b949e" : e.color ?? "#adb5bd";
+      const color = feeling && e.valence !== undefined ? valenceColor(e.valence) : e.role === "descent" ? "#8b949e" : e.color ?? "#adb5bd";
       const end = route[route.length - 1];
       if (e.role === "descent" && birthNo.has(e.to) && !marked.has(e.to)) {
         marked.add(e.to);
@@ -381,17 +410,22 @@ export function BoardView(p: Props) {
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const c = { x: mx + (-(b.y - a.y) / len) * off, y: my + ((b.x - a.x) / len) * off };
     const s = exitPoint(a, c, na.w + 4, na.h + 4), t = exitPoint(b, c, nb.w + 8, nb.h + 8);
-    const on = !focus || (near.has(e.from) && near.has(e.to) && (e.from === focus || e.to === focus));
-    const color = e.color ?? "#adb5bd";
+    const on = lights(e);
+    const color = feeling ? valenceColor(e.valence) : e.color ?? "#adb5bd";
+    // each end's half in how that end feels, when the two differ
+    const fe = e.rel?.feelings, halves = feeling && fe && fe.from !== fe.to ? [valenceColor(fe.from ?? e.valence), valenceColor(fe.to ?? e.valence)] : null;
     const w = (e.width ?? (e.mention ? 0.8 : 1.6));
     const ang = Math.atan2(t.y - c.y, t.x - c.x), ah = 9;
     const label = [ghost ? `${e.label} (${e.rel?.claim ? "claimed" : "believed"})` : e.label, e.reasons.length ? e.reasons.join(", ") : ""].filter(Boolean).join(": ");
-    const lx = 0.25 * s.x + 0.5 * c.x + 0.25 * t.x, ly = 0.25 * s.y + 0.5 * c.y + 0.25 * t.y;
+    // labels of lines between the same two sit at different places along them
+    const lt = 0.5 + Math.max(-0.28, Math.min(0.28, (off / 30) * 0.22 * (e.from < e.to ? 1 : -1))) * (e.from < e.to ? 1 : -1), lu = 1 - lt;
+    const lx = lu * lu * s.x + 2 * lu * lt * c.x + lt * lt * t.x, ly = lu * lu * s.y + 2 * lu * lt * c.y + lt * lt * t.y;
     const showLabel = !e.mention && showLabels && (focus ? on : view.k > 0.55);
     return (
       <g key={e.id} className={"bv-edge" + (on ? "" : " dim") + (e.secret ? " secret" : "") + (ghost ? " claim" : "") + (e.id === edgeId ? " picked" : "")} {...edgeProps(e)}>
         <path d={`M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`} stroke="transparent" strokeWidth={12} fill="none" />
         <path d={`M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`} stroke={color} strokeWidth={ghost ? Math.max(w, 3) : w} fill="none" strokeDasharray={ghost ? "0.1 7" : e.dash ? "7 5" : e.derived ? "2 4" : undefined} strokeLinecap={ghost ? "round" : undefined} />
+        {halves && (() => { const h = { x: (s.x + 2 * c.x + t.x) / 4, y: (s.y + 2 * c.y + t.y) / 4 }; return <g data-testid="board-halves"><path d={`M${s.x},${s.y} Q${(s.x + c.x) / 2},${(s.y + c.y) / 2} ${h.x},${h.y}`} stroke={halves[0]} strokeWidth={w + 1} fill="none" /><path d={`M${h.x},${h.y} Q${(c.x + t.x) / 2},${(c.y + t.y) / 2} ${t.x},${t.y}`} stroke={halves[1]} strokeWidth={w + 1} fill="none" /></g>; })()}
         {e.directed && !e.mention && <path d={`M${t.x},${t.y} L${t.x - ah * Math.cos(ang - 0.4)},${t.y - ah * Math.sin(ang - 0.4)} L${t.x - ah * Math.cos(ang + 0.4)},${t.y - ah * Math.sin(ang + 0.4)} Z`} fill={color} />}
         {showLabel && <text x={lx} y={ly} className="bv-edge-label" textAnchor="middle" dominantBaseline="middle" style={{ fill: color }}>{label}</text>}
       </g>
@@ -401,8 +435,8 @@ export function BoardView(p: Props) {
     const q = pos[n.id];
     if (!q) return null;
     const color = n.path ? colorOf(vault, n.type ?? "note") : "#6c757d";
-    const on = !focus || near.has(n.id);
-    const cls = "bv-node" + (on ? "" : " dim") + (n.absent ? " absent" : "") + (n.ended ? " ended" : "") + (n.placeholder || n.missing ? " placeholder" : "") + (n.id === p.selected ? " selected" : "") + (pins[n.id] ? " pinned" : "");
+    const on = lit ? near.has(n.id) : !focus || near.has(n.id);
+    const cls = "bv-node" + (on ? "" : " dim") + (n.absent ? " absent" : "") + (n.ended ? " ended" : "") + (n.placeholder || n.missing ? " placeholder" : "") + (n.id === p.selected ? " selected" : "") + (pins[n.id] ? " pinned" : "") + (n.id === heir ? " heir" : "") + (n.id === data.center ? " center" : "");
     const x = q.x - n.w / 2, y = q.y - n.h / 2;
     const outsideBadge = n.outside > 0 && (
       <g className="bv-outside" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setExpanded((x0) => [...new Set([...x0, ...outsideOf(n.id)])]); }}>
@@ -479,29 +513,34 @@ export function BoardView(p: Props) {
         {p.viewer && <span className="muted" data-testid="board-stats">{data.at !== null ? year(data.at) : ""}</span>}
         {!p.viewer && <>
         <div className="bv-modes" role="group" aria-label="Board mode">
-          <button className={onMap ? "" : "on"} aria-pressed={!onMap} onClick={() => onMap && void setSetting({ mode: "auto" }, "Lay out automatically")} title="Cards laid out automatically" data-testid="board-mode-auto">Auto</button>
+          <button className={chart ? "on" : ""} aria-pressed={chart} onClick={() => !chart && void setSetting({ mode: "auto" }, "Lay out automatically")} title="Cards laid out automatically" data-testid="board-mode-auto">Auto</button>
           <button className={onMap ? "on" : ""} aria-pressed={onMap} onClick={() => !onMap && void setSetting({ mode: "map" }, "Show on the map")} title="On the map, where each note lives or rules" data-testid="board-mode-map">Map</button>
-          {(["Matrix", "Timeline"] as const).map((m) => <button key={m} disabled title={`${m} mode comes in a later phase (RELATIONS.md §7–8)`}>{m}</button>)}
+          <button className={settings.mode === "matrix" ? "on" : ""} aria-pressed={settings.mode === "matrix"} onClick={() => settings.mode !== "matrix" && void setSetting({ mode: "matrix" }, "Show as a matrix")} title="Every pair of notes in a table" data-testid="board-mode-matrix">Matrix</button>
+          <button className={settings.mode === "timeline" ? "on" : ""} aria-pressed={settings.mode === "timeline"} onClick={() => settings.mode !== "timeline" && void setSetting({ mode: "timeline" }, "Show over time")} title="When each relation held" data-testid="board-mode-timeline">Timeline</button>
         </div>
         {onMap && <label>On <select value={boardMapInfo(vault, settings)?.path ?? ""} onChange={(e) => void setSetting({ map: `[[${vault.get(e.target.value)?.title}]]` }, "Change the map")} data-testid="board-map-pick">
           {vault.maps().map((m) => <option key={m.path} value={m.path}>{m.title}</option>)}
         </select></label>}
-        {!onMap && <label>Layout <select value={settings.layout} onChange={(e) => { chosen.current = null; void setSetting({ layout: e.target.value as BoardSettings["layout"] }, "Change the layout"); }} data-testid="board-layout">
+        <label title="Houses and realms: marriages, alliances and feuds between people count for the houses they belong to">Show <select value={settings.level} onChange={(e) => void setSetting({ level: e.target.value as BoardSettings["level"] }, "Change the level")} data-testid="board-level">
+          {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+        </select></label>
+        {chart && <label>Layout <select value={settings.layout} onChange={(e) => { chosen.current = null; void setSetting({ layout: e.target.value as BoardSettings["layout"] }, "Change the layout"); }} data-testid="board-layout">
           {LAYOUTS.map((l) => <option key={l} value={l}>{l === "auto" ? `auto${result && settings.layout === "auto" ? ` (${result.layout})` : ""}` : l}</option>)}
         </select></label>}
-        {!onMap && <label>Cards <select value={settings.card} onChange={(e) => void setSetting({ card: e.target.value as BoardSettings["card"] }, "Change the cards")}>
+        {chart && <label>Cards <select value={settings.card} onChange={(e) => void setSetting({ card: e.target.value as BoardSettings["card"] }, "Change the cards")}>
           {CARDS.map((c) => <option key={c} value={c}>{c}</option>)}
         </select></label>}
         <span className="muted" data-testid="board-stats">
           {data.nodes.length} notes, {data.edges.length} relations{data.capped ? " (the best connected)" : ""}
-          {result && !onMap ? ` · ${result.score.crossings} crossing${result.score.crossings === 1 ? "" : "s"}, ${result.score.edgeOverlaps} under cards` : ""}
+          {result && chart ? ` · ${result.score.crossings} crossing${result.score.crossings === 1 ? "" : "s"}, ${result.score.edgeOverlaps} under cards` : ""}
           {data.ghosts.length && !onMap ? `, ${data.ghosts.length} not true` : ""}
           {data.at !== null ? ` · ${settings.time ? "frozen at" : "in"} ${year(data.at)}` : " · timeless"}
         </span>
         </>}
         <div className="spacer" />
-        {p.viewer && !onMap && <button onClick={fit}>Fit</button>}
-        {!p.viewer && !onMap && <><button onClick={() => { fresh.current = true; chosen.current = null; setNonce((x) => x + 1); }} title="Lay the board out again from scratch (pinned cards stay)">Re-layout</button>
+        {p.viewer && chart && <button onClick={fit}>Fit</button>}
+        {!p.viewer && !onMap && <button onClick={() => setExporting(true)} title="A picture, a table, a Mermaid diagram or a GEDCOM file" data-testid="board-export-open">Export…</button>}
+        {!p.viewer && chart && <><button onClick={() => { fresh.current = true; chosen.current = null; setNonce((x) => x + 1); }} title="Lay the board out again from scratch (pinned cards stay)">Re-layout</button>
         <button disabled={!pinCount} onClick={() => void writePins({}, "Unpin every card")} title="Unpin every card">Unpin all{pinCount ? ` (${pinCount})` : ""}</button>
         <button onClick={fit}>Fit</button></>}
         {!saved && !p.viewer && <button onClick={() => void saveAsBoard()} title="Save these settings as a board note in Boards/">Save as board</button>}
@@ -515,6 +554,15 @@ export function BoardView(p: Props) {
               onBlur={() => { if (scopeText !== settings.scope) void setSetting({ scope: scopeText.trim() }, "Change the scope"); }}
               onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} data-testid="board-scope" />
           </label>
+          <div className="bv-around">
+            <label className="bv-scope">Around
+              <input key={settings.center ?? ""} defaultValue={settings.center?.replace(/^\[\[|\]\]$/g, "") ?? ""} placeholder="one note, and what is near it"
+                onBlur={(e) => { const v = e.target.value.trim().replace(/^\[\[|\]\]$/g, ""), c = v ? `[[${v}]]` : undefined; if (c !== settings.center) void setSetting({ center: c }, c ? `Show what is around ${v}` : "Show everything"); }}
+                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} data-testid="board-center" />
+            </label>
+            {settings.center && <label>Steps <input type="number" min={1} max={9} value={settings.hops} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 9) void setSetting({ hops: Math.round(n) }, "Change the steps"); }} data-testid="board-hops" /> <button className="linkish" onClick={() => void setSetting({ center: undefined }, "Show everything")}>everything</button></label>}
+            {p.selected && nodeById.get(p.selected)?.path && data.center !== p.selected && <button className="linkish" onClick={() => { const n = nodeById.get(p.selected!)!; void setSetting({ center: `[[${vault.resolve(n.title) === n.path ? n.title : n.path!.replace(/\.md$/i, "")}]]` }, `Show what is around ${n.title}`); }} data-testid="board-around">Around {nodeById.get(p.selected)!.title}</button>}
+          </div>
           {data.scopeError && <div className="bv-error">Scope: {data.scopeError}</div>}
           {settings.errors.map((er) => <div key={er} className="bv-error">{er}</div>)}
           {expanded.length > 0 && <div className="muted bv-expanded">{expanded.length} brought in <button className="linkish" onClick={() => setExpanded([])}>clear</button></div>}
@@ -528,7 +576,11 @@ export function BoardView(p: Props) {
               ))}
             </div>
           ))}
-          {!onMap && (data.family || settings.layout === "family") && (
+          {p.selected && nodeById.has(p.selected) && vault.schemas.isA(vault.get(p.selected)?.type ?? "", "character") && settings.level === "people" && (
+            <KinshipPanel key={"k" + p.selected} vault={vault} version={p.version} from={p.selected} at={data.at} perspective={data.perspective} names={data.nodes} onLit={setTrail} onOpen={p.onSelect} />
+          )}
+          {p.selected && nodeById.has(p.selected) && <SuccessionPanel key={"s" + p.selected} vault={vault} version={p.version} of={p.selected} at={data.at} perspective={data.perspective} readOnly={!!p.readOnly} run={p.run} onHeir={setHeir} onOpen={p.onSelect} />}
+          {chart && (data.family || settings.layout === "family") && (
             <div className="bv-family" data-testid="board-family">
               <h4>Family</h4>
               <label className="chk" title="Keep the dead, and marriages that have ended, at the board's date"><input type="checkbox" checked={settings.past} onChange={(e) => void setSetting({ past: e.target.checked }, "Keep the past")} data-testid="board-past" /> The dead and the past</label>
@@ -558,6 +610,12 @@ export function BoardView(p: Props) {
             </div>
           )}
           <h4>Show</h4>
+          {!onMap && <label className="chk" title="Green for friends, red for enemies, grey for no feelings either way"><input type="checkbox" checked={feeling} onChange={(e) => void setSetting({ colors: e.target.checked ? "feeling" : "kind" }, "Colour by feeling")} data-testid="board-feeling" /> Colour by feeling</label>}
+          {chart && <label className="chk" title="Events with two or more of these notes in them, drawn around them"><input type="checkbox" checked={settings.stories} onChange={(e) => void setSetting({ stories: e.target.checked }, "Stories")} data-testid="board-stories" /> Stories</label>}
+          {chart && settings.stories && <div className="bv-cat" data-testid="board-story-list">
+            {data.stories.map((s) => <label key={s.id} className="chk"><input type="checkbox" checked={!s.hidden} onChange={() => { const l = `[[${vault.resolve(s.title) === s.id ? s.title : s.id.replace(/\.md$/i, "")}]]`; void setSetting({ hideStories: s.hidden ? settings.hideStories.filter((x) => vault.resolve(x.replace(/^\[\[|\]\]$/g, "")) !== s.id) : [...settings.hideStories, l] }, `${s.hidden ? "Show" : "Hide"} ${s.title}`); }} /> {s.title} <span className="muted">{s.members.length}</span></label>)}
+            {!data.stories.length && <div className="muted small">No event has two of these notes among its participants.</div>}
+          </div>}
           <label className="chk"><input type="checkbox" checked={settings.labels} onChange={(e) => void setSetting({ labels: e.target.checked }, "Relation labels")} /> Relation labels</label>
           <label className="chk"><input type="checkbox" checked={settings.mentions} onChange={(e) => void setSetting({ mentions: e.target.checked }, "Mentions in text")} /> Mentions in text</label>
           <label className="chk"><input type="checkbox" checked={settings.placeholders} onChange={(e) => void setSetting({ placeholders: e.target.checked }, "Placeholders")} /> People without notes</label>
@@ -567,12 +625,19 @@ export function BoardView(p: Props) {
             <label className="chk" title="Select a faction, ruler or realm: every territory is coloured by how its rulers stand to it"><input type="checkbox" checked={settings.tint} onChange={(e) => void setSetting({ tint: e.target.checked }, "Tint territories")} data-testid="board-tint" /> Tint territories</label>
             <label className="chk" title="With many lines, those that run the same way are drawn as one trunk"><input type="checkbox" checked={settings.bundle} onChange={(e) => void setSetting({ bundle: e.target.checked }, "Bundle lines")} /> Bundle many lines</label>
           </>}
-          {!onMap && <label className="chk" title="Network layout: allies closer, enemies further apart"><input type="checkbox" checked={settings.valencePull} onChange={(e) => void setSetting({ valencePull: e.target.checked }, "Pull allies together")} /> Pull allies together</label>}
+          {chart && <label className="chk" title="Network layout: allies closer, enemies further apart"><input type="checkbox" checked={settings.valencePull} onChange={(e) => void setSetting({ valencePull: e.target.checked }, "Pull allies together")} /> Pull allies together</label>}
           {note && <div className="muted small bv-help">Settings are this board's note properties; pins are in its <code>.board.json</code>.</div>}
         </aside>}
         <div className="graph-wrap">
           {onMap && <BoardMap vault={vault} version={p.version} settings={settings} data={data} selected={p.selected} onSelect={p.onSelect} run={p.run} onPlace={p.onPlace} />}
-          <svg ref={svg} className="bv-svg" style={onMap ? { display: "none" } : undefined} onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} role="img" aria-label={`Relation board: ${title}`}>
+          {settings.mode === "matrix" && <Matrix vault={vault} data={data} cursor={cursor} readOnly={!!p.viewer || !!p.readOnly || settings.level !== "people"} run={p.run} selected={p.selected} onSelect={p.onSelect} onEdge={(e) => { if (!p.viewer && !p.readOnly) setEdgeId(e.id); }} onHover={setHoverEdge} />}
+          {settings.mode === "timeline" && <RelTimeline vault={vault} version={p.version} settings={settings} expanded={expanded} match={p.match} cursor={data.at} onEdge={(e) => {
+            if (!p.viewer && !p.readOnly && allEdges.some((x) => x.id === e.id)) { setEdgeId(e.id); return; }
+            // over by now, or not begun: go to where it is written
+            const s = [e.rel, ...(e.parts ?? [])].flatMap((r) => r?.sources ?? []).find((x) => x.kind !== "derived");
+            if (s) p.onSelect(s.path);
+          }} onHover={setHoverEdge} />}
+          <svg ref={svg} className="bv-svg" style={!chart ? { display: "none" } : undefined} onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} role="img" aria-label={`Relation board: ${title}`}>
             <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
               {ticks.length > 0 && (
                 <g className="bv-ticks">
@@ -586,6 +651,12 @@ export function BoardView(p: Props) {
                   <text x={h.x0 + 10} y={h.y0 + 12}>{h.title}</text>
                 </g>
               ))}</g>
+              {chart && <g className="bv-stories">{data.stories.filter((s) => !s.hidden).map((s) => {
+                const boxes = s.members.flatMap((id) => { const n = nodeById.get(id), q = pos[id]; return n && q ? [{ x: q.x, y: q.y, w: n.w, h: n.h }] : []; });
+                if (boxes.length < 2) return null;
+                const top = boxes.reduce((a, b) => (b.y < a.y ? b : a)), hue = hueOf(s.id);
+                return <g key={s.id} style={{ ["--hue" as string]: hue }} data-testid="board-story"><path d={hullPath(boxes, 16)} /><text x={top.x} y={top.y - top.h / 2 - 22} textAnchor="middle" onPointerDown={(e) => e.stopPropagation()} onPointerEnter={() => setStory(s.id)} onPointerLeave={() => setStory(null)} onClick={() => p.onSelect(s.id)}>{s.title}{s.secret ? " (GM)" : ""}</text></g>;
+              })}</g>}
               <g className="bv-edges">{edgeEls}</g>
               <g className="bv-unions">{(fam?.unions ?? []).filter((u) => !u.single).map((u) => (
                 <circle key={u.id} cx={u.x} cy={u.y} r={4.5} className={"bv-union" + (u.affair ? " affair" : "") + (focus && !u.partners.includes(focus) && !u.children.includes(focus) ? " dim" : "")} data-testid="board-union" />
@@ -595,22 +666,26 @@ export function BoardView(p: Props) {
             </g>
           </svg>
           {data.nodes.length === 0 && <div className="bv-empty muted">Nothing to show{data.at !== null ? " at this date" : ""}. Widen the scope, turn on more relation kinds, or show unrelated notes.</div>}
-          {hoverEdge && (
+          {hoverEdge && nodeById.has(hoverEdge.from) && nodeById.has(hoverEdge.to) && (settings.mode === "timeline" || allEdges.some((e) => e.id === hoverEdge.id)) && (
             <div className="graph-hover bv-tip" data-testid="board-tip">
               <b>{nodeById.get(hoverEdge.from)?.title}</b> {hoverEdge.label} <b>{nodeById.get(hoverEdge.to)?.title}</b>
               {hoverEdge.reasons.length > 0 && <div>Reasons: {hoverEdge.reasons.join(", ")}</div>}
-              {hoverEdge.valence !== undefined && <div className="muted">Valence {hoverEdge.valence > 0 ? "+" : ""}{hoverEdge.valence}</div>}
+              {hoverEdge.valence !== undefined && <div className="muted">Valence {hoverEdge.valence > 0 ? "+" : ""}{Math.round(hoverEdge.valence * 10) / 10}</div>}
+              {hoverEdge.rel?.feelings && <div className="muted">{nodeById.get(hoverEdge.from)?.title} feels {hoverEdge.rel.feelings.from ?? "?"}, {nodeById.get(hoverEdge.to)?.title} {hoverEdge.rel.feelings.to ?? "?"}</div>}
+              {hoverEdge.parts && <ul className="bv-parts" data-testid="board-parts">{hoverEdge.parts.slice(0, 8).map((r) => <li key={r.id}>{g.nodes.get(r.from)?.title} {r.labelFrom} {g.nodes.get(r.to)?.title}</li>)}{hoverEdge.parts.length > 8 && <li>and {hoverEdge.parts.length - 8} more</li>}</ul>}
               {hoverEdge.rel?.since !== undefined && <div className="muted">From {year(hoverEdge.rel.since)}{hoverEdge.rel.until !== undefined ? ` to ${year(hoverEdge.rel.until)}` : ""}</div>}
-              {hoverEdge.rel && <div className="muted">{hoverEdge.rel.sources.map((s) => s.kind === "property" ? `${s.key} in ${vault.get(s.path)?.title}` : s.kind === "note" ? vault.get(s.path)?.title : "derived").join("; ")}</div>}
+              {hoverEdge.rel && !hoverEdge.parts && <div className="muted">{hoverEdge.rel.sources.map((s) => s.kind === "property" ? `${s.key} in ${vault.get(s.path)?.title}` : s.kind === "note" ? vault.get(s.path)?.title : "derived").join("; ")}</div>}
               {hoverEdge.secret && !ghostIds.has(hoverEdge.id) && <span className="gm">GM</span>}
               {ghostIds.has(hoverEdge.id) && <div className="muted">Not so: {hoverEdge.rel?.claim ? "it is what people believe" : `only ${hoverEdge.rel?.beliefs.map((b) => vault.get(b)?.title).join(", ")} believe${hoverEdge.rel?.beliefs.length === 1 ? "s" : ""} it`}</div>}
             </div>
           )}
+          {chart && story && vault.get(story) && data.stories.some((x) => x.id === story && !x.hidden && x.members.length > 1) && <div className="graph-hover bv-tip" data-testid="story-tip"><b>{vault.get(story)!.title}</b><div>{summaryOf(vault, story)}</div></div>}
           {!onMap && !hoverEdge && hover && nodeById.get(hover) && (
             <div className="graph-hover">{nodeById.get(hover)!.title} <span className="muted">{nodeById.get(hover)!.subtitle}</span></div>
           )}
         </div>
       </div>
+      {exporting && <BoardExport vault={vault} version={p.version} boardPath={boardPath} settings={settings} cursor={cursor} pins={pins} expanded={expanded} collapsed={collapsed} match={p.match} lens={p.lens} onClose={() => setExporting(false)} />}
     </div>
   );
 }

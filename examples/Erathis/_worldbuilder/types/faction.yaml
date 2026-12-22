@@ -9,4 +9,5 @@ fields:
   rivals: { type: links, target: [ faction ], relation: "rival of", kind: rival, temporal: step }
   liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }
   seat: { type: link, target: [ place ], relation: "seated at", temporal: step }
+  succession: { type: enum, values: [ male-preference, absolute, agnatic, seniority, elective ] }
 anchor: [ coords, seat, leader, <-ruler ]

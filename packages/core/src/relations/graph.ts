@@ -41,6 +41,8 @@ export interface Relation {
   /** The `to` end's label is the same words as `from`'s, read backwards ("← ruled by"). */
   backwards: boolean;
   valence?: number;
+  /** How each end feels about the other, when a relationship note says so (`valence-a`, `valence-b`). */
+  feelings?: { from?: number; to?: number };
   reasons: string[];
   variant?: string;
   /** Birth order of the child, for `descent` kinds. */
@@ -135,6 +137,7 @@ interface Draft {
   labelTo: string;
   backwards: boolean;
   valence?: number;
+  feelings?: { from?: number; to?: number };
   reasons: string[];
   variant?: string;
   truth: boolean;
@@ -267,7 +270,10 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
     const held = heldBy(vault, n);
     for (const message of held.errors) g.issues.push({ path: n.path, message });
     const span = time.noteTime(n);
-    const valence = typeof n.data.valence === "number" && Number.isFinite(n.data.valence) ? Math.max(-3, Math.min(3, n.data.valence)) : kind.valence;
+    const given = (key: string) => { const v = n.data[key]; return typeof v === "number" && Number.isFinite(v) ? Math.max(-3, Math.min(3, v)) : undefined; };
+    // the first one named feels valence-a about the second, who feels valence-b back
+    const va = given("valence-a"), vb = given("valence-b");
+    const valence = given("valence") ?? (va !== undefined && vb !== undefined ? (va + vb) / 2 : va ?? vb ?? kind.valence);
     const reasons = strList(n.data.reasons);
     const variant = typeof n.data.variant === "string" ? n.data.variant.trim() || undefined : undefined;
     const member = (v: unknown) => nodeFor(n, v, true);
@@ -283,8 +289,11 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
     // with one end secret, the note would name what it is about: players don't get it (secrets.ts)
     const ends = [...members, ...from, ...to];
     hiddenEnds = ends.length > 1 && ends.filter((x) => !x.secret).length < 2;
-    for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) push(kind, members[i], members[j]);
-    for (const a of from) for (const b of to) push(kind, a, b);
+    const feelings = va === undefined && vb === undefined ? undefined : { from: va, to: vb };
+    if (feelings && ends.length !== 2) g.issues.push({ path: n.path, message: "valence-a and valence-b need exactly two members" });
+    const two = ends.length === 2 ? { feelings } : {};
+    for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) push(kind, members[i], members[j], two);
+    for (const a of from) for (const b of to) push(kind, a, b, two);
     // a union's children: the parent kind from each partner to each child
     const children = asList(time.valueAt(n, "children", t)).map(member).filter((x) => !!x);
     const parent = [...reg.kinds.values()].find((k) => k.layout === "descent");
@@ -313,11 +322,12 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
     const [a, b] = d.kind.symmetric && d.from > d.to ? [d.to, d.from] : [d.from, d.to];
     const id = `${d.kind.id}|${a}|${b}`;
     const prev = merged.get(id);
+    const feelings = d.feelings && (a === d.from ? d.feelings : { from: d.feelings.to, to: d.feelings.from });
     if (!prev) {
       merged.set(id, {
         id, kind: d.kind.id, from: a, to: b, symmetric: d.kind.symmetric, category: d.kind.category,
         labelFrom: a === d.from ? d.labelFrom : d.labelTo, labelTo: a === d.from ? d.labelTo : d.labelFrom, backwards: d.backwards,
-        valence: d.valence ?? d.kind.valence, reasons: [...d.reasons], variant: d.variant,
+        valence: d.valence ?? d.kind.valence, ...(feelings ? { feelings } : {}), reasons: [...d.reasons], variant: d.variant,
         secret: false, truth: d.truth, public: d.public, claim: d.claim, beliefs: [...d.beliefs], derived: false,
         since: d.since, until: d.until, sources: [d.source],
       });
@@ -331,6 +341,7 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
     for (const r of d.reasons) if (!prev.reasons.includes(r)) prev.reasons.push(r);
     if (d.source.kind === "note") {                    // a relationship note says more than a property
       if (d.valence !== undefined) prev.valence = d.valence;
+      if (feelings) prev.feelings = feelings;
       prev.variant = d.variant ?? prev.variant;
       prev.since = d.since ?? prev.since; prev.until = d.until ?? prev.until;
     } else if (d.since !== undefined && (prev.since === undefined || d.since < prev.since) && !prev.sources.some((x) => x.kind === "note")) prev.since = d.since;

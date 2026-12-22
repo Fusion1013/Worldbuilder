@@ -44,6 +44,8 @@ interface Props {
   sectionsOnly?: boolean;
   /** Open a board note in a Graph panel (RELATIONS.md §5). */
   onOpenBoard?: (path: string) => void;
+  /** Open a board around this note ("Show relations"). */
+  onShowRelations?: (path: string) => void;
   /** Open the population calculator on this note (POPULATION.md §11). */
   onOpenCalc?: (path: string) => void;
   /** Show the settlement's hinterland rings on the map. */
@@ -227,7 +229,7 @@ export function NotePanel(p: Props) {
           {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
         </section>
       )}
-      {!only && <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} />}
+      {!only && <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} onShow={p.onShowRelations} />}
       {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />}
     </Box>
   );

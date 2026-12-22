@@ -42,7 +42,7 @@ test("board settings: defaults, lists and mistakes", () => {
   assert.equal(s.labels, false);
   assert.equal(s.time, "1374");
   assert.equal(s.placeholders, true);
-  assert.deepEqual(s.errors, ['layout: "spiral" isn\'t one of auto, family, network, layered, circle']);
+  assert.deepEqual(s.errors, ['layout: "spiral" isn\'t one of auto, family, network, layered, circle, radial']);
   assert.deepEqual({ ...boardSettings({}), errors: [] }, { ...DEFAULT_BOARD, time: undefined, bloodline: undefined });
 });
 

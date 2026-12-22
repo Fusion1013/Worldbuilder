@@ -3,7 +3,7 @@ icon: link
 color: "#5c677d"
 fields:
   scope: { type: text }
-  layout: { type: enum, values: [ auto, family, network, layered, circle ] }
+  layout: { type: enum, values: [ auto, family, network, layered, circle, radial ] }
   map: { type: link, target: [ map ], relation: "drawn on" }
   tint: { type: bool }
   bundle: { type: bool }
@@ -22,3 +22,8 @@ fields:
   bloodline: { type: link, target: [ character ] }
   perspective: { type: text }
   claims: { type: bool }
+  level: { type: enum, values: [ people, houses, realms ] }
+  center: { type: link }
+  hops: { type: number }
+  colors: { type: enum, values: [ kind, feeling ] }
+  stories: { type: bool }

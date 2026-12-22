@@ -8,7 +8,7 @@ import type { PanelProps } from "../panels.ts";
 import { useWs } from "../store.ts";
 
 export const InspectorPanel = memo(function InspectorPanel({ id, params, setParams, setTitle }: PanelProps) {
-  const { closedPlaces, dockApi, editMode, openBoard, goMap, goSpace, mapCursor, onSaveBody, openBattle, openNote, players, previewing, ranges, reveal, run, selected, setEditPanel, setFocus, setMapCursor, setPlayers, setPropertyOf, setRanges, setSelected, setToolMode, showOnTimeline, showRings, space, startPick, title, tool, trash, vault, version } = useWs();
+  const { closedPlaces, dockApi, editMode, openAround, openBoard, goMap, goSpace, mapCursor, onSaveBody, openBattle, openNote, players, previewing, ranges, reveal, run, selected, setEditPanel, setFocus, setMapCursor, setPlayers, setPropertyOf, setRanges, setSelected, setToolMode, showOnTimeline, showRings, space, startPick, title, tool, trash, vault, version } = useWs();
   const lockedTo = typeof params.note === "string" ? params.note : null;
   const gone = !!lockedTo && !vault.get(lockedTo);
   const path = lockedTo ? (gone ? null : lockedTo) : selected;
@@ -41,7 +41,7 @@ export const InspectorPanel = memo(function InspectorPanel({ id, params, setPara
     ? <NotePanel vault={vault} version={version} path={path} onBack={editMode && !lockedTo ? () => setEditPanel("features") : undefined} onOpen={openNote} cursor={mapCursor} onCursor={setMapCursor} run={run}
         mapSpace={space} tool={tool} onTool={setToolMode} ranges={ranges} onRanges={setRanges} onPickWhere={(k) => startPick(path, k)}
         onShowOnMap={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }}
-        onShowOnTimeline={showOnTimeline} onOpenSpace={goSpace} onOpenMap={goMap} onOpenBoard={openBoard}
+        onShowOnTimeline={showOnTimeline} onOpenSpace={goSpace} onOpenMap={goMap} onOpenBoard={openBoard} onShowRelations={openAround}
         onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)}
         onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
         onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}

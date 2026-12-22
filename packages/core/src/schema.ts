@@ -509,6 +509,7 @@ fields:
   rivals: { type: links, target: [ faction ], relation: "rival of", kind: rival, temporal: step }
   liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }
   seat: { type: link, target: [ place ], relation: "seated at", temporal: step }
+  succession: { type: enum, values: [ male-preference, absolute, agnatic, seniority, elective ] }
 anchor: [ coords, seat, leader, <-ruler ]
 `,
   relationship: `name: Relationship
@@ -519,6 +520,8 @@ fields:
   kind: { type: text }
   between: { type: links, relation: "between" }
   valence: { type: number }
+  valence-a: { type: number }
+  valence-b: { type: number }
   perspective: { type: links, relation: "held by" }
 `,
   union: `name: Union
@@ -536,7 +539,7 @@ icon: link
 color: "#5c677d"
 fields:
   scope: { type: text }
-  layout: { type: enum, values: [ auto, family, network, layered, circle ] }
+  layout: { type: enum, values: [ auto, family, network, layered, circle, radial ] }
   map: { type: link, target: [ map ], relation: "drawn on" }
   tint: { type: bool }
   bundle: { type: bool }
@@ -555,6 +558,11 @@ fields:
   bloodline: { type: link, target: [ character ] }
   perspective: { type: text }
   claims: { type: bool }
+  level: { type: enum, values: [ people, houses, realms ] }
+  center: { type: link }
+  hops: { type: number }
+  colors: { type: enum, values: [ kind, feeling ] }
+  stories: { type: bool }
 `,
   alliance: `name: Alliance
 extends: relationship

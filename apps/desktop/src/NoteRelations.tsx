@@ -12,7 +12,7 @@ export function relationsOf(vault: Vault, note: NoteRecord, cursor: Cursor): Rel
   return vault.relationGraph(cursor).of(note.path).filter((r) => r.rel.category !== "link");
 }
 
-export function NoteRelations({ vault, note, cursor, onOpen }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpen: (path: string) => void }) {
+export function NoteRelations({ vault, note, cursor, onOpen, onShow }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpen: (path: string) => void; onShow?: (path: string) => void }) {
   const g = vault.relationGraph(cursor);
   const views = relationsOf(vault, note, cursor);
   const cats = [...vault.relations.categories.values()];
@@ -54,7 +54,7 @@ export function NoteRelations({ vault, note, cursor, onOpen }: { vault: Vault; n
   }
   return (
     <section className="note-time note-relations" data-testid="note-relations">
-      <h3>Relations{cursor !== null && <span className="muted rel-when"> in {year(cursor)}</span>}</h3>
+      <h3>Relations{cursor !== null && <span className="muted rel-when"> in {year(cursor)}</span>}{onShow && views.length > 0 && <button className="linkish rel-show" onClick={() => onShow(note.path)} title="A board around this note" data-testid="show-relations">Show relations</button>}</h3>
       {views.length === 0 && <div className="muted">None{cursor !== null ? " at this date" : ""}. Relations come from link properties such as parents, spouse or allies, and from relationship notes.</div>}
       {ordered.map((cat) => {
         const c = vault.relations.categories.get(cat);

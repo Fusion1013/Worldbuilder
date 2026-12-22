@@ -46,7 +46,7 @@ export type XY = { x: number; y: number };
 /** Node centres. */
 export type Positions = Record<string, XY>;
 
-export const LAYOUTS = ["auto", "family", "network", "layered", "circle"] as const;
+export const LAYOUTS = ["auto", "family", "network", "layered", "circle", "radial"] as const;
 export type LayoutName = (typeof LAYOUTS)[number];
 
 export interface LayoutOptions {
@@ -64,6 +64,8 @@ export interface LayoutOptions {
   axis?: "generations" | "time";
   /** Family: linked copies of people drawn far from their own parents. */
   copies?: boolean;
+  /** Radial: the note in the middle. Auto uses radial when there is one. */
+  center?: string;
 }
 
 export interface LayoutScore {
@@ -572,6 +574,82 @@ export function layoutCircle(g: LayoutGraph, o: Omit<LayoutOptions, "layout"> = 
   return out;
 }
 
+// ---------------------------------------------------------------- radial
+
+/** One note in the middle and the others in rings by how many steps away they are (RELATIONS.md §8.4). */
+export function layoutRadial(g: LayoutGraph, o: Omit<LayoutOptions, "layout"> = {}): Positions {
+  const pins = o.pins ?? {}, gap = o.gap ?? 40;
+  const node = new Map(g.nodes.map((n) => [n.id, n]));
+  if (!node.size) return {};
+  const nb = neighbours(g);
+  const byDegree = [...node.keys()].sort((a, b) => nb.get(b)!.size - nb.get(a)!.size || a.localeCompare(b));
+  const root = o.center && node.has(o.center) ? o.center : byDegree[0];
+  const group = (id: string) => node.get(id)?.group ?? "";
+  const kids = new Map<string, string[]>(), hop = new Map([[root, 0]]), rows: string[][] = [[root]];
+  for (let d = 0; rows[d]?.length; d++) {
+    const next: string[] = [];
+    for (const id of rows[d]) for (const m of [...nb.get(id)!].sort((a, b) => group(a).localeCompare(group(b)) || a.localeCompare(b))) if (!hop.has(m)) {
+      hop.set(m, d + 1); next.push(m);
+      (kids.get(id) ?? kids.set(id, []).get(id)!).push(m);
+    }
+    if (next.length) rows.push(next); else break;
+  }
+  // notes nothing leads to go outside, as if one step further than the rest
+  const lost = byDegree.filter((id) => !hop.has(id));
+  if (lost.length) { kids.set(root, [...(kids.get(root) ?? []), ...lost]); for (const id of lost) hop.set(id, rows.length); rows.push(lost); }
+  const size = (id: string) => node.get(id)!.w + gap;
+  // each branch gets a slice as wide as it needs
+  const need = new Map<string, number>();
+  for (const row of [...rows].reverse()) for (const id of row) need.set(id, Math.max(size(id), (kids.get(id) ?? []).reduce((s, k) => s + need.get(k)! * 0.7, 0)));
+  const place = (): Positions => {
+    const angle = new Map<string, number>(), slice = new Map<string, number>([[root, Math.PI * 2]]);
+    const walk = (id: string, from: number, width: number) => {
+      const list = kids.get(id) ?? [], total = list.reduce((s, k) => s + need.get(k)!, 0);
+      let a = from;
+      for (const k of list) { const w = (width * need.get(k)!) / total; angle.set(k, a + w / 2); slice.set(k, w); walk(k, a, w); a += w; }
+    };
+    walk(root, -Math.PI / 2, Math.PI * 2);
+    const out: Positions = { [root]: { x: 0, y: 0 } };
+    let r = 0;
+    for (let d = 1; d < rows.length; d++) {
+      const angles = rows[d].map((id) => ({ id, a: angle.get(id)! })).sort((x, y) => x.a - y.a);
+      let want = r + (d === 1 ? 170 : 150);
+      // cards side by side need the room at the top and bottom, where they are widest: a chord as long as a card
+      angles.forEach((x, i) => {
+        const y = angles[(i + 1) % angles.length];
+        if (angles.length > 1) { const da = Math.min(Math.PI, Math.abs(i + 1 === angles.length ? y.a + Math.PI * 2 - x.a : y.a - x.a)); want = Math.max(want, Math.min(r + 700, ((size(x.id) + size(y.id)) / 2) * 0.75 / (2 * Math.sin(Math.max(0.01, da / 2))))); }
+      });
+      r = want;
+      for (const { id, a } of angles) out[id] = { x: Math.cos(a) * r * 1.15, y: Math.sin(a) * r };
+    }
+    return out;
+  };
+  // turn branches towards the notes they are also tied to, and keep the best order seen
+  let best = place(), bestC = scoreLayout(g, best).crossings;
+  for (let pass = 0; pass < 6 && bestC > 0 && node.size <= 300; pass++) {
+    const at = place();
+    for (const [id, list] of kids) {
+      const base = Math.atan2(at[id].y, at[id].x);
+      const turn = (k: string) => {
+        const ns = [...nb.get(k)!].filter((m) => m !== root && m !== id);
+        const home = Math.atan2(at[k].y, at[k].x);
+        if (!ns.length) return home;
+        let x = Math.cos(home), y = Math.sin(home);
+        for (const m of ns) { const l = Math.hypot(at[m].x, at[m].y) || 1; x += at[m].x / l; y += at[m].y / l; }
+        return Math.atan2(y, x);
+      };
+      const rel = (a: number) => (id === root ? (a + Math.PI * 2.5) % (Math.PI * 2) : Math.atan2(Math.sin(a - base), Math.cos(a - base)));
+      const key = new Map(list.map((k) => [k, rel(turn(k))]));
+      list.sort((a, b) => key.get(a)! - key.get(b)!);
+    }
+    const next = place(), c = scoreLayout(g, next).crossings;
+    if (c < bestC) { best = next; bestC = c; }
+  }
+  for (const [id, p] of Object.entries(pins)) if (best[id]) best[id] = { x: p.x, y: p.y };
+  removeOverlaps(g, best, { ...(node.has(root) ? { [root]: best[root] } : {}), ...pins }, gap / 2);
+  return best;
+}
+
 // ---------------------------------------------------------------- entry point
 
 /** Lay out a graph. `auto` tries the layouts that suit it and keeps the one with the best score. */
@@ -584,11 +662,12 @@ export function runLayout(g: LayoutGraph, o: LayoutOptions): LayoutResult {
   const opts = { ...o, pins: livePins };
   const run = (name: Exclude<LayoutName, "auto">): Omit<LayoutResult, "ms"> => {
     if (name === "family") { const r = layoutFamily(g, opts); return { layout: name, positions: r.positions, score: r.score, routes: r.routes, family: r.family }; }
-    const p = name === "network" ? layoutNetwork(g, opts) : name === "layered" ? layoutLayered(g, opts) : layoutCircle(g, opts);
+    const p = name === "network" ? layoutNetwork(g, opts) : name === "layered" ? layoutLayered(g, opts) : name === "radial" ? layoutRadial(g, opts) : layoutCircle(g, opts);
     return { layout: name, positions: p, score: scoreLayout(g, p) };
   };
   let res: Omit<LayoutResult, "ms">;
   if (o.layout !== "auto") res = run(o.layout);
+  else if (o.center && ids.has(o.center)) res = run("radial");
   else if (isFamilyGraph(g)) res = run("family");
   else {
     const plain = { ...g, edges: g.edges.filter((e) => !e.derived) };
