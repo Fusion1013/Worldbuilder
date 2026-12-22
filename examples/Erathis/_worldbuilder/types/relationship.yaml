@@ -6,3 +6,4 @@ fields:
   kind: { type: text }
   between: { type: links, relation: "between" }
   valence: { type: number }
+  perspective: { type: links, relation: "held by" }

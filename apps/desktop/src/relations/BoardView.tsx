@@ -9,6 +9,7 @@ import {
   AXES, BOARD_FILE_KEY, boardData, boardFileFor, boardSettings, CARDS, DEFAULT_BOARD, kinPlan, LAYOUTS, layoutGraphOf, parseKinLine, writeBoardFile,
   type BoardData, type BoardEdge, type BoardFile, type BoardNode, type BoardSettings, type Cursor, type LayoutResult, type Mutation, type Positions, type Vault, type XY,
 } from "@worldbuilder/core";
+import { KnownEditor, PerspectivePicker } from "./Known.tsx";
 import { colorOf } from "../mapstyle.ts";
 import { freeName } from "../shapeedit.ts";
 import { layoutAsync } from "./layoutClient.ts";
@@ -33,6 +34,10 @@ interface Props {
   match?: ((n: import("@worldbuilder/core").NoteRecord) => boolean) | null;
   /** Open a board note in this panel (after Save as board). */
   onOpenBoard?: (path: string) => void;
+  /** The players' window: the chart alone, with nothing to change. */
+  viewer?: boolean;
+  /** While previewing as players: no settings that only the GM has. */
+  readOnly?: boolean;
   /** Map mode: give a note its own marker. Left out while previewing as players: then the map is read-only. */
   onPlace?: (path: string, space: string, x: number, y: number) => void;
 }
@@ -191,6 +196,9 @@ export function BoardView(p: Props) {
   // ---- pointer: pan the background, drag cards (pins them) ----
   const [hover, setHover] = useState<string | null>(null);
   const [hoverEdge, setHoverEdge] = useState<BoardEdge | null>(null);
+  const [edgeId, setEdgeId] = useState<string | null>(null);
+  const allEdges = useMemo(() => [...data.edges, ...data.ghosts], [data]);
+  const picked = edgeId ? allEdges.find((e) => e.id === edgeId) ?? null : null;
   const drag = useRef<{ kind: "pan" | "node"; id?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const onDown = (e: React.PointerEvent, id?: string) => {
     if (e.button !== 0) return;
@@ -213,7 +221,8 @@ export function BoardView(p: Props) {
     drag.current = null;
     if (!d) return;
     if (d.kind === "node" && d.id) {
-      if (d.moved) void writePins({ ...pins, [d.id]: posRef.current[d.id] }, `Pin ${data.nodes.find((n) => n.id === d.id)?.title ?? "a card"}`);
+      if (d.moved && p.viewer) setPos({ ...posRef.current });
+      else if (d.moved) void writePins({ ...pins, [d.id]: posRef.current[d.id] }, `Pin ${data.nodes.find((n) => n.id === d.id)?.title ?? "a card"}`);
       else { const n = data.nodes.find((x) => x.id === d.id); if (n?.path) p.onSelect(n.path); }
     }
   };
@@ -225,20 +234,20 @@ export function BoardView(p: Props) {
     const s = new Set<string>();
     if (!focus) return s;
     s.add(focus);
-    for (const e of data.edges) { if (e.from === focus) s.add(e.to); if (e.to === focus) s.add(e.from); }
+    for (const e of allEdges) { if (e.from === focus) s.add(e.to); if (e.to === focus) s.add(e.from); }
     return s;
-  }, [focus, data]);
+  }, [focus, allEdges]);
   const nodeById = useMemo(() => new Map(data.nodes.map((n) => [n.id, n])), [data]);
   // parallel edges between the same pair fan out
   const fan = useMemo(() => {
     const groups = new Map<string, BoardEdge[]>();
-    for (const e of data.edges) { const k = e.from < e.to ? `${e.from}\n${e.to}` : `${e.to}\n${e.from}`; (groups.get(k) ?? groups.set(k, []).get(k)!).push(e); }
+    for (const e of allEdges) { const k = e.from < e.to ? `${e.from}\n${e.to}` : `${e.to}\n${e.from}`; (groups.get(k) ?? groups.set(k, []).get(k)!).push(e); }
     const out = new Map<string, number>();
     for (const list of groups.values()) list.forEach((e, i) => out.set(e.id, (i - (list.length - 1) / 2) * 30 * (e.from < e.to ? 1 : -1)));
     return out;
-  }, [data]);
+  }, [allEdges]);
 
-  const g = vault.relationGraph(data.at);
+  const g = vault.relationGraph(data.at, data.perspective);
   const outsideOf = (id: string) => g.of(id).filter((r) => r.other.path && !nodeById.has(r.other.path) && r.rel.category !== "link").map((r) => r.other.path!);
   const kindsByCat = useMemo(() => {
     const m = new Map<string, { kind: string; label: string; count: number }[]>();
@@ -340,7 +349,14 @@ export function BoardView(p: Props) {
   // ---- drawing ----
   const orderMarks: React.ReactNode[] = [];
   const marked = new Set<string>();
-  const edgeEls = data.edges.map((e) => {
+  const ghostIds = useMemo(() => new Set(data.ghosts.map((e) => e.id)), [data]);
+  const edgeProps = (e: BoardEdge) => ({
+    "data-testid": ghostIds.has(e.id) ? "board-claim" : "board-edge", "data-id": e.id,
+    onPointerEnter: () => setHoverEdge(e), onPointerLeave: () => setHoverEdge((h) => (h?.id === e.id ? null : h)),
+    ...(p.viewer || p.readOnly || e.mention ? {} : { onPointerDown: (ev: React.PointerEvent) => ev.stopPropagation(), onClick: () => setEdgeId((x) => (x === e.id ? null : e.id)) }),
+  });
+  const edgeEls = allEdges.map((e) => {
+    const ghost = ghostIds.has(e.id);
     const a = pos[e.from], b = pos[e.to], na = nodeById.get(e.from), nb = nodeById.get(e.to);
     if (!a || !b || !na || !nb) return null;
     if (fam && e.derived) return null;   // siblings are the bar; derived lines only add noise
@@ -355,8 +371,7 @@ export function BoardView(p: Props) {
         orderMarks.push(<text key={"o" + e.to} x={end.x + 4} y={end.y - 5} className="bv-order">{birthNo.get(e.to)}</text>);
       }
       return (
-        <g key={e.id} className={"bv-edge routed" + (on ? "" : " dim") + (e.secret ? " secret" : "") + (e.ended ? " ended" : "")} data-testid="board-edge"
-          onPointerEnter={() => setHoverEdge(e)} onPointerLeave={() => setHoverEdge((h) => (h?.id === e.id ? null : h))}>
+        <g key={e.id} className={"bv-edge routed" + (on ? "" : " dim") + (e.secret ? " secret" : "") + (e.ended ? " ended" : "") + (e.id === edgeId ? " picked" : "")} {...edgeProps(e)}>
           <path d={d} stroke="transparent" strokeWidth={10} fill="none" />
           <path d={d} stroke={color} strokeWidth={e.role === "descent" ? 1.4 : 2} fill="none" strokeLinejoin="round" strokeDasharray={e.unionKind === "affair" ? "6 4" : e.unionKind === "betrothal" ? "2 3" : undefined} />
         </g>
@@ -370,14 +385,13 @@ export function BoardView(p: Props) {
     const color = e.color ?? "#adb5bd";
     const w = (e.width ?? (e.mention ? 0.8 : 1.6));
     const ang = Math.atan2(t.y - c.y, t.x - c.x), ah = 9;
-    const label = [e.label, e.reasons.length ? e.reasons.join(", ") : ""].filter(Boolean).join(": ");
+    const label = [ghost ? `${e.label} (${e.rel?.claim ? "claimed" : "believed"})` : e.label, e.reasons.length ? e.reasons.join(", ") : ""].filter(Boolean).join(": ");
     const lx = 0.25 * s.x + 0.5 * c.x + 0.25 * t.x, ly = 0.25 * s.y + 0.5 * c.y + 0.25 * t.y;
     const showLabel = !e.mention && showLabels && (focus ? on : view.k > 0.55);
     return (
-      <g key={e.id} className={"bv-edge" + (on ? "" : " dim") + (e.secret ? " secret" : "")} data-testid="board-edge"
-        onPointerEnter={() => setHoverEdge(e)} onPointerLeave={() => setHoverEdge((h) => (h?.id === e.id ? null : h))}>
+      <g key={e.id} className={"bv-edge" + (on ? "" : " dim") + (e.secret ? " secret" : "") + (ghost ? " claim" : "") + (e.id === edgeId ? " picked" : "")} {...edgeProps(e)}>
         <path d={`M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`} stroke="transparent" strokeWidth={12} fill="none" />
-        <path d={`M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`} stroke={color} strokeWidth={w} fill="none" strokeDasharray={e.dash ? "7 5" : e.derived ? "2 4" : undefined} />
+        <path d={`M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`} stroke={color} strokeWidth={ghost ? Math.max(w, 3) : w} fill="none" strokeDasharray={ghost ? "0.1 7" : e.dash ? "7 5" : e.derived ? "2 4" : undefined} strokeLinecap={ghost ? "round" : undefined} />
         {e.directed && !e.mention && <path d={`M${t.x},${t.y} L${t.x - ah * Math.cos(ang - 0.4)},${t.y - ah * Math.sin(ang - 0.4)} L${t.x - ah * Math.cos(ang + 0.4)},${t.y - ah * Math.sin(ang + 0.4)} Z`} fill={color} />}
         {showLabel && <text x={lx} y={ly} className="bv-edge-label" textAnchor="middle" dominantBaseline="middle" style={{ fill: color }}>{label}</text>}
       </g>
@@ -461,7 +475,9 @@ export function BoardView(p: Props) {
         if (person && e.key === "+" && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) { e.preventDefault(); startKin("+"); }
       }}>
       <div className="table-bar">
-        <strong className="bv-name">{title}</strong>
+        {!p.viewer && <strong className="bv-name">{title}</strong>}
+        {p.viewer && <span className="muted" data-testid="board-stats">{data.at !== null ? year(data.at) : ""}</span>}
+        {!p.viewer && <>
         <div className="bv-modes" role="group" aria-label="Board mode">
           <button className={onMap ? "" : "on"} aria-pressed={!onMap} onClick={() => onMap && void setSetting({ mode: "auto" }, "Lay out automatically")} title="Cards laid out automatically" data-testid="board-mode-auto">Auto</button>
           <button className={onMap ? "on" : ""} aria-pressed={onMap} onClick={() => !onMap && void setSetting({ mode: "map" }, "Show on the map")} title="On the map, where each note lives or rules" data-testid="board-mode-map">Map</button>
@@ -479,16 +495,21 @@ export function BoardView(p: Props) {
         <span className="muted" data-testid="board-stats">
           {data.nodes.length} notes, {data.edges.length} relations{data.capped ? " (the best connected)" : ""}
           {result && !onMap ? ` · ${result.score.crossings} crossing${result.score.crossings === 1 ? "" : "s"}, ${result.score.edgeOverlaps} under cards` : ""}
+          {data.ghosts.length && !onMap ? `, ${data.ghosts.length} not true` : ""}
           {data.at !== null ? ` · ${settings.time ? "frozen at" : "in"} ${year(data.at)}` : " · timeless"}
         </span>
+        </>}
         <div className="spacer" />
-        {!onMap && <><button onClick={() => { fresh.current = true; chosen.current = null; setNonce((x) => x + 1); }} title="Lay the board out again from scratch (pinned cards stay)">Re-layout</button>
+        {p.viewer && !onMap && <button onClick={fit}>Fit</button>}
+        {!p.viewer && !onMap && <><button onClick={() => { fresh.current = true; chosen.current = null; setNonce((x) => x + 1); }} title="Lay the board out again from scratch (pinned cards stay)">Re-layout</button>
         <button disabled={!pinCount} onClick={() => void writePins({}, "Unpin every card")} title="Unpin every card">Unpin all{pinCount ? ` (${pinCount})` : ""}</button>
         <button onClick={fit}>Fit</button></>}
-        {!saved && <button onClick={() => void saveAsBoard()} title="Save these settings as a board note in Boards/">Save as board</button>}
+        {!saved && !p.viewer && <button onClick={() => void saveAsBoard()} title="Save these settings as a board note in Boards/">Save as board</button>}
       </div>
       <div className="bv-body">
-        <aside className="bv-side" data-testid="board-side">
+        {!p.viewer && <aside className="bv-side" data-testid="board-side">
+          {picked && <KnownEditor vault={vault} edge={picked} title={(id) => nodeById.get(id)?.title ?? id} run={p.run} onOpen={p.onSelect} onClose={() => setEdgeId(null)} />}
+          {!p.readOnly && <PerspectivePicker onMap={onMap} vault={vault} version={p.version} data={data} settings={settings} onChange={(patch, label) => void setSetting(patch, label)} />}
           <label className="bv-scope">Scope
             <input value={scopeText} placeholder="every note (a query, e.g. tag:preia)" onChange={(e) => setScopeText(e.target.value)}
               onBlur={() => { if (scopeText !== settings.scope) void setSetting({ scope: scopeText.trim() }, "Change the scope"); }}
@@ -548,7 +569,7 @@ export function BoardView(p: Props) {
           </>}
           {!onMap && <label className="chk" title="Network layout: allies closer, enemies further apart"><input type="checkbox" checked={settings.valencePull} onChange={(e) => void setSetting({ valencePull: e.target.checked }, "Pull allies together")} /> Pull allies together</label>}
           {note && <div className="muted small bv-help">Settings are this board's note properties; pins are in its <code>.board.json</code>.</div>}
-        </aside>
+        </aside>}
         <div className="graph-wrap">
           {onMap && <BoardMap vault={vault} version={p.version} settings={settings} data={data} selected={p.selected} onSelect={p.onSelect} run={p.run} onPlace={p.onPlace} />}
           <svg ref={svg} className="bv-svg" style={onMap ? { display: "none" } : undefined} onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} role="img" aria-label={`Relation board: ${title}`}>
@@ -581,7 +602,8 @@ export function BoardView(p: Props) {
               {hoverEdge.valence !== undefined && <div className="muted">Valence {hoverEdge.valence > 0 ? "+" : ""}{hoverEdge.valence}</div>}
               {hoverEdge.rel?.since !== undefined && <div className="muted">From {year(hoverEdge.rel.since)}{hoverEdge.rel.until !== undefined ? ` to ${year(hoverEdge.rel.until)}` : ""}</div>}
               {hoverEdge.rel && <div className="muted">{hoverEdge.rel.sources.map((s) => s.kind === "property" ? `${s.key} in ${vault.get(s.path)?.title}` : s.kind === "note" ? vault.get(s.path)?.title : "derived").join("; ")}</div>}
-              {hoverEdge.secret && <span className="gm">GM</span>}
+              {hoverEdge.secret && !ghostIds.has(hoverEdge.id) && <span className="gm">GM</span>}
+              {ghostIds.has(hoverEdge.id) && <div className="muted">Not so: {hoverEdge.rel?.claim ? "it is what people believe" : `only ${hoverEdge.rel?.beliefs.map((b) => vault.get(b)?.title).join(", ")} believe${hoverEdge.rel?.beliefs.length === 1 ? "s" : ""} it`}</div>}
             </div>
           )}
           {!onMap && !hoverEdge && hover && nodeById.get(hover) && (

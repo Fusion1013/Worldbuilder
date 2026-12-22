@@ -6,6 +6,8 @@ fields:
   faction: { type: link, target: [ faction ], relation: "member of", kind: member, temporal: step }
   home: { type: link, target: [ place ], relation: "lives in" }
   parents: { type: links, target: [ character ], relation: "child of", kind: parent, inverse: true }
+  # what people believe instead of parents, which is GM-only while this is filled in
+  claimed-parents: { type: links, target: [ character ], kind: parent, inverse: true, claims: parents }
   spouse: { type: links, target: [ character ], relation: "married to", kind: spouse, temporal: step }
   lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
   sex: { type: enum, values: [ male, female ] }

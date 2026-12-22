@@ -393,7 +393,12 @@ export function MapView(p: Props) {
     const ro = new ResizeObserver(() => {
       const w = c.ownerDocument.defaultView ?? window;
       w.cancelAnimationFrame(sizeFrame);
-      sizeFrame = w.requestAnimationFrame(() => { if (c.isConnected) map.invalidateSize(); });
+      sizeFrame = w.requestAnimationFrame(() => { 
+        if (!c.isConnected) return;
+        map.invalidateSize();
+        const size = map.getSize();
+        if ((map as any)._wbBlind && size.x && size.y) st.current?.frame?.();
+      });
     });
     ro.observe(c);
     props.current.onReady?.({ map, renderer, container: c });
@@ -596,6 +601,8 @@ export function MapView(p: Props) {
       if (frame && frame.isValid()) s.map.fitBounds(frame, { animate: false, padding: [24, 24] });
       else s.map.setView([0, 0], 0, { animate: false });
       (s.map as any)._wbHome = s.map.getZoom();
+      const size = s.map.getSize();
+      (s.map as any)._wbBlind = !size.x || !size.y;   // made in a background tab: framed again once it has a size
     };
     if (mapChanged) s.frame();
     s.labels.setItems(items, layers.labels);

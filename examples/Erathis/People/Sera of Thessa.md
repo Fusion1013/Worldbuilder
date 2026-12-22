@@ -8,6 +8,8 @@ faction: "[[The Silver Concord]]"
 parents:
   - "[[Prince Aldwin]]"
   - "[[Lady Maren]]"
+claimed-parents:
+  - "A merchant of Thessa"
 ---
 # Sera of Thessa
 

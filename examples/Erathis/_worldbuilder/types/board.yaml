@@ -20,3 +20,5 @@ fields:
   axis: { type: enum, values: [ generations, time ] }
   copies: { type: bool }
   bloodline: { type: link, target: [ character ] }
+  perspective: { type: text }
+  claims: { type: bool }

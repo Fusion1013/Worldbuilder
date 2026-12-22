@@ -84,7 +84,7 @@ export function RegionChecks({ vault, version, cursor, run, onOpen, onClose, roo
           ))}
         </>}
         {tab === "relations" && <>
-          <p className="muted">Families and relations that don't add up: children older than their parents or born after them, parents too young or too old, loops, links to notes that don't exist. A year counts as the whole year. They're hints: dismiss the ones that are intended. The ages allowed are set under <code>checks</code> in <code>_worldbuilder/relations.yaml</code>.</p>
+          <p className="muted">Families and relations that don't add up: children older than their parents or born after them, parents too young or too old, loops, links to notes that don't exist, secrets that another note gives away. A year counts as the whole year. They're hints: dismiss the ones that are intended. The ages allowed are set under <code>checks</code> in <code>_worldbuilder/relations.yaml</code>.</p>
           {shownRelations.length === 0 && <div className="empty" data-testid="relations-ok">No problems found.</div>}
           {shownRelations.map((i) => (
             <div key={issueId(i)} className={"check-row" + (dismissed.has(issueId(i)) ? " dismissed" : "")} data-testid="relation-row">

@@ -111,6 +111,12 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const activeKind = dock.active ? kindOf(dock.active) : null;
   if (activeKind === "map" || activeKind === "timeline") lastMain.current = activeKind;
   else if (!shown(lastMain.current) && shown(lastMain.current === "map" ? "timeline" : "map")) lastMain.current = lastMain.current === "map" ? "timeline" : "map";
+  // a saved board stays what players see until a map or timeline is focused, or its panel is gone
+  const lastBoard = useRef<string | null>(null);
+  if (activeKind === "graph") {
+    const board = (dockApi.current?.getPanel(dock.active!)?.params as { board?: unknown } | undefined)?.board;
+    lastBoard.current = typeof board === "string" ? board : null;
+  } else if (activeKind === "map" || activeKind === "timeline" || !shown("graph")) lastBoard.current = null;
   const textShown = shown("text");
   /** The map's keys (E, I, tools) are off while a panel that types is focused. */
   const mapKeys = !KEYBOARD_PANELS.includes(activeKind ?? "");
@@ -541,8 +547,9 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
 
   const lensLbl = useMemo(() => lensLabel(gm, players.lens), [gm, gmVersion, players.lens]);   // eslint-disable-line react-hooks/exhaustive-deps
   const currentView: PlayerViewState = {
-    mode: battle ? "battle" : lastMain.current === "timeline" ? "timeline" : "map", space, mapPath: mapInfo?.path, center: viewport?.center, zoom: viewport?.zoom,
-    cursor: lastMain.current === "timeline" ? timelineCursor : mapCursor, battle: battle ? { path: battle.path, T: battleT } : undefined, controls: players.controls, lensLabel: lensLbl,
+    mode: battle ? "battle" : lastBoard.current ? "board" : lastMain.current === "timeline" ? "timeline" : "map", space, mapPath: mapInfo?.path, center: viewport?.center, zoom: viewport?.zoom,
+    cursor: !lastBoard.current && lastMain.current === "timeline" ? timelineCursor : mapCursor, battle: battle ? { path: battle.path, T: battleT } : undefined, controls: players.controls, lensLabel: lensLbl,
+    board: lastBoard.current ?? undefined,
   };
   const [sentView, setSentView] = useState<PlayerViewState | null>(null);
   useEffect(() => { if (!players.follow) setSentView(currentView); }, [players.follow]);   // eslint-disable-line react-hooks/exhaustive-deps

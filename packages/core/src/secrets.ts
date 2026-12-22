@@ -12,6 +12,8 @@
  *   comments and HTML comments;
  * - properties marked `secret: true` in the type schema or listed in `secret-properties`
  *   (revealed with the note's `revealed-in`), with their dated versions and inline fields;
+ * - relations the public doesn't know (RELATIONS.md §10.2). What the public wrongly believes reaches
+ *   players as plain fact, with nothing to say it isn't, until it is revealed;
  * - links to hidden notes (shown as their display text, or "an unknown place", "someone", "something");
  * - art layers marked `gm`, reference images, assets only GM content uses;
  * - scenario units, areas, points, annotations and moments marked `secret`;
@@ -22,12 +24,14 @@ import { parseDocument } from "yaml";
 import { deleteProperty, setProperty, splitNote } from "./frontmatter.ts";
 import type { FileContent, FileEntry, FileService, NoteRecord, VaultPath, WriteResult } from "./types.ts";
 import { CALENDARIUM_PATHS, isNotePath, isSidecarPath, isWorldFile, Vault } from "./vault.ts";
-import { CONFIG_PATH, isSecret, WB_FOLDER } from "./world.ts";
+import { CONFIG_PATH, WB_FOLDER } from "./world.ts";
 import { parseArt, writeArt } from "./art.ts";
 import { compileScenario, parseScenario, unitAt, writeScenario, type Keyframe } from "./scenario.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import { ENVIRONMENT_PATH } from "./environment.ts";
 import { providedKeys } from "./locality.ts";
+import { claimsOf, endId, heldBy, noteKind } from "./relations/perspective.ts";
+import { findKind } from "./relations/registry.ts";
 
 export interface Lens {
   /** Reveals count up to and including this session note. Undefined: every session so far. */
@@ -45,6 +49,8 @@ export interface LensInfo {
   cutoff: number | null;
 }
 
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v]);
+const baseKey = (k: string) => (k.includes("@") ? k.slice(0, k.indexOf("@")) : k);
 const linkTarget = (s: string) => /^\s*!?\[\[([^\]|#^]+)/.exec(s)?.[1].trim();
 const WIKILINK = /(!?)\[\[([^\]\n]+?)\]\]/g;
 
@@ -94,15 +100,58 @@ export class Redactor {
     let h = this.hidden.get(n.path);
     if (h !== undefined) return h;
     h = false;
-    if (isSecret(n, this.vault.config) && !this.revealedBy(n.data["revealed-in"])) h = true;
+    this.hidden.set(n.path, false);   // notes can name each other
+    if (this.vault.isSecret(n) && !this.revealedBy(n.data["revealed-in"])) h = true;
     const si = this.order.get(n.path);
     if (!h && si !== undefined && this.lens.session && si > this.info.index) h = true;   // a later session
     if (!h && this.info.cutoff !== null) {
       const t = this.vault.time.noteTime(n);
       if (t.dated && t.from > this.info.cutoff) h = true;
     }
+    if (!h && this.vault.schemas.isA(n.type, "relationship")) h = this.tellsTooMuch(n);
+    // a board drawn around someone players don't know would name them
+    if (!h && n.type === "board") h = ["scope", "bloodline"].some((k) => typeof n.data[k] === "string" && [...(n.data[k] as string).matchAll(WIKILINK)].some((m) => this.hiddenTarget(m[2].split("|")[0].split("#")[0].trim()) !== null));
     this.hidden.set(n.path, h);
     return h;
+  }
+
+  /** A relationship note about someone players don't know, or one that gives away who a claim is really about. */
+  private tellsTooMuch(n: NoteRecord): boolean {
+    const known = (v: unknown) => { const p = endId(this.vault, v); const m = p ? this.vault.get(p) : undefined; return !m || !this.isHidden(m); };
+    const list = (k: string) => Object.entries(n.data).filter(([x]) => baseKey(x) === k).flatMap(([, v]) => asList(v));
+    const members = ["partners", "between", "members"].flatMap(list), from = list("from"), to = list("to");
+    const ends = [...members, ...from, ...to];
+    if (ends.length > 1 && ends.filter(known).length < 2) return true;
+    if (heldBy(this.vault, n).explicit) return false;
+    const kind = findKind(this.vault.relations, noteKind(this.vault, n));
+    if (!kind) return false;
+    return members.some((x) => members.some((y) => x !== y && this.givesAway(kind.id, "any", x, endId(this.vault, y))))
+      || from.some((x) => to.some((y) => this.givesAway(kind.id, "from", x, endId(this.vault, y)) || this.givesAway(kind.id, "to", y, endId(this.vault, x))));
+  }
+
+  /** Would "`end` is related to `other`" contradict what `end`'s own note lets people believe? */
+  private givesAway(kind: string, role: "from" | "to" | "any", end: unknown, other: string | undefined): boolean {
+    const p = endId(this.vault, end), n = p ? this.vault.get(p) : undefined;
+    if (!n || !other || this.revealedBy(n.data["revealed-in"])) return false;
+    return claimsOf(this.vault, n).some((c) => c.kind === kind && c.role === role && !c.others.has(other));
+  }
+
+  /** A property's value without the relations that would give a claim away. */
+  private hideTruths(n: NoteRecord, key: string, v: unknown): unknown {
+    const base = baseKey(key), field = this.vault.schemas.field(n.type, base);
+    let tells: (x: unknown) => boolean;
+    if (base === "children" && this.vault.schemas.isA(n.type, "relationship")) {
+      if (heldBy(this.vault, n).explicit) return v;
+      const parent = [...this.vault.relations.kinds.values()].find((k) => k.layout === "descent");
+      const partners = ["partners", "between", "members", "from"].flatMap((k) => asList(n.data[k])).map((x) => endId(this.vault, x));
+      tells = (x) => !!parent && partners.some((p) => this.givesAway(parent.id, "to", x, p));
+    } else if (field?.kind) {
+      const kind = findKind(this.vault.relations, field.kind);
+      if (!kind) return v;
+      tells = (x) => this.givesAway(kind.id, kind.symmetric ? "any" : field.inverse ? "from" : "to", x, n.path);
+    } else return v;
+    if (!Array.isArray(v)) return tells(v) ? undefined : v;
+    return v.filter((x) => !tells(x));
   }
 
   isHiddenPath(p: VaultPath): boolean { const n = this.vault.get(p); return n ? this.isHidden(n) : false; }
@@ -114,8 +163,14 @@ export class Redactor {
     const reveal = this.revealedBy(n.data["revealed-in"]);
     // values of secret environment attributes (magic) are GM-only everywhere, revealed or not
     const envSecret = new Set(providedKeys(this.vault, n).filter((p) => this.vault.environment.attributes.get(p.attr)?.secret).map((p) => p.key));
+    // a claim stands in for the truth: neither goes out under its own name (see redactNote)
+    const claims = reveal ? [] : claimsOf(this.vault, n);
+    const relationship = this.vault.schemas.isA(n.type, "relationship");
     for (const k of Object.keys(n.data)) {
-      const base = k.includes("@") ? k.slice(0, k.indexOf("@")) : k;
+      const base = baseKey(k);
+      if (claims.some((c) => c.truth === base || c.field.name === base)) { out.add(k); continue; }
+      if (relationship && !reveal && (k === "perspective" || (k === "variant" && String(n.data[k]).trim().toLowerCase() === "claimed"))) { out.add(k); continue; }
+      if (n.type === "board" && (k === "perspective" || k === "claims")) { out.add(k); continue; }
       if (envSecret.has(base)) { out.add(k); continue; }
       const secret = this.vault.schemas.field(n.type, base)?.secret === true || this.vault.config.secretProperties.includes(base) || this.vault.secretByKind(n.type, base);
       if (secret && !reveal) out.add(k);
@@ -134,14 +189,23 @@ export class Redactor {
   /** A board's sidecar without the pins of notes players can't see (their paths would name them). */
   redactBoard(text: string): string {
     let raw: any;
-    try { raw = JSON.parse(text); } catch { return text; }
+    try { raw = JSON.parse(text); } catch { return "{}\n"; }
+    const seen = (id: string): boolean => {
+      // placeholders are "?<owner>#<text>": known if the owner's own note, as players get it, says so
+      if (id.startsWith("?")) {
+        const at = id.lastIndexOf(".md#"), n = at > 0 ? this.vault.get(id.slice(1, at + 3)) : undefined;
+        return !!n && !!this.redactNote(n)?.toLowerCase().includes(id.slice(at + 4));
+      }
+      if (id.startsWith("!")) return false;   // a link to nowhere: who links to it isn't known here
+      const n = this.vault.get(id);
+      return !!n && !this.isHidden(n);
+    };
     if (raw?.pins && typeof raw.pins === "object") {
       for (const id of Object.keys(raw.pins)) {
-        // placeholders are "?<owner>#<text>": hidden with their owner
-        const path = id.startsWith("?") ? id.slice(1, id.lastIndexOf("#") > 0 ? id.lastIndexOf("#") : undefined) : id;
-        if (this.isHiddenPath(path)) delete raw.pins[id];
+        if (!seen(id)) delete raw.pins[id];
       }
     }
+    if (Array.isArray(raw?.collapsed)) raw.collapsed = raw.collapsed.filter((id: unknown) => typeof id === "string" && seen(id));
     return JSON.stringify(raw, null, 2) + "\n";
   }
 
@@ -204,7 +268,14 @@ export class Redactor {
     }
     b = out.join("\n");
     // inline fields of secret properties
-    const keys = [...this.secretKeys(n)].filter((k) => k !== "secret" && k !== "revealed-in");
+    const secret = new Set(this.secretKeys(n));
+    // also those written only in the text
+    if (!this.revealedBy(n.data["revealed-in"])) {
+      for (const k of this.vault.config.secretProperties) secret.add(k);
+      for (const f of this.vault.schemas.resolve(n.type)?.fields ?? []) if (f.claims || f.secret || this.vault.secretByKind(n.type, f.name)) secret.add(f.name);
+      for (const c of claimsOf(this.vault, n)) secret.add(c.truth);
+    }
+    const keys = [...secret].filter((k) => k !== "secret" && k !== "revealed-in");
     for (const k of keys) {
       const e = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       b = b.replace(new RegExp(`^[ \\t]*${e}::.*$\\n?`, "gim"), "").replace(new RegExp(`[\\[(]${e}::[^\\])]*[\\])]`, "gi"), "");
@@ -233,9 +304,17 @@ export class Redactor {
     for (const k of this.secretKeys(n)) if (k in n.data) text = deleteProperty(text, k);
     for (const [k, v] of Object.entries(n.data)) {
       if (this.secretKeys(n).has(k)) continue;
-      const r = this.redactValue(v);
+      const r = this.redactValue(this.hideTruths(n, k, v));
       if (r === undefined) text = deleteProperty(text, k);
       else if (JSON.stringify(r) !== JSON.stringify(v)) text = setProperty(text, k, r);
+    }
+    // what people believe goes out as if it were so
+    if (!this.revealedBy(n.data["revealed-in"])) for (const c of claimsOf(this.vault, n)) for (const [k, v] of Object.entries(n.data)) {
+      if (baseKey(k) !== c.field.name) continue;
+      const day = k.includes("@") ? this.vault.time.noteTime(n).changes.get(c.field.name)?.find((x) => x.key === k)?.day : undefined;
+      if (this.info.cutoff !== null && day !== undefined && day > this.info.cutoff) continue;
+      const r = this.redactValue(v);
+      if (r !== undefined && !(Array.isArray(r) && !r.length)) text = setProperty(text, c.truth + k.slice(c.field.name.length), r);
     }
     const sp = splitNote(text);
     const body = this.redactBody(n, sp.body);

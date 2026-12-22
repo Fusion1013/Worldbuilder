@@ -7,8 +7,10 @@ import type { Mutation } from "../mutations.ts";
 import type { Vault } from "../vault.ts";
 import type { Relation, RelationNode } from "./graph.ts";
 import { newNoteText } from "../mutations.ts";
+import { heldBy } from "./perspective.ts";
+import { knownPlan } from "./known.ts";
 
-export type RelationProblemKind = "descent" | "age" | "union" | "cycle" | "dates" | "ends" | "house" | "missing" | "placeholder" | "kind";
+export type RelationProblemKind = "descent" | "age" | "union" | "cycle" | "dates" | "ends" | "house" | "missing" | "placeholder" | "leak" | "kind";
 
 export interface RelationProblem {
   note: NoteRecord;
@@ -150,6 +152,31 @@ export function relationProblems(vault: Vault): RelationProblem[] {
       if (mine.length && theirs.length && !mine.some((h) => theirs.some((x) => x.id === h.id)))
         out.push({ note: child, kind: "house", related: parent.path, text: `belongs to ${mine.map((h) => h.title).join(", ")}, but their ${limits.house} ${parent.title} to ${theirs.map((h) => h.title).join(", ")}` });
     }
+  }
+  // ---- secrets given away: the public version next to an openly written truth
+  const words = (e: Relation) => `${g.nodes.get(e.from)!.title} ${e.labelFrom} ${g.nodes.get(e.to)!.title}`;
+  const sexOf = (id: string) => { const s = noteOf(id)?.data.sex; return typeof s === "string" ? s : ""; };
+  for (const c of g.claims) {
+    const at = owner(c);
+    if (!at || !c.claim || !c.public) continue;
+    let open: Relation[];
+    if (g.kind(c.kind)?.layout === "descent") {
+      const parents = g.edges.filter((e) => e.kind === c.kind && e.to === c.to && e.public);
+      const same = parents.filter((e) => sexOf(c.from) && sexOf(e.from) === sexOf(c.from));
+      open = same.length ? same : parents.length > 1 ? parents : [];
+    } else open = g.edges.filter((e) => e.public && !e.derived && e.kind !== c.kind && (e.category === c.category || (e.valence ?? 0) * (c.valence ?? 0) < 0)
+      && [e.from, e.to].sort().join() === [c.from, c.to].sort().join()
+      && !(e.until !== undefined && c.since !== undefined && e.until < c.since) && !(c.until !== undefined && e.since !== undefined && c.until < e.since));
+    for (const e of open) {
+      const plan = knownPlan(vault, e, { who: "gm" });
+      out.push({ note: at, kind: "leak", related: owner(e)?.path, text: `says people believe that ${words(c)}, but players also see the truth: ${words(e)}`, fix: plan.error ? undefined : { label: "Keep it secret", mutations: plan.mutations } });
+    }
+  }
+  for (const e of g.edges) {
+    if (!e.claim || !e.truth || !e.public) continue;
+    const says = e.sources.flatMap((s) => (s.kind === "note" ? [noteOf(s.path)!] : [])).find((n) => { const h = heldBy(vault, n); return h.explicit && !h.truth; });
+    const other = e.sources.flatMap((s) => (s.kind !== "derived" && s.path !== says?.path ? [s.path] : []))[0];
+    if (says) out.push({ note: says, kind: "leak", related: other, text: `says ${words(e)} is only what people believe, but another note says it is so` });
   }
   for (const i of g.issues) { const n = i.path ? noteOf(i.path) : undefined; if (n) out.push({ note: n, kind: "kind", text: i.message }); }
   return out.sort((a, b) => a.note.title.localeCompare(b.note.title) || a.text.localeCompare(b.text));

@@ -1,5 +1,5 @@
 /**
- * The player window (design §10.3): a map, the timeline or a battle, as players know them.
+ * The player window (design §10.3): a map, the timeline, a battle or a relation board, as players know them.
  * It holds only what the GM window sends: files already stripped of secrets. Nothing here can
  * reach the GM's vault, so nothing here can leak it.
  */
@@ -8,6 +8,7 @@ import { PlayerFileService, Vault } from "@worldbuilder/core";
 import { MapView, type LayerState, type LinkSettings } from "../MapView.tsx";
 import { MapEditor } from "../MapEditor.tsx";
 import { Timeline } from "../Timeline.tsx";
+import { BoardView } from "../relations/BoardView.tsx";
 import { BattleView } from "../battle/BattleView.tsx";
 import { InlinePlayback } from "../battle/InlinePlayback.tsx";
 import { useVaultVersion } from "../util.ts";
@@ -18,6 +19,7 @@ import { ReadNote } from "./ReadNote.tsx";
 const LAYERS: LayerState = { hidden: new Set(), opacity: {}, order: [], labels: true };
 const LINKS: LinkSettings = { on: false, mode: "selected", hops: 1, body: true, properties: true, embeds: false };
 const noop = () => {};
+const NO_LOCAL = {};
 const refuse = async () => false;
 
 export function PlayerApp() {
@@ -94,7 +96,7 @@ export function PlayerApp() {
   return (
     <div className="app player-app" data-testid="player-app">
       <header className="toolbar player-head">
-        <strong>{mapInfo?.title ?? vault.maps(space)[0]?.title ?? "The world"}</strong>
+        <strong>{(mode === "board" && view.board ? vault.get(view.board)?.title : undefined) ?? mapInfo?.title ?? vault.maps(space)[0]?.title ?? "The world"}</strong>
         {date && <span className="player-date" data-testid="player-date">{date}</span>}
         <div className="spacer" />
         <span className="muted">Players' view{view.lensLabel ? ` · ${view.lensLabel}` : ""}</span>
@@ -104,6 +106,8 @@ export function PlayerApp() {
           {mode === "battle" && view.battle && vault.get(view.battle.path)
             ? <BattleView key={view.battle.path} vault={vault} version={version} path={view.battle.path} handle={handle} map={map} overlay={overlay} run={refuse}
                 viewer={{ T: view.battle.T }} onClose={noop} onOpen={onOpen} onOpenBattle={noop} onWorldTime={noop} onStatus={noop} onSpace={noop} />
+            : mode === "board" && view.board && vault.get(view.board)
+              ? <BoardView key={view.board} viewer vault={vault} version={version} cursor={cursor} boardPath={view.board} local={NO_LOCAL} onLocal={noop} match={null} selected={selected} onSelect={onOpen} run={refuse} />
             : mode === "timeline"
               ? <div className="timeline-col"><Timeline vault={vault} version={version} cursor={cursor} onCursor={noop} match={null} selected={selected} onSelect={onOpen} run={refuse} onCreate={noop} onNewSession={noop} /></div>
               : <div className="map-col"><div className="map-pane">{map}{overlay}

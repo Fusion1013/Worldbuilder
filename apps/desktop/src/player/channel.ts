@@ -6,7 +6,7 @@
 import { isTauri } from "../platform.ts";
 
 export interface PlayerViewState {
-  mode: "map" | "timeline" | "battle";
+  mode: "map" | "timeline" | "battle" | "board";
   space: string;
   mapPath?: string;
   /** Map view (space coordinates) when following the GM's viewport. */
@@ -14,6 +14,8 @@ export interface PlayerViewState {
   zoom?: number;
   cursor: number | null;
   battle?: { path: string; T: number };
+  /** The board note shown (mode `board`). */
+  board?: string;
   /** Players can pan, zoom and open notes themselves. */
   controls: boolean;
   /** Shown in the player window's title bar: what players know ("as of Session 4"). */

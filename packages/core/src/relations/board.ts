@@ -9,6 +9,7 @@ import type { Cursor } from "../time.ts";
 import type { Vault } from "../vault.ts";
 import { compileQuery } from "../query.ts";
 import type { Relation, RelationNode } from "./graph.ts";
+import { PUBLIC, readPerspective, TRUTH, type Perspective } from "./perspective.ts";
 import { isFamilyGraph, LAYOUTS, type LayoutGraph, type LayoutName, type Positions } from "./layout.ts";
 
 export const BOARD_FILE_KEY = "board-file";
@@ -56,6 +57,10 @@ export interface BoardSettings {
   map?: string;
   /** Map mode: tint territories by how they stand to the selected note. */
   tint: boolean;
+  /** Whose version it shows: `truth` (nothing), `public`, or a link to the faction or person whose view it is. */
+  perspective?: string;
+  /** In the truth: also show what is claimed or believed and isn't so, as dotted lines. */
+  claims: boolean;
   /** Map mode: pull lines that run the same way into trunks, when there are many. */
   bundle: boolean;
   errors: string[];
@@ -64,7 +69,7 @@ export interface BoardSettings {
 export const DEFAULT_BOARD: BoardSettings = {
   scope: "", kinds: [], hideKinds: [], layout: "auto", mode: "auto", card: "auto", cardFields: [],
   labels: true, mentions: false, ghosts: false, placeholders: true, isolated: false, valencePull: true,
-  past: false, axis: "generations", copies: true, tint: false, bundle: true, errors: [],
+  past: false, axis: "generations", copies: true, tint: false, bundle: true, claims: true, errors: [],
 };
 export const AXES = ["generations", "time"] as const;
 
@@ -105,6 +110,8 @@ export function boardSettings(n: NoteRecord | Record<string, unknown>): BoardSet
   if (str(d.map)) s.map = str(d.map);
   s.tint = bool(d.tint, false);
   s.bundle = bool(d.bundle, true);
+  if (str(d.perspective)) s.perspective = str(d.perspective);
+  s.claims = bool(d.claims, true);
   return s;
 }
 
@@ -217,6 +224,12 @@ export interface BoardEdge {
 export interface BoardData {
   nodes: BoardNode[];
   edges: BoardEdge[];
+  /** Claims and beliefs that aren't so, between cards on the board: drawn, but not laid out. */
+  ghosts: BoardEdge[];
+  /** Whose version this is. */
+  perspective: Perspective;
+  /** The board names a perspective that isn't there. */
+  perspectiveError?: string;
   /** Kinds on the board before the kind filter, with counts (for the filter list). */
   kindCounts: Map<string, number>;
   /** Too many notes: the best connected were kept. */
@@ -248,22 +261,29 @@ export const textWidth = (s: string, px = 12) => s.length * px * 0.58;
  */
 export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra: string[] = [], match?: ((n: NoteRecord) => boolean) | null, collapsed: string[] = []): BoardData {
   const t = s.time ? ((): Cursor => { const r = vault.calendars.parse(s.time!); return "error" in r ? cursor : r.from; })() : cursor;
-  const now = vault.relationGraph(t);
+  // players' copies hold only their own version already
+  const asked = vault.player ? TRUTH : readPerspective(vault, s.perspective);
+  const perspective = asked ?? PUBLIC;   // unknown: the version with nothing secret in it
+  const perspectiveError = asked === undefined ? `no note "${s.perspective}"` : undefined;
+  const gm = perspective === TRUTH;
+  const now = vault.relationGraph(t, perspective);
   // with `past`, every relation that began by the date (the timeless graph, cut at t)
   const past = s.past && t !== null;
-  const g = past ? vault.relationGraph(null) : now;
+  const g = past ? vault.relationGraph(null, perspective) : now;
   const began = (e: Relation) => !past || e.since === undefined || e.since <= t!;
   const startedBy = (n: NoteRecord) => !past || vault.time.noteTime(n).from <= t!;
   let scopeError: string | undefined;
   let test: (n: NoteRecord) => boolean = () => true;
   if (s.scope) {
-    const q = compileQuery(s.scope, vault.queryContext(t));
+    const q = compileQuery(s.scope, vault.queryContext(t, perspective));
     if (q.ok) test = q.test as (n: NoteRecord) => boolean; else scopeError = q.error;
   }
   const extraSet = new Set(extra);
   const inScope = new Set<string>();
   for (const n of vault.notes.values()) {
     if (NOT_ON_BOARDS.has(n.type) || vault.schemas.isA(n.type, "relationship")) continue;
+    // someone else's version: a secret note only if they have a relation with it
+    if (!gm && vault.isSecret(n) && !g.of(n.path).some((r) => r.rel.beliefs.includes(perspective))) continue;
     if (!extraSet.has(n.path) && (!test(n) || (match && !match(n)))) continue;
     inScope.add(n.path);
   }
@@ -291,19 +311,32 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
     if (!want(e.kind)) continue;
     if (!aNote) placeholders.set(a!.id, a!);
     if (!bNote) placeholders.set(b!.id, b!);
+    edges.push(edgeOf(e));
+  }
+  function edgeOf(e: Relation): BoardEdge {
     const k = g.kind(e.kind);
     const cat = vault.relations.categories.get(e.category);
-    edges.push({
+    return {
       id: e.id, from: e.from, to: e.to, kind: e.kind, label: e.labelFrom, labelTo: e.labelTo, directed: !e.symmetric,
       category: e.category, color: k?.style.color ?? cat?.color, dash: k?.style.dash, width: k?.style.width,
       valence: e.valence, reasons: e.reasons, secret: e.secret, derived: e.derived, role: (k?.layout ?? "none") as BoardEdge["role"], rel: e,
       ended: past && e.until !== undefined && e.until < t!, unionKind: k?.unionKind,
-    });
+    };
+  }
+  const ghosts: BoardEdge[] = [];
+  if (s.claims && gm) for (const e of g.claims) {
+    const a = g.nodes.get(e.from), b = g.nodes.get(e.to);
+    if (!began(e) || !onBoard(a) || !onBoard(b) || (!a?.path && !b?.path)) continue;
+    if (past && [a, b].some((x) => x?.path && !startedBy(vault.get(x.path)!))) continue;
+    if (!want(e.kind)) { if (!kindCounts.has(e.kind)) kindCounts.set(e.kind, 0); continue; }
+    for (const x of [a!, b!]) if (!x.path) placeholders.set(x.id, x);
+    ghosts.push(edgeOf(e));
   }
   if (s.mentions) {
     const seen = new Set(edges.map((e) => (e.from < e.to ? `${e.from}\n${e.to}` : `${e.to}\n${e.from}`)));
     for (const path of inScope) {
       const n = vault.get(path)!;
+      if (!gm) break;   // a note's text is the GM's
       for (const l of n.links) {
         if (l.source !== "body" || l.embed) continue;
         const to = vault.resolve(l.target);
@@ -355,6 +388,10 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
   const family = isFamilyGraph({ edges: shown });
   // the nodes: notes in scope that exist (or ghosts), joined to something unless isolated ones are wanted
   const linked = new Set(shown.flatMap((e) => [e.from, e.to]));
+  // a claim can bring in a card of its own, unless the board is cut to a bloodline or folded
+  const cut = !!s.bloodline || collapsed.length > 0;
+  if (!cut) for (const e of ghosts) { linked.add(e.from); linked.add(e.to); }
+  for (const e of ghosts) if (!kindCounts.has(e.kind)) kindCounts.set(e.kind, 0);
   const nodes: BoardNode[] = [];
   // compact cards when there will be many: count what is drawn, not what the scope took in
   const drawn = s.isolated ? inScope.size : linked.size;
@@ -369,7 +406,7 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
     const isCrown = (kind: string) => kind === "leads" || g.kind(kind)?.badge === "crown";
     const at = now.of(id).find((r) => r.rel.from === id && isCrown(r.rel.kind));
     if (at) return { what: `${at.rel.labelFrom} ${at.other.title}`, now: true };
-    const ever = vault.relationGraph(null).of(id).find((r) => r.rel.from === id && isCrown(r.rel.kind) && (t === null || r.rel.since === undefined || r.rel.since <= t));
+    const ever = vault.relationGraph(null, perspective).of(id).find((r) => r.rel.from === id && isCrown(r.rel.kind) && (t === null || r.rel.since === undefined || r.rel.since <= t));
     return ever ? { what: `${ever.rel.labelFrom} ${ever.other.title}`, now: false } : undefined;
   };
   const SEX: Record<string, string> = { male: "♂", m: "♂", man: "♂", "♂": "♂", female: "♀", f: "♀", woman: "♀", "♀": "♀" };
@@ -385,14 +422,14 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
   for (const path of inScope) {
     const n = vault.get(path)!;
     // a ghost (not there at the date) stays if it has relations at some other time
-    const ghost = s.ghosts && t !== null && !vault.time.exists(n, t) && vault.relationGraph(null).of(path).some((r) => want(r.rel.kind) && r.rel.category !== "link");
+    const ghost = s.ghosts && t !== null && !vault.time.exists(n, t) && vault.relationGraph(null, perspective).of(path).some((r) => want(r.rel.kind) && r.rel.category !== "link");
     if (!linked.has(path) && !s.isolated && !ghost) continue;
     const nt = vault.time.noteTime(n);
     const ended = t !== null && !!nt.end && t > nt.end.from;
     const absent = t !== null && !vault.time.exists(n, t) && !(past && ended);
     if (absent && !s.ghosts) continue;
     const span = spanText(vault, n);
-    const lines = cardStyle === "card" ? s.cardFields.filter((k) => n.data[k] !== undefined).map((k) => ({ key: k, text: clip(textOf(vault.time.valueAt(n, k, t)), 48) })).filter((l) => l.text) : [];
+    const lines = cardStyle === "card" ? s.cardFields.filter((k) => n.data[k] !== undefined && (gm || !vault.isSecretProperty(n, k))).map((k) => ({ key: k, text: clip(textOf(vault.time.valueAt(n, k, t)), 48) })).filter((l) => l.text) : [];
     const sex = SEX[String(n.data.sex ?? "").trim().toLowerCase()];
     const life = [sex, span].filter(Boolean).join(" ");
     nodes.push(make({
@@ -404,7 +441,7 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
   const present = new Set(nodes.map((n) => n.id));
   for (const p of placeholders.values()) {
     if (!linked.has(p.id)) continue;
-    nodes.push(make({ id: p.id, title: p.title, placeholder: p.placeholder, missing: p.missing, subtitle: p.placeholder ? "no note yet" : "missing note" }));
+    nodes.push(make({ id: p.id, title: p.title, placeholder: p.placeholder, missing: p.missing, subtitle: vault.player ? "" : p.placeholder ? "no note yet" : "missing note" }));
     present.add(p.id);
   }
   for (const n of nodes) if (folded.has(n.id)) n.folded = folded.get(n.id);
@@ -420,7 +457,8 @@ export function boardData(vault: Vault, s: BoardSettings, cursor: Cursor, extra:
     capped = true;
   }
   finalNodes.sort((a, b) => a.id.localeCompare(b.id));
-  return { nodes: finalNodes, edges: kept, kindCounts, capped, scopeError, at: t, family };
+  const there = new Set(finalNodes.map((n) => n.id));
+  return { nodes: finalNodes, edges: kept, ghosts: ghosts.filter((e) => there.has(e.from) && there.has(e.to)), perspective, perspectiveError, kindCounts, capped, scopeError, at: t, family };
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);

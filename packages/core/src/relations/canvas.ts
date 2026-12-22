@@ -268,7 +268,7 @@ export function planCanvas(vault: Vault, canvas: Canvas, name: string, o: Canvas
     }
     d.props[key] = value; d.changed.add(key); d.gains.push(`${key}: ${show(value)}`);
   };
-  const fieldOf = (type: string, kind: string) => vault.schemas.resolve(type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === kind);
+  const fieldOf = (type: string, kind: string) => vault.schemas.resolve(type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === kind && !f.claims);
 
   // ---------------- groups
   const members = (g: CanvasNode) => [...cards.values()].filter((c) => (c.role === "person" || c.role === "note" || needsNote.has(c.id)) && inside(node.get(c.id)!, g));
@@ -336,8 +336,8 @@ export function planCanvas(vault: Vault, canvas: Canvas, name: string, o: Canvas
     say(k.id, k.label, a.title, b.title, exists);
     if (exists) return;
     const fits = (type: string, key: { target?: string[] }) => !key.target?.length || key.target.some((t) => vault.schemas.isA(type, t));
-    const own = vault.schemas.resolve(a.type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === k.id && (k.symmetric || !f.inverse) && fits(b.type, f));
-    const back = vault.schemas.resolve(b.type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === k.id && (k.symmetric || f.inverse) && fits(a.type, f));
+    const own = vault.schemas.resolve(a.type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === k.id && !f.claims && (k.symmetric || !f.inverse) && fits(b.type, f));
+    const back = vault.schemas.resolve(b.type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === k.id && !f.claims && (k.symmetric || f.inverse) && fits(a.type, f));
     for (const [d, f, other] of [[a, own, b], [b, back, a]] as const) {
       if (!f || reasons.length) continue;
       const cur = f.name in d.props ? d.props[f.name] : d.note?.data[f.name];

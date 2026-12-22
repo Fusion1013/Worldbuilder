@@ -48,7 +48,8 @@ input:focus, select:focus { outline: 1px solid var(--accent); border-color: var(
 .folder-name { color: var(--muted); font-weight: 600; }
 
 .map-pane { position: relative; min-width: 0; }
-.map { position: absolute; inset: 0; background: #0f1215; }
+/* !important: Leaflet sets position: relative on a map made in a background tab, which then has no height */
+.map { position: absolute !important; inset: 0; background: #0f1215; }
 .map.dragging, .map.dragging .leaflet-interactive { cursor: grabbing !important; }
 .map-hint { position: absolute; left: 10px; bottom: 8px; max-width: calc(100% - 330px); z-index: 500; background: #000a; padding: 2px 8px; border-radius: 6px; color: var(--muted); pointer-events: none; font-size: 12px; }
 .wb-grid-tile { border-right: 1px solid #ffffff22; border-bottom: 1px solid #ffffff22; }
@@ -1364,6 +1365,17 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .bv-edge-label { font-size: 11px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; pointer-events: none; }
 .bv-edge { cursor: default; }
 .bv-edge.secret path { opacity: .85; }
+/* perspectives (relations R6) */
+.bv-edge.claim path { opacity: .9; }
+.bv-edge.claim .bv-edge-label { font-style: italic; }
+.bv-edge.picked path { filter: drop-shadow(0 0 3px var(--accent)); }
+.bv-seen { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.bv-seen select { width: 100%; }
+.bv-known { display: flex; flex-direction: column; gap: 6px; padding: 8px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.bv-known-choices { display: flex; gap: 4px; }
+.bv-known-choices button { flex: 1; padding: 3px 4px; font-size: 12px; }
+.bv-known-choices button.on { border-color: var(--accent); color: var(--accent); }
+.rel-dot.claim { background: none; border: 1px dotted var(--muted); }
 .bv-tip { max-width: 340px; pointer-events: none; font-size: 12.5px; }
 .bv-empty { position: absolute; top: 40%; left: 0; right: 0; text-align: center; pointer-events: none; }
 .bv-name { margin-right: 4px; }

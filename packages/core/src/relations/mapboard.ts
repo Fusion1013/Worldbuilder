@@ -12,6 +12,7 @@ import type { Shape } from "../geometry.ts";
 import { AnchorFinder, type MapAnchor } from "./anchor.ts";
 import type { BoardData, BoardEdge } from "./board.ts";
 import type { XY } from "./layout.ts";
+import type { Perspective } from "./perspective.ts";
 
 export interface MapStack {
   /** The note the stack stands at (a city, or the city a child map is anchored to). */
@@ -261,8 +262,8 @@ export const STANCE: Record<Stance, { label: string; color: string }> = {
 export interface Tint { path: VaultPath; title: string; shape: Shape; stance: Stance; holders: string[]; why?: string }
 
 /** The people and factions that speak for a note: a realm's rulers, a person's faction, a faction's leader. */
-function bloc(vault: Vault, path: VaultPath, at: Cursor): Set<VaultPath> {
-  const g = vault.relationGraph(at);
+function bloc(vault: Vault, path: VaultPath, at: Cursor, perspective?: Perspective): Set<VaultPath> {
+  const g = vault.relationGraph(at, perspective);
   const out = new Set<VaultPath>();
   const links = (p: VaultPath, key: string) => {
     const n = vault.get(p);
@@ -284,17 +285,17 @@ function bloc(vault: Vault, path: VaultPath, at: Cursor): Set<VaultPath> {
 }
 
 /** Every region with a shape on this map, by how its rulers stand to `subject`. War outweighs an alliance. */
-export function territoryTints(vault: Vault, subject: VaultPath, space: string, at: Cursor): Tint[] {
+export function territoryTints(vault: Vault, subject: VaultPath, space: string, at: Cursor, perspective?: Perspective): Tint[] {
   // a board or a story takes no sides
   const who = vault.get(subject);
   if (!who || !["character", "faction", "place"].some((t) => vault.schemas.isA(who.type, t))) return [];
-  const g = vault.relationGraph(at);
-  const mine = bloc(vault, subject, at);
+  const g = vault.relationGraph(at, perspective);
+  const mine = bloc(vault, subject, at, perspective);
   mine.add(subject);
   const out: Tint[] = [];
   for (const { n, s } of vault.shapesIn(space, at)) {
     if (!vault.schemas.isA(n.type, "region") || s.shape.kind !== "area") continue;
-    const theirs = bloc(vault, n.path, at);
+    const theirs = bloc(vault, n.path, at, perspective);
     let stance: Stance = theirs.size ? "neutral" : "unclaimed", why: string | undefined;
     if (n.path === subject || [...theirs].some((x) => mine.has(x))) stance = "own";
     else {

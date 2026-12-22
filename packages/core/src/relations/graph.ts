@@ -7,6 +7,7 @@ import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Cursor } from "../time.ts";
 import type { Vault } from "../vault.ts";
 import { autoKind, findKind, type RelationKind } from "./registry.ts";
+import { claimsOf, heldBy, noteKind, PUBLIC, TRUTH, type Claim, type Perspective } from "./perspective.ts";
 
 /** A node: a note, a placeholder ("Unnamed wife", written as plain text in a link list) or a link to a note that doesn't exist. */
 export interface RelationNode {
@@ -44,8 +45,16 @@ export interface Relation {
   variant?: string;
   /** Birth order of the child, for `descent` kinds. */
   order?: number;
-  /** GM-only: every place it is written is secret. */
+  /** GM-only: the public neither knows nor believes it. */
   secret: boolean;
+  /** It is so. A claim or a belief that isn't true has false here (RELATIONS.md §10.2). */
+  truth: boolean;
+  /** What everyone knows or believes. */
+  public: boolean;
+  /** Written as the public version of something (`perspective: public`, `claimed-parents`). */
+  claim: boolean;
+  /** Notes (factions, people) who hold it to be so, besides the public. */
+  beliefs: VaultPath[];
   derived: boolean;
   /** When the value in force took effect (a dated key, or a relationship note's start). */
   since?: number;
@@ -69,12 +78,17 @@ export interface RelationIssue { path?: VaultPath; message: string }
 export class RelationGraph {
   readonly nodes = new Map<string, RelationNode>();
   readonly edges: Relation[] = [];
+  /** In the true graph: what is claimed or believed and isn't so. Not among `edges`: nothing reckons with them. */
+  readonly claims: Relation[] = [];
   readonly issues: RelationIssue[] = [];
   private byNode = new Map<string, Relation[]>();
   private kinds: Map<string, RelationKind>;
   readonly at: Cursor;
 
-  constructor(at: Cursor, kinds: Map<string, RelationKind>) { this.at = at; this.kinds = kinds; }
+  /** Whose version this is: `truth`, `public`, or a note's path. */
+  readonly perspective: Perspective;
+
+  constructor(at: Cursor, kinds: Map<string, RelationKind>, perspective: Perspective = TRUTH) { this.at = at; this.kinds = kinds; this.perspective = perspective; }
 
   /** The kind of a relation (registry kinds and the auto kinds made for this graph). */
   kind(id: string): RelationKind | undefined { return this.kinds.get(id); }
@@ -123,7 +137,12 @@ interface Draft {
   valence?: number;
   reasons: string[];
   variant?: string;
-  secret: boolean;
+  truth: boolean;
+  public: boolean;
+  claim: boolean;
+  beliefs: VaultPath[];
+  /** The note itself says who holds it: other notes' claims don't change that. */
+  explicit?: boolean;
   since?: number;
   until?: number;
   source: RelationSource;
@@ -134,12 +153,15 @@ interface Draft {
  * - Property relations use the value in force at t (the same rule as everywhere else, DESIGN.md §9.4).
  * - Relationship notes hold while the note does (`fc-date` to `fc-end`).
  * - A relation holds while both ends exist; a `lasting` kind (parent) holds once both have existed.
+ * - `perspective` picks whose version it is (perspective.ts); the default is the truth.
  */
-export function buildRelationGraph(vault: Vault, t: Cursor): RelationGraph {
+export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspective = TRUTH): RelationGraph {
   const reg = vault.relations;
   const kinds = new Map(reg.kinds);
-  const g = new RelationGraph(t, kinds);
+  const g = new RelationGraph(t, kinds, perspective);
   const drafts: Draft[] = [];
+  // claims by the end that makes them: "kind|role|path"
+  const claims = new Map<string, Claim>();
   const time = vault.time;
 
   const noteNode = (n: NoteRecord): string => {
@@ -188,6 +210,9 @@ export function buildRelationGraph(vault: Vault, t: Cursor): RelationGraph {
   for (const n of vault.notes.values()) {
     if (vault.schemas.isA(n.type, "relationship")) continue;   // read below, as a whole
     const ownerSecret = vault.isSecret(n);
+    const own = claimsOf(vault, n);
+    for (const c of own) claims.set(`${c.kind}|${c.role}|${n.path}`, c);
+    const replaced = new Set(own.map((c) => c.truth));
     const bases = new Set(Object.keys(n.data).map((k) => (k.includes("@") ? k.slice(0, k.indexOf("@")) : k)));
     for (const base of bases) {
       if (NOT_RELATIONS.has(base) || base.startsWith("fc-")) continue;
@@ -210,12 +235,13 @@ export function buildRelationGraph(vault: Vault, t: Cursor): RelationGraph {
       }
       const inverse = field?.inverse === true && !kind.symmetric;
       const auto = kind.auto === true;
-      const own = field?.relation;
+      const words = field?.relation;
       // labels: the field's `relation` is the owner's words; the kind gives the other end's
-      const ownerLabel = own ?? (inverse ? kind.inverse ?? kind.label : kind.label);
-      const otherLabel = auto ? own ?? kind.label : kind.symmetric ? kind.label : inverse ? kind.label : kind.inverse ?? kind.label;
+      const ownerLabel = words ?? (inverse ? kind.inverse ?? kind.label : kind.label);
+      const otherLabel = auto ? words ?? kind.label : kind.symmetric ? kind.label : inverse ? kind.label : kind.inverse ?? kind.label;
       const otherBackwards = auto ? !kind.symmetric : !kind.symmetric && (inverse ? false : !kind.inverse);
-      const secret = field?.secret === true || vault.config.secretProperties.includes(base) || kind.secret || ownerSecret;
+      const claim = !!field?.claims;
+      const secret = !vault.player && (field?.secret === true || vault.config.secretProperties.includes(base) || kind.secret || ownerSecret || replaced.has(base));
       const ownerId = noteNode(n);
       for (const ver of versions) for (const item of asList(ver.value)) {
         const other = nodeFor(n, item, linkField && !!field?.kind);
@@ -226,7 +252,7 @@ export function buildRelationGraph(vault: Vault, t: Cursor): RelationGraph {
           labelFrom: inverse ? otherLabel : ownerLabel,
           labelTo: inverse ? ownerLabel : otherLabel,
           backwards: inverse ? false : otherBackwards,
-          reasons: [], secret: secret || other.secret, since: ver.since,
+          reasons: [], truth: !claim, public: !secret && !other.secret && !(claim && vault.player), claim, beliefs: [], since: ver.since,
           source: { kind: "property", path: n.path, key: ver.key },
         });
       }
@@ -237,30 +263,46 @@ export function buildRelationGraph(vault: Vault, t: Cursor): RelationGraph {
   for (const n of vault.notes.values()) {
     if (!vault.schemas.isA(n.type, "relationship")) continue;
     if (!time.exists(n, t)) continue;
-    const word = typeof n.data.kind === "string" && n.data.kind.trim() ? n.data.kind : defaultKind(vault, n.type);
-    const kind = kindFor(word, n.path, "kind");
+    const kind = kindFor(noteKind(vault, n), n.path, "kind");
+    const held = heldBy(vault, n);
+    for (const message of held.errors) g.issues.push({ path: n.path, message });
     const span = time.noteTime(n);
-    const secret = vault.isSecret(n) || kind.secret;
     const valence = typeof n.data.valence === "number" && Number.isFinite(n.data.valence) ? Math.max(-3, Math.min(3, n.data.valence)) : kind.valence;
     const reasons = strList(n.data.reasons);
     const variant = typeof n.data.variant === "string" ? n.data.variant.trim() || undefined : undefined;
     const member = (v: unknown) => nodeFor(n, v, true);
-    const base = { reasons, variant, valence, secret, since: Number.isFinite(span.from) ? span.from : undefined, until: Number.isFinite(span.to) ? span.to : undefined, source: { kind: "note", path: n.path } as RelationSource };
+    const base = { reasons, variant, valence, truth: held.truth, public: held.public, claim: !held.truth && held.public, beliefs: held.beliefs, explicit: held.explicit, since: Number.isFinite(span.from) ? span.from : undefined, until: Number.isFinite(span.to) ? span.to : undefined, source: { kind: "note", path: n.path } as RelationSource };
+    let hiddenEnds = false;
     const push = (k: RelationKind, a: { id: string; secret: boolean }, b: { id: string; secret: boolean }, extra: Partial<Draft> = {}) => {
       if (a.id === b.id) return;
-      drafts.push({ ...base, kind: k, from: a.id, to: b.id, labelFrom: k.label, labelTo: k.symmetric ? k.label : k.inverse ?? k.label, backwards: !k.symmetric && !k.inverse, ...extra, secret: base.secret || a.secret || b.secret });
+      drafts.push({ ...base, kind: k, from: a.id, to: b.id, labelFrom: k.label, labelTo: k.symmetric ? k.label : k.inverse ?? k.label, backwards: !k.symmetric && !k.inverse, ...extra, public: base.public && !hiddenEnds && !a.secret && !b.secret });
     };
     const members = MEMBER_KEYS.flatMap((k) => asList(time.valueAt(n, k, t))).map(member).filter((x): x is { id: string; secret: boolean } => !!x);
+    const from = asList(time.valueAt(n, "from", t)).map(member).filter((x): x is { id: string; secret: boolean } => !!x);
+    const to = asList(time.valueAt(n, "to", t)).map(member).filter((x): x is { id: string; secret: boolean } => !!x);
+    // with one end secret, the note would name what it is about: players don't get it (secrets.ts)
+    const ends = [...members, ...from, ...to];
+    hiddenEnds = ends.length > 1 && ends.filter((x) => !x.secret).length < 2;
     for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) push(kind, members[i], members[j]);
-    const from = asList(time.valueAt(n, "from", t)).map(member).filter((x) => !!x);
-    const to = asList(time.valueAt(n, "to", t)).map(member).filter((x) => !!x);
-    for (const a of from) for (const b of to) push(kind, a!, b!);
+    for (const a of from) for (const b of to) push(kind, a, b);
     // a union's children: the parent kind from each partner to each child
     const children = asList(time.valueAt(n, "children", t)).map(member).filter((x) => !!x);
     const parent = [...reg.kinds.values()].find((k) => k.layout === "descent");
     if (parent && children.length) {
       const partners = members.length ? members : from;
       for (const p of partners) for (const c of children) push(parent, p, c!, { valence: undefined, reasons: [], since: undefined, until: undefined, variant: undefined });
+    }
+  }
+
+  // ---- a claim outranks what other notes say about the same person: their version is the truth, and secret ----
+  if (claims.size) for (const d of drafts) {
+    if (d.explicit) continue;
+    for (const [end, other] of [[d.from, d.to], [d.to, d.from]]) {
+      const c = claims.get(`${d.kind.id}|${d.kind.symmetric ? "any" : end === d.from ? "from" : "to"}|${end}`);
+      if (!c || (d.source.kind === "property" && d.source.path === end)) continue;
+      const x = g.nodes.get(other)!;
+      const claimed = c.others.has(x.path ?? x.title.toLowerCase());
+      if (claimed) { d.truth = false; d.claim = true; } else d.public = false;
     }
   }
 
@@ -275,13 +317,17 @@ export function buildRelationGraph(vault: Vault, t: Cursor): RelationGraph {
       merged.set(id, {
         id, kind: d.kind.id, from: a, to: b, symmetric: d.kind.symmetric, category: d.kind.category,
         labelFrom: a === d.from ? d.labelFrom : d.labelTo, labelTo: a === d.from ? d.labelTo : d.labelFrom, backwards: d.backwards,
-        valence: d.valence ?? d.kind.valence, reasons: [...d.reasons], variant: d.variant, secret: d.secret, derived: false,
+        valence: d.valence ?? d.kind.valence, reasons: [...d.reasons], variant: d.variant,
+        secret: false, truth: d.truth, public: d.public, claim: d.claim, beliefs: [...d.beliefs], derived: false,
         since: d.since, until: d.until, sources: [d.source],
       });
       continue;
     }
     prev.sources.push(d.source);
-    prev.secret &&= d.secret;                         // public as soon as one place says it openly
+    prev.truth ||= d.truth;
+    prev.public ||= d.public;                         // public as soon as one place says it openly
+    prev.claim ||= d.claim;
+    for (const b of d.beliefs) if (!prev.beliefs.includes(b)) prev.beliefs.push(b);
     for (const r of d.reasons) if (!prev.reasons.includes(r)) prev.reasons.push(r);
     if (d.source.kind === "note") {                    // a relationship note says more than a property
       if (d.valence !== undefined) prev.valence = d.valence;
@@ -289,18 +335,31 @@ export function buildRelationGraph(vault: Vault, t: Cursor): RelationGraph {
       prev.since = d.since ?? prev.since; prev.until = d.until ?? prev.until;
     } else if (d.since !== undefined && (prev.since === undefined || d.since < prev.since) && !prev.sources.some((x) => x.kind === "note")) prev.since = d.since;
   }
-  g.edges.push(...merged.values());
+  const all = [...merged.values()];
+  for (const r of all) r.secret = !vault.player && !r.public;
+  if (perspective === TRUTH) {
+    for (const r of all) if (r.truth) g.edges.push(r); else if (r.claim || r.beliefs.length) g.claims.push(r);
+  } else if (perspective === PUBLIC) g.edges.push(...all.filter((r) => r.public));
+  else g.edges.push(...versionOf(vault, g, all, perspective));
 
   deriveDescent(vault, g, kinds);
   g.index();
   return g;
 }
 
-/** The kind a relationship note of this type is when it has no `kind:`, through its schema's `extends` chain. */
-function defaultKind(vault: Vault, type: string): string {
-  const chain = vault.schemas.resolve(type)?.chain ?? [type];
-  for (const t of chain) { const k = vault.relations.noteKinds.get(t); if (k) return k; }
-  return "related";
+/**
+ * What one side holds to be so: what everyone does, with their own version in its place where they
+ * have one: another father for the same child, or another kind of tie between the same two.
+ */
+function versionOf(vault: Vault, g: RelationGraph, all: Relation[], who: VaultPath): Relation[] {
+  const own = all.filter((r) => r.beliefs.includes(who));
+  const sex = (id: string) => { const p = g.nodes.get(id)?.path; return p ? String(vault.get(p)!.data.sex ?? "") : ""; };
+  const pair = (r: Relation) => [r.from, r.to].sort().join("\n");
+  const replaced = (r: Relation) => own.some((o) => {
+    if (g.kind(o.kind)?.layout === "descent") return r.kind === o.kind && r.to === o.to && ((o.truth && !r.truth) || (!!sex(o.from) && sex(o.from) === sex(r.from)));
+    return r.category === o.category && r.kind !== o.kind && pair(r) === pair(o);
+  });
+  return [...own, ...all.filter((r) => r.public && !r.beliefs.includes(who) && !replaced(r))];
 }
 
 /** Birth order on parent links, and derived siblings (full and half) from shared parents. */
@@ -358,7 +417,8 @@ function deriveDescent(vault: Vault, g: RelationGraph, kinds: Map<string, Relati
       const label = full ? sibling.label : `half-${sibling.label}`;
       g.edges.push({
         id, kind: "sibling", from: a, to: b, symmetric: true, category: sibling.category, labelFrom: label, labelTo: label, backwards: false,
-        reasons: [], variant: full ? undefined : "half", secret: via.some((e) => e.secret), derived: true,
+        reasons: [], variant: full ? undefined : "half", secret: via.some((e) => e.secret),
+        truth: via.every((e) => e.truth), public: via.every((e) => e.public), claim: false, beliefs: [], derived: true,
         sources: [{ kind: "derived", rule: "shared parent", via: via.map((e) => e.id) }],
       });
     }

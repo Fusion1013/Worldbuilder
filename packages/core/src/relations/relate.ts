@@ -30,7 +30,7 @@ interface Slot { note: NoteRecord; field: FieldDef; other: NoteRecord }
 function slotFor(vault: Vault, kind: RelationKind, from: NoteRecord, to: NoteRecord): Slot | undefined {
   const fits = (f: FieldDef, n: NoteRecord) => !f.target?.length || f.target.some((t) => vault.schemas.isA(n.type, t));
   const find = (note: NoteRecord, other: NoteRecord, inverse: boolean): Slot | undefined => {
-    const field = vault.schemas.resolve(note.type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === kind.id && (kind.symmetric || !!f.inverse === inverse) && fits(f, other));
+    const field = vault.schemas.resolve(note.type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === kind.id && !f.claims && (kind.symmetric || !!f.inverse === inverse) && fits(f, other));
     return field && { note, field, other };
   };
   return find(from, to, false) ?? find(to, from, true);
@@ -75,6 +75,8 @@ export interface RelationDraft {
   /** A date as typed: the relation starts then, so it gets its own note. */
   since?: string;
   reasons?: string[];
+  /** GM-only: always a note of its own. */
+  secret?: boolean;
 }
 
 const linkOf = (vault: Vault, path: VaultPath) => {
@@ -100,7 +102,7 @@ export function relationPlan(vault: Vault, d: RelationDraft, at: Cursor): Relati
   if (has) return fail(`${words} already`);
   const label = `Add: ${words}`;
   const slot = slotFor(vault, kind, from, to);
-  if (slot && !since && !d.reasons?.length) {
+  if (slot && !since && !d.reasons?.length && !d.secret) {
     const { note, field, other } = slot;
     const dated = Object.keys(note.data).some((k) => k.startsWith(field.name + "@"));
     const cur = asList(note.data[field.name]);
@@ -111,21 +113,28 @@ export function relationPlan(vault: Vault, d: RelationDraft, at: Cursor): Relati
     }
   }
   // a note of its own
+  const extra: Record<string, unknown> = {};
+  if (d.reasons?.length) extra.reasons = d.reasons;
+  if (since) extra["fc-date"] = since;
+  if (d.secret) extra.secret = true;
+  const made = noteFor(vault, kind, from, to, extra, `${na.title} - ${nb.title}`);
+  return { mutations: [made.mutation], label, summary: `${words}${since ? `, from ${since}` : ""}. Creates the ${d.secret ? "secret " : ""}note ${made.path.replace(/\.md$/, "")}.` };
+}
+
+/** A new relationship note for `from` —kind→ `to`, of the type its kind calls for. */
+export function noteFor(vault: Vault, kind: RelationKind, from: NoteRecord, to: NoteRecord, extra: Record<string, unknown> = {}, pair = `${from.title} - ${to.title}`): { path: VaultPath; mutation: Mutation } {
   const type = [...vault.relations.noteKinds].find(([t, k]) => k === kind.id && vault.schemas.has(t))?.[0] ?? "relationship";
-  const defaultKind = vault.relations.noteKinds.get(type);
   const word = kind.unionKind ?? (type === "relationship" ? kind.id : type);
-  const base = `${na.title} - ${nb.title} ${title(word)}`.replace(/[\\/:*?"<>|#^[\]]/g, "");
+  const base = `${pair} ${title(word)}`.replace(/[\\/:*?"<>|#^[\]]/g, "");
   let path = `Relations/${base}.md`;
   for (let i = 2; vault.get(path); i++) path = `Relations/${base} ${i}.md`;
   const props: Record<string, unknown> = { type };
-  if (defaultKind !== kind.id) props.kind = kind.id;
+  if (vault.relations.noteKinds.get(type) !== kind.id) props.kind = kind.id;
   const ends = [linkOf(vault, from.path), linkOf(vault, to.path)];
   if (kind.symmetric) props[kind.layout === "union" ? "partners" : "between"] = ends;
   else { props.from = ends[0]; props.to = ends[1]; }
-  if (d.reasons?.length) props.reasons = d.reasons;
-  if (since) props["fc-date"] = since;
   const name = path.replace(/^.*\//, "").replace(/\.md$/, "");
-  return { mutations: [{ kind: "create", path, text: newNoteText(props, `# ${name}\n`) }], label, summary: `${words}${since ? `, from ${since}` : ""}. Creates the note Relations/${name}.` };
+  return { path, mutation: { kind: "create", path, text: newNoteText({ ...props, ...extra }, `# ${name}\n`) } };
 }
 
 /** Who a relation drawn to a place on the map can mean: the place, then the factions and people there. */

@@ -10,6 +10,7 @@ import type { Vault } from "../vault.ts";
 import type { QueryRelations } from "../query.ts";
 import type { RelationGraph, RelationView } from "./graph.ts";
 import { findKind } from "./registry.ts";
+import type { Perspective } from "./perspective.ts";
 
 const slug = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "-");
 
@@ -25,8 +26,8 @@ function reach(g: RelationGraph, start: string, depth: number, follow: (v: Relat
   return seen;
 }
 
-export function queryRelations(vault: Vault, at: Cursor): QueryRelations {
-  const graph = () => vault.relationGraph(at);
+export function queryRelations(vault: Vault, at: Cursor, perspective?: Perspective): QueryRelations {
+  const graph = () => vault.relationGraph(at, perspective);
   const descent = (v: RelationView) => graph().kind(v.rel.kind)?.layout === "descent";
   const others = (path: VaultPath, seen: Map<string, unknown>) => { const s = new Set(seen.keys()); s.delete(path); return s; };
   return {

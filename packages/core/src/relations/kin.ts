@@ -61,7 +61,7 @@ export function parseKinLine(line: string): KinEntry | { error: string } {
 
 /** The person's field of a relation kind (`parents` for parent, `spouse`, `lovers`), if its schema has one. */
 export function kinField(vault: Vault, type: string, kind: string): string | undefined {
-  return vault.schemas.resolve(type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === kind)?.name;
+  return vault.schemas.resolve(type)?.fields.find((f) => (f.type === "link" || f.type === "links") && f.kind === kind && !f.claims)?.name;
 }
 
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v]);

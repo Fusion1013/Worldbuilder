@@ -112,8 +112,8 @@ export function MapRelations(p: Props) {
   }, [map]);
 
   // ---- territories
-  const tints = useMemo(() => (p.tint && p.selected && vault.get(p.selected) ? territoryTints(vault, p.selected, space, at) : []),
-    [vault, p.version, p.tint, p.selected, space, at]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const tints = useMemo(() => (p.tint && p.selected && vault.get(p.selected) ? territoryTints(vault, p.selected, space, at, p.data.perspective) : []),
+    [vault, p.version, p.tint, p.selected, space, at, p.data.perspective]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const l = layer.current;
     if (!l || !map) return;
@@ -356,7 +356,8 @@ function RelationDialog({ vault, space, at, split, draft, run, onClose }: { vaul
   const choice = choices.find((c) => `${c.kind}|${c.reverse}` === pick) ?? choices[0];
   const [since, setSince] = useState("");
   const [reasons, setReasons] = useState("");
-  const plan = choice ? relationPlan(vault, { a, b, kind: choice.kind, reverse: choice.reverse, since, reasons: reasons.split(",").map((x) => x.trim()).filter(Boolean) }, at) : null;
+  const [secret, setSecret] = useState(false);
+  const plan = choice ? relationPlan(vault, { a, b, kind: choice.kind, reverse: choice.reverse, since, reasons: reasons.split(",").map((x) => x.trim()).filter(Boolean), secret }, at) : null;
   const first = useRef<HTMLSelectElement>(null);
   useEffect(() => first.current?.focus(), []);
   const add = async () => { if (plan && !plan.error && await run(plan.label, plan.mutations)) onClose(); };
@@ -371,6 +372,7 @@ function RelationDialog({ vault, space, at, split, draft, run, onClose }: { vaul
       {end(ends[1], b, setB, "To")}
       <label>Since <input value={since} onChange={(e) => setSince(e.target.value)} placeholder="always (or a date: 1036)" /></label>
       <label>Reasons <input value={reasons} onChange={(e) => setReasons(e.target.value)} placeholder={vault.relations.reasons.slice(0, 3).join(", ")} /></label>
+      <label className="chk" title="Players don't get it, until you reveal it"><input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} data-testid="relation-secret" /> Secret (GM only)</label>
       <div className={plan?.error || !plan ? "bv-error" : "muted small"} data-testid="relation-summary">{plan ? plan.summary : "Pick two different notes."}</div>
       <div className="rl-actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!plan || !!plan.error} data-testid="relation-add">Add</button></div>
     </form>

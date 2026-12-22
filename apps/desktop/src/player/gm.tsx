@@ -33,7 +33,7 @@ export function usePreviewVault(gm: Vault, version: number, lens: Lens | null): 
 
 /** Keeps a player window (if one is open) supplied with redacted files and the view to show. */
 /**
- * The view, with nothing in it players don't have: a map, battle or space they don't know about
+ * The view, with nothing in it players don't have: a map, battle, board or space they don't know about
  * would leak its name, so it falls back to the world map.
  */
 export function safeView(v: PlayerViewState, files: Map<string, string>): PlayerViewState {
@@ -42,6 +42,7 @@ export function safeView(v: PlayerViewState, files: Map<string, string>): Player
   const out: PlayerViewState = { ...v };
   if (out.mapPath && !files.has(out.mapPath)) delete out.mapPath;
   if (out.battle && !files.has(out.battle.path)) { delete out.battle; if (out.mode === "battle") out.mode = "map"; }
+  if (out.board && !files.has(out.board)) { delete out.board; if (out.mode === "board") out.mode = "map"; }
   if (!spaces.has(out.space)) { out.space = cfg.defaultSpace; delete out.mapPath; delete out.center; delete out.zoom; }
   return out;
 }
@@ -118,7 +119,7 @@ export interface PlayersState {
   /** Preview as player in this window. */
   preview: boolean;
   lens: Lens;
-  /** What the player window shows follows this window: map, zoom, time, battle. */
+  /** What the player window shows follows this window: map, zoom, time, battle, board. */
   follow: boolean;
   /** Players may pan, zoom and open notes in their window. */
   controls: boolean;
@@ -152,7 +153,7 @@ export function PlayersMenu(p: {
             </button>
             {p.connected && <button onClick={p.onClosePlayer}>Close it</button>}
           </div>
-          <label className="chk"><input type="checkbox" checked={st.follow} onChange={(e) => set({ follow: e.target.checked })} data-testid="follow-toggle" /> Player window follows my view (map, zoom, time, battle)</label>
+          <label className="chk"><input type="checkbox" checked={st.follow} onChange={(e) => set({ follow: e.target.checked })} data-testid="follow-toggle" /> Player window follows my view (map, zoom, time, battle, board)</label>
           {!st.follow && <button onClick={p.onSendView} disabled={!p.connected}>Send this view</button>}
           <label className="chk"><input type="checkbox" checked={st.controls} onChange={(e) => set({ controls: e.target.checked })} /> Players can pan, zoom and open notes</label>
           <div className="muted small">{p.connected ? `Player window open: ${label}.` : "No player window open."} It gets a copy with the secrets removed, never this vault.</div>

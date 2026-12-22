@@ -17,6 +17,7 @@ import { POPULATION_PATH, parsePopulationProfile, type PopulationProfile } from 
 import { parseRelations, RELATIONS_PATH, type RelationRegistry } from "./relations/registry.ts";
 import { buildRelationGraph, type RelationGraph } from "./relations/graph.ts";
 import { queryRelations } from "./relations/relquery.ts";
+import { claimsOf, isHiddenRelationship, TRUTH, type Perspective } from "./relations/perspective.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
 import { compileWhere, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, splitClause } from "./where.ts";
@@ -490,7 +491,7 @@ export class Vault {
     return out.sort((a, b) => a.title.localeCompare(b.title));
   }
 
-  isSecret(n: NoteRecord): boolean { return isSecret(n, this.config); }
+  isSecret(n: NoteRecord): boolean { return isSecret(n, this.config) || isHiddenRelationship(this, n); }
 
   /** Resolve a link target, falling back to aliases (for queries and pickers; Obsidian links don't use aliases). */
   resolveLoose(name: string): VaultPath | undefined {
@@ -873,12 +874,12 @@ export class Vault {
   }
 
   /** What the query language needs from the vault, at a time cursor (undefined/null: timeless). */
-  queryContext(cursor: Cursor = null): QueryContext {
+  queryContext(cursor: Cursor = null, perspective?: Perspective): QueryContext {
     const time = this.time;
     return {
       resolve: (t) => this.resolveLoose(t), isA: (a, b) => this.schemas.isA(a, b), isSecret: (n) => this.isSecret(n),
       geo: { within: (n, region) => this.within(n, region, cursor), hasShape: (region) => { const r = this.notes.get(region); return !!r && !!this.shapeAt(r, cursor ?? null); } },
-      rel: queryRelations(this, cursor),
+      rel: queryRelations(this, cursor, perspective),
       env: { here: (src) => herePredicate(this, src, cursor), inRange: (target) => inRangePredicate(this, target, cursor) },
       time: {
         cursor,
@@ -956,16 +957,19 @@ export class Vault {
 
   // ---------- relations (RELATIONS.md) ----------
 
-  /** Every typed relation as of t (null: timeless). Cached per vault version; the last few times are kept. */
-  relationGraph(t: Cursor = null): RelationGraph {
+  /**
+   * Every typed relation as of t (null: timeless), as it is, or as the public or some note's people
+   * hold it to be. Cached per vault version; the last few are kept.
+   */
+  relationGraph(t: Cursor = null, perspective: Perspective = TRUTH): RelationGraph {
     if (this.relationCache.version !== this.version) this.relationCache = { version: this.version, graphs: new Map() };
-    const key = String(t);
+    const key = `${t}|${perspective}`;
     const graphs = this.relationCache.graphs;
     let g = graphs.get(key);
     if (!g) {
-      g = buildRelationGraph(this, t);
+      g = buildRelationGraph(this, t, perspective);
       graphs.set(key, g);
-      if (graphs.size > 8) graphs.delete(graphs.keys().next().value!);
+      if (graphs.size > 12) graphs.delete(graphs.keys().next().value!);
     }
     return g;
   }
@@ -979,6 +983,12 @@ export class Vault {
       }
     }
     return out;
+  }
+
+  /** Is this property of a note GM-only: by its field, the config, its relation kind, or a claim that stands in for it? */
+  isSecretProperty(n: NoteRecord, key: string): boolean {
+    if (this.player) return false;
+    return this.schemas.field(n.type, key)?.secret === true || this.config.secretProperties.includes(key) || this.secretByKind(n.type, key) || claimsOf(this, n).some((c) => c.truth === key || c.field.name === key);
   }
 
   /** Is this property of a note GM-only because of the relation kind its schema field gives it? */

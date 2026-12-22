@@ -21,6 +21,8 @@ export interface FieldDef {
   kind?: string;
   /** The links point the other way: `parents` on a child is the `parent` kind from each parent to the child. */
   inverse?: boolean;
+  /** This field is what people believe instead of that one (`claimed-parents` → `parents`), which is then GM-only (RELATIONS.md §10.2). */
+  claims?: string;
   symmetric?: boolean;
   secret?: boolean;
   temporal?: "step" | "linear";
@@ -107,6 +109,7 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
         d.relation = str(f.relation);
         d.kind = str(f.kind);
         if (f.inverse === true) d.inverse = true;
+        d.claims = str(f.claims);
         if (f.symmetric === true) d.symmetric = true;
         if (f.secret === true) d.secret = true;
         if (f.temporal === "step" || f.temporal === "linear") d.temporal = f.temporal;
@@ -241,6 +244,7 @@ export function validateNote(n: NoteRecord, schemas: SchemaSet, typeOf: (target:
     const checkLink = (x: unknown) => {
       if (typeof x === "string") x = x.replace(/\]\]\s*@\s*\S.*$/, "]]");   // journey stops: "[[Varn]] @ 1040-03"
       else if (x && typeof x === "object" && typeof (x as any).at === "string") x = (x as any).at;
+      if (f.kind && typeof x === "string" && x.trim() && !LINK.test(x)) return;   // a relation with someone who has no note yet
       if (typeof x !== "string" || !LINK.test(x)) return bad(`${f.name} should be a link, like "[[Name]]"`);
       const t = typeOf(linkName(x));
       if (t === undefined) return bad(`no note called "${linkName(x)}" yet`);
@@ -316,6 +320,7 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
     set([...base, "relation"], f.type === "link" || f.type === "links" ? f.relation : undefined);
     set([...base, "kind"], f.type === "link" || f.type === "links" ? f.kind : undefined);
     set([...base, "inverse"], (f.type === "link" || f.type === "links") && f.inverse ? true : undefined);
+    set([...base, "claims"], f.type === "link" || f.type === "links" ? f.claims : undefined);
     set([...base, "symmetric"], f.symmetric || undefined);
     set([...base, "secret"], f.secret || undefined);
     set([...base, "temporal"], f.temporal);
@@ -486,6 +491,7 @@ fields:
   faction: { type: link, target: [ faction ], relation: "member of", kind: member, temporal: step }
   home: { type: link, target: [ place ], relation: "lives in" }
   parents: { type: links, target: [ character ], relation: "child of", kind: parent, inverse: true }
+  claimed-parents: { type: links, target: [ character ], kind: parent, inverse: true, claims: parents }
   spouse: { type: links, target: [ character ], relation: "married to", kind: spouse, temporal: step }
   lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
   sex: { type: enum, values: [ male, female ] }
@@ -513,6 +519,7 @@ fields:
   kind: { type: text }
   between: { type: links, relation: "between" }
   valence: { type: number }
+  perspective: { type: links, relation: "held by" }
 `,
   union: `name: Union
 extends: relationship
@@ -546,6 +553,8 @@ fields:
   axis: { type: enum, values: [ generations, time ] }
   copies: { type: bool }
   bloodline: { type: link, target: [ character ] }
+  perspective: { type: text }
+  claims: { type: bool }
 `,
   alliance: `name: Alliance
 extends: relationship
