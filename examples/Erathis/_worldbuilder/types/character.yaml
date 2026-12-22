@@ -10,3 +10,4 @@ fields:
   lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
   sex: { type: enum, values: [ male, female ] }
   birth-order: { type: number }
+anchor: [ coords, at, home, <-ruler, faction ]

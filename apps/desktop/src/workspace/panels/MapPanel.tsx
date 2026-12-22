@@ -4,6 +4,7 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import { AlignMenu, LAYOUTS, MAIN, OverlayBlend, PaneHeader, type PaneInfo, type PaneLayout, type PaneState, compareDates, othersOf, parentPaneOf, withLayout } from "../../MapPanes.tsx";
 import { LayersPanel, LinksPanel, RangesPanel } from "../../LayersPanel.tsx";
+import { RelationsLayer, RelationsPanel } from "../../relations/RelationsLayer.tsx";
 import { HinterlandOverlay } from "../../calc/HinterlandOverlay.tsx";
 import { InlinePlayback } from "../../battle/InlinePlayback.tsx";
 import { type LayerState, type MapTarget, MapView } from "../../MapView.tsx";
@@ -19,7 +20,7 @@ import { useWs } from "../store.ts";
 
 /** One of the map's extra panes: in its own Map panel (`docked`), or drawn over the main map (overlay, inset). */
 const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docked?: boolean }) {
-  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
+  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
   const alignFor = (me: PaneInfo) => {
     const parent = parentPaneOf(vault, paneInfos, me);
     if (!parent || previewing) return null;
@@ -44,6 +45,8 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
     return paneLayers.current.get(k)!;
   };
   const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
+  // the Relations layer draws typed links itself, so the Links layer leaves them out
+  const plainLinks = useMemo(() => (relLayer.on ? { ...links, properties: false } : links), [links, relLayer.on]);
     const x = paneInfos.find((y) => y.id === ps.id);
     if (!x) return null;
     const lyr = layersOf(x);
@@ -66,7 +69,7 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
           </PaneHeader>
         )}
         <div className="map-pane">
-          <MapView vault={vault} version={version} target={targetOf(x)} selected={selected} match={match} filterMode={filter.mode} layers={lyr} links={links} focus={null}
+          <MapView vault={vault} version={version} target={targetOf(x)} selected={selected} match={match} filterMode={filter.mode} layers={lyr} links={plainLinks} focus={null}
             cursor={x.cursor} windowDays={windowDays} onSelect={openNote} onMove={onMove} onCreateAt={(sp, cx, cy) => setNewNote({ space: sp, x: cx, y: cy })}
             onDrill={(sp) => updatePane({ ...ps, space: sp, mapPath: firstMapOf(sp) })} onPlace={onPlace}
             onReady={(h) => setPaneHandle(ps.id, h)} toolActive={toolP.kind !== "none"} markersInert={toolP.kind === "inspect"} />
@@ -79,6 +82,8 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
             ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
             onStatus={paneStatus} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length}
             paneId={ps.id} focused={isFocused && !floating} paneLocked={ps.locked} others={othersOf(vault, paneInfos, ps.id)} />
+          {relLayer.on && !floating && <RelationsLayer vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} cursor={x.cursor} state={relLayer} selected={selected} match={match}
+            onSelect={openNote} run={previewing || ps.locked ? undefined : run} onPlace={onPlace} toolActive={editMode || toolP.kind !== "none"} />}
         </div>
       </div>
     );
@@ -101,7 +106,7 @@ function MapPanePanel({ paneId, setTitle }: { paneId: string; setTitle: (t: stri
 
 /** The map's own bar (UX review §1.1): what only the map uses, so it's in the Map panel, not the top bar. */
 const MapBar = memo(function MapBar() {
-  const { allMaps, battle, chain, goMap, goSpace, layers, layout, links, mapCursor, mapInfo, panes, ranges, setExportOpen, setLayers, setLinks, setPanes, setRanges, setWhere, space, spaces, typeCounts, vault, version } = useWs();
+  const { allMaps, battle, chain, goMap, goSpace, layers, layout, links, mapCursor, mapInfo, panes, ranges, relLayer, setExportOpen, setLayers, setLinks, setRelLayer, setPanes, setRanges, setWhere, space, spaces, typeCounts, vault, version } = useWs();
   return (
     <div className="map-bar" data-testid="map-bar">
       <label className="space-select">Map
@@ -151,6 +156,7 @@ const MapBar = memo(function MapBar() {
       <LayersPanel vault={vault} types={typeCounts} layers={layers} onChange={setLayers} />
       <RangesPanel vault={vault} version={version} ranges={ranges} onChange={setRanges} />
       <LinksPanel links={links} onChange={setLinks} />
+      <RelationsPanel vault={vault} version={version} cursor={mapCursor} state={relLayer} onChange={setRelLayer} />
       {mapInfo && !battle && <button className="chip" onClick={() => setExportOpen(true)} title="Save this map as SVG or PNG, for the GM or for players" data-testid="export-map">Export map</button>}
     </div>
   );
@@ -163,7 +169,7 @@ export const MapPanel = memo(function MapPanel({ id, setTitle }: PanelProps) {
 
 /** The first Map panel: the main map, with an overlay or inset pane over it. */
 const MainMap = memo(function MainMap() {
-  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
+  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
   const alignFor = (me: PaneInfo) => {
     const parent = parentPaneOf(vault, paneInfos, me);
     if (!parent || previewing) return null;
@@ -188,6 +194,8 @@ const MainMap = memo(function MainMap() {
     return paneLayers.current.get(k)!;
   };
   const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
+  // the Relations layer draws typed links itself, so the Links layer leaves them out
+  const plainLinks = useMemo(() => (relLayer.on ? { ...links, properties: false } : links), [links, relLayer.on]);
   return (
     <div className="map-col with-bar">
       <MapBar />
@@ -207,7 +215,7 @@ const MainMap = memo(function MainMap() {
         </div>
       )}
       <div className="map-pane">
-        <MapView vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={links} focus={focus}
+        <MapView vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={plainLinks} focus={focus}
           cursor={mapCursor} windowDays={windowDays}
           onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace}
           onReady={setMapHandle} toolActive={!panes.mainLocked && tool.kind !== "none"} markersInert={!panes.mainLocked && tool.kind === "inspect"} />
@@ -223,6 +231,8 @@ const MainMap = memo(function MainMap() {
           extraTools={!previewing && <button className={hinterland.on ? "on" : ""} aria-pressed={hinterland.on} data-testid="tool-hinterland"
             title="Hinterland: the farmland, pasture and woodland a settlement needs, as rings on the map; click anywhere to try a town there"
             onClick={() => setHinterland({ ...hinterland, on: !hinterland.on, probe: null, fit: hinterland.on ? undefined : Date.now() })}>🌾 Hinterland</button>} />
+        {relLayer.on && <RelationsLayer vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} state={relLayer} selected={selected} match={match}
+          onSelect={openNote} run={previewing ? undefined : run} onPlace={onPlace} toolActive={editMode || tool.kind !== "none"} />}
         <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} player={previewing} onOpenBattle={openBattle} />
         {!previewing && <HinterlandOverlay vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} selected={selected} state={hinterland} onState={setHinterland}
           toolActive={editMode || tool.kind !== "none"} onSelect={openNote} onNewNote={(r) => setNewNote(r)} onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} />}

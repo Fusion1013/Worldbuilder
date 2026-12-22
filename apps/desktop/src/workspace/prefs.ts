@@ -2,6 +2,7 @@
 import type { MapInfo, Vault } from "@worldbuilder/core";
 import type { LayerState, LinkSettings } from "../MapView.tsx";
 
+export { RELATIONS_LAYER } from "../relations/layerState.ts";
 export const DEFAULT_LINKS: LinkSettings = { on: false, mode: "selected", hops: 2, body: true, properties: true, embeds: false };
 
 /** localStorage as JSON, never throwing. */

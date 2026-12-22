@@ -61,6 +61,8 @@ export interface TypeSchema {
   edit?: EditSpec;
   /** Which calculators apply to notes of this type, and how (POPULATION.md §12.2): `calc.population.kind`. */
   calc?: Record<string, string>;
+  /** Where notes with no place of their own go on a map: steps tried in order (RELATIONS.md §7.2). */
+  anchor?: string[];
   errors: string[];
 }
 
@@ -136,6 +138,10 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
     s.calc = {};
     for (const [name, c] of Object.entries<any>(raw.calc)) s.calc[name] = str(c?.kind) ?? str(c) ?? "settlement";
   }
+  if (raw.anchor !== undefined) {
+    const steps = strList(raw.anchor).map((x) => x.trim()).filter(Boolean);
+    if (steps.length) s.anchor = steps; else s.errors.push("anchor should be a list of properties (coords, home, seat)");
+  }
   const ed = raw.map?.edit;
   if (ed && typeof ed === "object") {
     const e: EditSpec = { layer: str(ed.layer) };
@@ -178,6 +184,7 @@ export class SchemaSet {
       r.label = { ...r.label, ...defined(s.label) };
       if (s.dates) r.dates = { ...r.dates, ...defined(s.dates) };
       r.renderer = s.renderer ?? r.renderer;
+      r.anchor = s.anchor ?? r.anchor;
       r.linger = s.linger ?? r.linger;
       if (s.area) r.area = { ...r.area, ...defined(s.area) };
       if (s.locality) r.locality = { ...r.locality, ...defined(s.locality) };
@@ -460,7 +467,7 @@ dates: { start: Founded, end: Destroyed }
 fields:
   population: { type: number, temporal: linear }
   ruler: { type: link, target: [ character, faction ], relation: "ruled by", temporal: step }
-  allies: { type: links, target: [ city, faction ], relation: "allied with", symmetric: true }
+  allies: { type: links, target: [ city, faction ], relation: "allied with", kind: ally, symmetric: true }
   size: { type: enum, values: [ hamlet, village, town, city, metropolis ] }
   secret-agenda: { type: text, secret: true }
 map:
@@ -483,6 +490,7 @@ fields:
   lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
   sex: { type: enum, values: [ male, female ] }
   birth-order: { type: number }
+anchor: [ coords, at, home, <-ruler, faction ]
 `,
   faction: `name: Faction
 icon: banner
@@ -494,6 +502,8 @@ fields:
   allies: { type: links, target: [ faction ], relation: "allied with", kind: ally, temporal: step }
   rivals: { type: links, target: [ faction ], relation: "rival of", kind: rival, temporal: step }
   liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }
+  seat: { type: link, target: [ place ], relation: "seated at", temporal: step }
+anchor: [ coords, seat, leader, <-ruler ]
 `,
   relationship: `name: Relationship
 icon: link
@@ -520,6 +530,9 @@ color: "#5c677d"
 fields:
   scope: { type: text }
   layout: { type: enum, values: [ auto, family, network, layered, circle ] }
+  map: { type: link, target: [ map ], relation: "drawn on" }
+  tint: { type: bool }
+  bundle: { type: bool }
   mode: { type: enum, values: [ auto, map, matrix, timeline, free ] }
   card: { type: enum, values: [ auto, card, compact ] }
   time: { type: date }

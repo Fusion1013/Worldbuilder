@@ -2,6 +2,7 @@
 type: faction
 fc-date: "0598"
 leader: "[[Doge Merrow]]"
+seat: "[[Thessa]]"
 ---
 # The Silver Concord
 

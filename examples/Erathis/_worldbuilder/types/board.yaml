@@ -4,6 +4,9 @@ color: "#5c677d"
 fields:
   scope: { type: text }
   layout: { type: enum, values: [ auto, family, network, layered, circle ] }
+  map: { type: link, target: [ map ], relation: "drawn on" }
+  tint: { type: bool }
+  bundle: { type: bool }
   mode: { type: enum, values: [ auto, map, matrix, timeline, free ] }
   card: { type: enum, values: [ auto, card, compact ] }
   time: { type: date }

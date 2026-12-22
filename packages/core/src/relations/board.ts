@@ -52,13 +52,19 @@ export interface BoardSettings {
   copies: boolean;
   /** Only this person's ancestors and descendants (and their partners). */
   bloodline?: string;
+  /** Map mode: the map note it is drawn on (none: the world's first map). */
+  map?: string;
+  /** Map mode: tint territories by how they stand to the selected note. */
+  tint: boolean;
+  /** Map mode: pull lines that run the same way into trunks, when there are many. */
+  bundle: boolean;
   errors: string[];
 }
 
 export const DEFAULT_BOARD: BoardSettings = {
   scope: "", kinds: [], hideKinds: [], layout: "auto", mode: "auto", card: "auto", cardFields: [],
   labels: true, mentions: false, ghosts: false, placeholders: true, isolated: false, valencePull: true,
-  past: false, axis: "generations", copies: true, errors: [],
+  past: false, axis: "generations", copies: true, tint: false, bundle: true, errors: [],
 };
 export const AXES = ["generations", "time"] as const;
 
@@ -96,6 +102,9 @@ export function boardSettings(n: NoteRecord | Record<string, unknown>): BoardSet
   s.axis = pick("axis", AXES, "generations");
   s.copies = bool(d.copies, true);
   s.bloodline = str(d.bloodline) || undefined;
+  if (str(d.map)) s.map = str(d.map);
+  s.tint = bool(d.tint, false);
+  s.bundle = bool(d.bundle, true);
   return s;
 }
 

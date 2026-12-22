@@ -8,3 +8,5 @@ fields:
   allies: { type: links, target: [ faction ], relation: "allied with", kind: ally, temporal: step }
   rivals: { type: links, target: [ faction ], relation: "rival of", kind: rival, temporal: step }
   liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }
+  seat: { type: link, target: [ place ], relation: "seated at", temporal: step }
+anchor: [ coords, seat, leader, <-ruler ]

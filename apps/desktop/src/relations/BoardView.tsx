@@ -12,6 +12,7 @@ import {
 import { colorOf } from "../mapstyle.ts";
 import { freeName } from "../shapeedit.ts";
 import { layoutAsync } from "./layoutClient.ts";
+import { BoardMap, boardMapInfo } from "./BoardMap.tsx";
 
 /** The "All notes" board's own settings, pins and folds (kept with the panel). */
 export type LocalBoard = Partial<BoardSettings> & { pins?: Positions; collapsed?: string[] };
@@ -32,6 +33,8 @@ interface Props {
   match?: ((n: import("@worldbuilder/core").NoteRecord) => boolean) | null;
   /** Open a board note in this panel (after Save as board). */
   onOpenBoard?: (path: string) => void;
+  /** Map mode: give a note its own marker. Left out while previewing as players: then the map is read-only. */
+  onPlace?: (path: string, space: string, x: number, y: number) => void;
 }
 
 type View = { x: number; y: number; k: number };
@@ -70,6 +73,7 @@ export function BoardView(p: Props) {
   const data: BoardData = useMemo(() => boardData(vault, settings, cursor, expanded, p.match, collapsed), [vault, p.version, settings, cursor, expanded, p.match, collapsed]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- layout: in the worker, from the last positions, animated ----
+  const onMap = settings.mode === "map";
   const [pos, setPos] = useState<Positions>({});
   const posRef = useRef(pos);
   posRef.current = pos;
@@ -82,6 +86,7 @@ export function BoardView(p: Props) {
   const graph = useMemo(() => layoutGraphOf(data), [data]);
   const shape = useMemo(() => JSON.stringify([graph, settings.layout, settings.valencePull, settings.axis, settings.copies, pins]), [graph, settings.layout, settings.valencePull, settings.axis, settings.copies, pins]);
   useEffect(() => {
+    if (onMap) { fresh.current = true; return; }   // laid out (and fitted) again when it comes back
     const id = ++req.current;
     const prev = fresh.current ? undefined : posRef.current;
     const layout = settings.layout === "auto" && !fresh.current && chosen.current ? chosen.current as BoardSettings["layout"] : settings.layout;
@@ -107,7 +112,7 @@ export function BoardView(p: Props) {
       };
       anim.current = requestAnimationFrame(step);
     });
-  }, [shape, nonce]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shape, nonce, onMap]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- view: pan, zoom, fit ----
   const svg = useRef<SVGSVGElement>(null);
@@ -458,24 +463,28 @@ export function BoardView(p: Props) {
       <div className="table-bar">
         <strong className="bv-name">{title}</strong>
         <div className="bv-modes" role="group" aria-label="Board mode">
-          <button className="on" aria-pressed="true" title="Cards laid out automatically">Auto</button>
-          {(["Map", "Matrix", "Timeline"] as const).map((m) => <button key={m} disabled title={`${m} mode comes in a later phase (RELATIONS.md §7–8)`}>{m}</button>)}
+          <button className={onMap ? "" : "on"} aria-pressed={!onMap} onClick={() => onMap && void setSetting({ mode: "auto" }, "Lay out automatically")} title="Cards laid out automatically" data-testid="board-mode-auto">Auto</button>
+          <button className={onMap ? "on" : ""} aria-pressed={onMap} onClick={() => !onMap && void setSetting({ mode: "map" }, "Show on the map")} title="On the map, where each note lives or rules" data-testid="board-mode-map">Map</button>
+          {(["Matrix", "Timeline"] as const).map((m) => <button key={m} disabled title={`${m} mode comes in a later phase (RELATIONS.md §7–8)`}>{m}</button>)}
         </div>
-        <label>Layout <select value={settings.layout} onChange={(e) => { chosen.current = null; void setSetting({ layout: e.target.value as BoardSettings["layout"] }, "Change the layout"); }} data-testid="board-layout">
+        {onMap && <label>On <select value={boardMapInfo(vault, settings)?.path ?? ""} onChange={(e) => void setSetting({ map: `[[${vault.get(e.target.value)?.title}]]` }, "Change the map")} data-testid="board-map-pick">
+          {vault.maps().map((m) => <option key={m.path} value={m.path}>{m.title}</option>)}
+        </select></label>}
+        {!onMap && <label>Layout <select value={settings.layout} onChange={(e) => { chosen.current = null; void setSetting({ layout: e.target.value as BoardSettings["layout"] }, "Change the layout"); }} data-testid="board-layout">
           {LAYOUTS.map((l) => <option key={l} value={l}>{l === "auto" ? `auto${result && settings.layout === "auto" ? ` (${result.layout})` : ""}` : l}</option>)}
-        </select></label>
-        <label>Cards <select value={settings.card} onChange={(e) => void setSetting({ card: e.target.value as BoardSettings["card"] }, "Change the cards")}>
+        </select></label>}
+        {!onMap && <label>Cards <select value={settings.card} onChange={(e) => void setSetting({ card: e.target.value as BoardSettings["card"] }, "Change the cards")}>
           {CARDS.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select></label>
+        </select></label>}
         <span className="muted" data-testid="board-stats">
           {data.nodes.length} notes, {data.edges.length} relations{data.capped ? " (the best connected)" : ""}
-          {result ? ` · ${result.score.crossings} crossing${result.score.crossings === 1 ? "" : "s"}, ${result.score.edgeOverlaps} under cards` : ""}
+          {result && !onMap ? ` · ${result.score.crossings} crossing${result.score.crossings === 1 ? "" : "s"}, ${result.score.edgeOverlaps} under cards` : ""}
           {data.at !== null ? ` · ${settings.time ? "frozen at" : "in"} ${year(data.at)}` : " · timeless"}
         </span>
         <div className="spacer" />
-        <button onClick={() => { fresh.current = true; chosen.current = null; setNonce((x) => x + 1); }} title="Lay the board out again from scratch (pinned cards stay)">Re-layout</button>
+        {!onMap && <><button onClick={() => { fresh.current = true; chosen.current = null; setNonce((x) => x + 1); }} title="Lay the board out again from scratch (pinned cards stay)">Re-layout</button>
         <button disabled={!pinCount} onClick={() => void writePins({}, "Unpin every card")} title="Unpin every card">Unpin all{pinCount ? ` (${pinCount})` : ""}</button>
-        <button onClick={fit}>Fit</button>
+        <button onClick={fit}>Fit</button></>}
         {!saved && <button onClick={() => void saveAsBoard()} title="Save these settings as a board note in Boards/">Save as board</button>}
       </div>
       <div className="bv-body">
@@ -498,7 +507,7 @@ export function BoardView(p: Props) {
               ))}
             </div>
           ))}
-          {(data.family || settings.layout === "family") && (
+          {!onMap && (data.family || settings.layout === "family") && (
             <div className="bv-family" data-testid="board-family">
               <h4>Family</h4>
               <label className="chk" title="Keep the dead, and marriages that have ended, at the board's date"><input type="checkbox" checked={settings.past} onChange={(e) => void setSetting({ past: e.target.checked }, "Keep the past")} data-testid="board-past" /> The dead and the past</label>
@@ -533,11 +542,16 @@ export function BoardView(p: Props) {
           <label className="chk"><input type="checkbox" checked={settings.placeholders} onChange={(e) => void setSetting({ placeholders: e.target.checked }, "Placeholders")} /> People without notes</label>
           <label className="chk"><input type="checkbox" checked={settings.isolated} onChange={(e) => void setSetting({ isolated: e.target.checked }, "Unrelated notes")} /> Unrelated notes</label>
           <label className="chk" title="Notes that don't exist at the date stay, faded"><input type="checkbox" checked={settings.ghosts} onChange={(e) => void setSetting({ ghosts: e.target.checked }, "Ghosts")} /> Ghosts</label>
-          <label className="chk" title="Network layout: allies closer, enemies further apart"><input type="checkbox" checked={settings.valencePull} onChange={(e) => void setSetting({ valencePull: e.target.checked }, "Pull allies together")} /> Pull allies together</label>
+          {onMap && <>
+            <label className="chk" title="Select a faction, ruler or realm: every territory is coloured by how its rulers stand to it"><input type="checkbox" checked={settings.tint} onChange={(e) => void setSetting({ tint: e.target.checked }, "Tint territories")} data-testid="board-tint" /> Tint territories</label>
+            <label className="chk" title="With many lines, those that run the same way are drawn as one trunk"><input type="checkbox" checked={settings.bundle} onChange={(e) => void setSetting({ bundle: e.target.checked }, "Bundle lines")} /> Bundle many lines</label>
+          </>}
+          {!onMap && <label className="chk" title="Network layout: allies closer, enemies further apart"><input type="checkbox" checked={settings.valencePull} onChange={(e) => void setSetting({ valencePull: e.target.checked }, "Pull allies together")} /> Pull allies together</label>}
           {note && <div className="muted small bv-help">Settings are this board's note properties; pins are in its <code>.board.json</code>.</div>}
         </aside>
         <div className="graph-wrap">
-          <svg ref={svg} className="bv-svg" onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} role="img" aria-label={`Relation board: ${title}`}>
+          {onMap && <BoardMap vault={vault} version={p.version} settings={settings} data={data} selected={p.selected} onSelect={p.onSelect} run={p.run} onPlace={p.onPlace} />}
+          <svg ref={svg} className="bv-svg" style={onMap ? { display: "none" } : undefined} onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} role="img" aria-label={`Relation board: ${title}`}>
             <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
               {ticks.length > 0 && (
                 <g className="bv-ticks">
@@ -570,7 +584,7 @@ export function BoardView(p: Props) {
               {hoverEdge.secret && <span className="gm">GM</span>}
             </div>
           )}
-          {!hoverEdge && hover && nodeById.get(hover) && (
+          {!onMap && !hoverEdge && hover && nodeById.get(hover) && (
             <div className="graph-hover">{nodeById.get(hover)!.title} <span className="muted">{nodeById.get(hover)!.subtitle}</span></div>
           )}
         </div>

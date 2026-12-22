@@ -31,7 +31,7 @@ Date: 2026-12-21. Scope (from [RELATIONS.md §14](RELATIONS.md#14-roadmap)):
 - **3 story notes** in `History/Preia/` (The Tamerian Tragedy, Keep the Bloodline Pure, Betrayal):
   - They are `event`s with the people in the group as `participants`.
   - Each text's "In reality…" part is put in a GM-only callout.
-- **House Dorofei's heads:** `leader` is Rodion, then `leader@1328` Erast, `@1341` Mitya, `@1355` Vanya, `@1369` Anatoliy and `@1374` Aleks.
+- **House Dorofei's heads:** `leader@1269` is Rodion (his birth year, as a placeholder: corrected in R4, a plain `leader` never applied), then `leader@1328` Erast, `@1341` Mitya, `@1355` Vanya, `@1369` Anatoliy and `@1374` Aleks.
   - **This is inferred.** The canvas only marks the six with 👑. I assumed each succeeded at the previous head's death. Fix the years if the story says otherwise.
 - **`Boards/Preia Family Tree.md`:**
   - scope `type = character and tag:preia`;
