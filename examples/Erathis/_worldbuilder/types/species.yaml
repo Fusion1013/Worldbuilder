@@ -6,4 +6,5 @@ fields:
   found-in: { type: where, multiple: true }
   not-found-in: { type: where, multiple: true }
   abundance: { type: enum, values-from: abundance }
+  seasons: { type: enum, values-from: seasons, multiple: true }
 locality: { section: life, group-by: kind }

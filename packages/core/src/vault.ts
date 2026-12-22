@@ -22,7 +22,7 @@ import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Voca
 import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
 import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
 import { NOT_NEEDED, parseWorkbench, WORKBENCH_PATH, type WorkbenchSettings } from "./workbench/settings.ts";
-import { compileWhere, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, splitClause } from "./where.ts";
+import { compileWhere, distributionNotes, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, SEASONS, seasonsQuery, splitClause } from "./where.ts";
 
 /** Where Calendarium (and its predecessor, Fantasy Calendar) keep their settings. */
 export const CALENDARIUM_PATHS = [".obsidian/plugins/calendarium/data.json", ".obsidian/plugins/fantasy-calendar/data.json"];
@@ -64,7 +64,7 @@ export interface ScenarioInfo {
 }
 export interface HistoryIssue {
   note: NoteRecord;
-  kind: "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session";
+  kind: "season" | "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session";
   text: string;
   related?: VaultPath;
   /** A one-click fix: set this key to this value. */
@@ -843,6 +843,8 @@ export class Vault {
       const who = targets(n.data.travelers);
       if (who.length && Number.isFinite(nt.to)) journeys.push({ n, who, from: nt.from, to: nt.to });
     }
+    // season names a calendar change left behind
+    for (const n of distributionNotes(this)) for (const h of this.seasonHints(n)) out.push({ note: n, kind: "season", text: h.message });
     // scenarios: broken links, warnings, travelers in scenarios, armies late for their battles
     for (const r of this.scenarios()) {
       for (const w of r.warnings) out.push({ note: r.note, kind: "scenario", text: `${r.path}: ${w}` });
@@ -908,6 +910,24 @@ export class Vault {
     return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n)];
   }
 
+  /** Seasons and months in a note's distribution that the calendar doesn't have. */
+  private seasonHints(n: NoteRecord): Hint[] {
+    const out: Hint[] = [];
+    if (!Object.keys(n.data).some((k) => k.split("@")[0] === FOUND_IN)) return out;
+    for (const [key, v] of Object.entries(n.data)) {
+      const base = key.split("@")[0];
+      if (base !== SEASONS && base !== FOUND_IN && base !== NOT_FOUND_IN) continue;
+      const xs = (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === "string" && !!x.trim());
+      if (!xs.length) continue;
+      for (const src of base === SEASONS ? [seasonsQuery(xs)] : xs.map((x) => splitClause(x).src)) {
+        const q = compileWhere(src, this);
+        if (q.ok) for (const w of q.timeWarnings) out.push({ key, message: `${key}: ${w}` });
+        else if (base === SEASONS) out.push({ key, message: `${key}: ${q.error}` });
+      }
+    }
+    return out;
+  }
+
   /** Where-queries in found-in / not-found-in (and `where` fields) that don't compile, or use unknown values. */
   whereHints(n: NoteRecord): Hint[] {
     const out: Hint[] = [];
@@ -926,6 +946,7 @@ export class Vault {
         else for (const w of q.warnings) out.push({ key: k, message: `${base}: ${w}` });
       }
     }
+    for (const { key, message } of this.seasonHints(n)) if (key.split("@")[0] === SEASONS) out.push({ key, message });
     return out;
   }
 

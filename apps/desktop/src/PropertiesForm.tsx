@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
+import { useFastPlay } from "./timeui.ts";
 import { compileWhere, FOUND_IN, formatArea, NOT_FOUND_IN, rangeOf, rangeRegions, splitClause } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
@@ -135,6 +136,21 @@ export function PropertyInput({ vault, note, k, value, field, cursor, disabled, 
   let input: React.ReactNode;
   switch (kind) {
     case "enum":
+      if (field?.multiple) {
+        const on = (Array.isArray(value) ? value : value === undefined || value === null || value === "" ? [] : [value]).map(String);
+        const is = (v: string) => on.some((x) => x.toLowerCase() === v.toLowerCase());
+        const known = field.values ?? [];
+        const toggle = (v: string) => { const next = is(v) ? on.filter((x) => x.toLowerCase() !== v.toLowerCase()) : [...on, v]; if (next.length) set(next); else del(); };
+        input = (
+          <div className="enum-chips" role="group" aria-label={k}>
+            {[...known, ...on.filter((x) => !known.some((v) => v.toLowerCase() === x.toLowerCase()))].map((v) => (
+              <button key={v} className={"chip" + (is(v) ? " active" : "")} aria-pressed={is(v)} disabled={disabled} onClick={() => toggle(v)}>{v}</button>
+            ))}
+            {!known.length && !on.length && <span className="muted">{field.valuesFrom === "seasons" ? "The calendar has no seasons" : "No values yet"}</span>}
+          </div>
+        );
+        break;
+      }
       input = (
         <select value={String(value ?? "")} disabled={disabled} aria-label={k} onChange={(e) => set(e.target.value || null)}>
           <option value="">—</option>
@@ -264,7 +280,7 @@ function HistoryRow({ k, date, value, words, now, disabled, onDate, onValue, onD
 
 // ---------- where fields (GEOGRAPHY.md §7.2) ----------
 
-const WHERE_WORDS = ["within", "of", "and", "or", "not", "has", "is", "in", "ruled-by", "range", "landmass", "island-size", "on", "any", "space",
+const WHERE_WORDS = ["within", "of", "and", "or", "not", "has", "is", "in", "ruled-by", "range", "landmass", "island-size", "on", "any", "space", "season", "month",
   "land", "water", "sea", "lake", "coast", "island", "mainland", "river", "road"];
 
 /** Completions for the word being typed: note titles after [[, an attribute's values after "attr is", else terms. */
@@ -279,6 +295,12 @@ function whereSuggestions(vault: Vault, before: string): { from: number; items: 
   const w = /[\w-]*$/.exec(before)![0];
   const val = /([\w-]+)\s+(?:is|=|!=|<=|>=|<|>)\s*[\w-]*$/.exec(before) ?? /([\w-]+)\s+in\s*\(([^)]*,)?\s*[\w-]*$/.exec(before);
   const voc = vault.environment;
+  if (val && (val[1] === "season" || val[1] === "month")) {
+    const cal = vault.calendars.default.def, q = w.toLowerCase();
+    const items = (val[1] === "season" ? cal.seasons ?? [] : cal.months).map((x) => x.name).filter((x) => x.toLowerCase().startsWith(q) && x !== w).slice(0, 8)
+      .map((x) => ({ label: x, insert: /^[\w-]+$/.test(x) ? x : `"${x}"` }));
+    return items.length ? { from: before.length - w.length, items } : null;
+  }
   if (val && voc.attributes.has(val[1])) {
     const def = voc.attributes.get(val[1])!;
     const items = def.values.filter((x) => x.startsWith(w) && x !== w).slice(0, 8).map((x) => ({ label: x, insert: x }));
@@ -347,8 +369,9 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
     if (!xs.length) { if (!ghost) onDelete(k); return; }
     onSet(k, xs.length === 1 && !Array.isArray(value) ? xs[0] : multiple ? xs : xs[0]);
   };
+  const yearRound = useFastPlay();
   const isRange = k === FOUND_IN && !ghost && mapSpace;
-  const range = useMemo(() => (isRange ? rangeOf(vault, note.path, mapSpace!, cursor) : null), [isRange, vault, version, note.path, mapSpace, cursor]);
+  const range = useMemo(() => (isRange ? rangeOf(vault, note.path, mapSpace!, cursor, { yearRound }) : null), [isRange, vault, version, note.path, mapSpace, cursor, yearRound]);
   const regions = useMemo(() => (range && mapSpace ? rangeRegions(vault, range, mapSpace, cursor).slice(0, 4) : []), [range, vault, mapSpace, cursor]);
   const shown = !!ranges?.includes(note.path);
   const units = mapSpace ? vault.spaceDef(mapSpace).units ?? "" : "";
@@ -446,7 +469,7 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
       : f.valuesFrom ?? (!f.values?.length && (f.attribute || f.provides) ? f.attribute ?? f.name : undefined);
     if (f && from) {
       const voc = vault.environment;
-      f = { ...f, values: from === "abundance" ? voc.abundance : voc.attributes.get(from)?.values ?? f.values };
+      f = { ...f, values: from === "abundance" ? voc.abundance : from === "seasons" ? (vault.calendars.default.def.seasons ?? []).map((s) => s.name) : voc.attributes.get(from)?.values ?? f.values };
     }
     return <TextRow key={k} {...common} field={f} {...extras} />;
   };

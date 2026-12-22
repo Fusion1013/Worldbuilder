@@ -9,6 +9,8 @@
  * Everything here is pure given the vault's state: the same code serves the inspector, the player
  * view and the tests. A player vault (secrets already removed) also drops secret attributes.
  */
+import { seasonAt, type YearPoint } from "./almanac/seasons.ts";
+import type { SeasonDef } from "./calendar.ts";
 import { distToLine, inShape, shapeArea, union, type MultiPoly, type Pt, type Shape } from "./geometry.ts";
 import { ENV_PREFIX, knownValue, suggestValue, valueDepth, type AttributeDef } from "./environment.ts";
 import type { NoteRecord, VaultPath } from "./types.ts";
@@ -64,6 +66,12 @@ export interface Locality {
   river?: { note: VaultPath; distance: number };
   road?: { note: VaultPath; distance: number };
   latitude?: number;
+  /** South of the equator (when the space, or the one it sits in, has one). */
+  south?: boolean;
+  /** The season here at `time` (none when timeless, or when the calendar has no seasons). */
+  season?: SeasonDef;
+  /** The time of year being tried, for season and month terms with no date set. */
+  when?: YearPoint;
   /** The anchor's locality in the parent space, for a nested space. */
   parent?: Locality;
 }
@@ -226,6 +234,8 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
   const sd = vault.spaceDef(space);
   if (sd.equator !== undefined && sd.poleDistance) loc.latitude = Math.max(-90, Math.min(90, ((sd.equator - p[1]) / sd.poleDistance) * 90));
 
+  if (sd.equator !== undefined) loc.south = p[1] > sd.equator;
+
   // regions, smallest first, with their ruler then
   for (const z of inside) {
     if (z.kind !== "region") continue;
@@ -253,9 +263,12 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
       if (!loc.landmass && par.landmass) loc.landmass = { ...par.landmass, via: par.landmass.via ?? parentSpace };
       if (!loc.water && par.water && loc.surface?.value === "water") loc.water = { ...par.water, via: par.water.via ?? parentSpace };
       if (loc.latitude === undefined && par.latitude !== undefined) loc.latitude = par.latitude;
+      if (loc.south === undefined && par.south !== undefined) loc.south = par.south;
       for (const r of par.regions) loc.regions.push({ ...r, via: r.via ?? parentSpace });
     }
   }
+
+  if (depth === 0 && t !== null) loc.season = seasonAt(vault.calendars.default, t, loc.south);
 
   // world-wide defaults last
   if (depth === 0) for (const [attr, v] of Object.entries(voc.defaults)) if (!loc.attrs.has(attr)) loc.attrs.set(attr, { value: v, source: { kind: "default" } });

@@ -35,7 +35,7 @@ export interface FieldDef {
   provides?: boolean;
   /** Several values (a `where` field: a list of clauses). */
   multiple?: boolean;
-  /** Enum values from the vocabulary: an attribute's taxonomy, or `abundance`. */
+  /** Enum values from the vocabulary: an attribute's taxonomy, `abundance`, or the calendar's `seasons`. */
   valuesFrom?: string;
 }
 
@@ -274,7 +274,7 @@ export function validateNote(n: NoteRecord, schemas: SchemaSet, typeOf: (target:
     switch (f.type) {
       case "number": if (typeof v !== "number") bad(`${f.name} should be a number`); break;
       case "bool": if (typeof v !== "boolean") bad(`${f.name} should be true or false`); break;
-      case "enum": if (f.values?.length && !f.values.includes(String(v))) bad(`${f.name} should be one of: ${f.values.join(", ")}`); break;
+      case "enum": if (f.values?.length && !(f.multiple && Array.isArray(v) ? v : [v]).every((x) => f.values!.includes(String(x)))) bad(`${f.name} should be one of: ${f.values.join(", ")}`); break;
       case "link": checkLink(v); break;
       case "links": (Array.isArray(v) ? v : [v]).forEach(checkLink); break;
       case "coords": if (!Array.isArray(v) || v.length !== 2 || !v.every((x) => typeof x === "number")) bad(`${f.name} should be two numbers, like [120, 340]`); break;
@@ -349,7 +349,7 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
     set([...base, "temporal"], f.temporal);
     set([...base, "attribute"], f.attribute);
     set([...base, "provides"], f.provides || undefined);
-    set([...base, "multiple"], f.type === "where" && f.multiple ? true : undefined);
+    set([...base, "multiple"], (f.type === "where" || f.type === "enum") && f.multiple ? true : undefined);
     set([...base, "values-from"], f.type === "enum" ? f.valuesFrom : undefined);
     const fn = doc.getIn(base);
     if (isMap(fn)) fn.flow = true;   // one line per field reads best
@@ -643,6 +643,7 @@ fields:
   found-in: { type: where, multiple: true }
   not-found-in: { type: where, multiple: true }
   abundance: { type: enum, values-from: abundance }
+  seasons: { type: enum, values-from: seasons, multiple: true }
 locality: { section: life, group-by: kind }
 `,
   resource: `name: Resource
@@ -652,6 +653,7 @@ fields:
   found-in: { type: where, multiple: true }
   not-found-in: { type: where, multiple: true }
   abundance: { type: enum, values-from: abundance }
+  seasons: { type: enum, values-from: seasons, multiple: true }
 locality: { section: resources }
 `,
   hazard: `name: Hazard
@@ -661,6 +663,7 @@ fields:
   found-in: { type: where, multiple: true }
   not-found-in: { type: where, multiple: true }
   abundance: { type: enum, values-from: abundance }
+  seasons: { type: enum, values-from: seasons, multiple: true }
 locality: { section: hazards }
 `,
   lore: `name: Lore

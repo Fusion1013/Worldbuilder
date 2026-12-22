@@ -20,6 +20,11 @@ leap-days:
 eras:
   - { name: First Empire, abbr: FE, to: 561 }
   - { name: Kingdom of Aldor, abbr: AE, from: 562 }
+seasons:
+  - { name: Winter, from: Longnight, color: "#a8c5da" }
+  - { name: Spring, from: Seedtide 15, color: "#8cb369" }
+  - { name: Summer, from: Highsun, color: "#f4a259" }
+  - { name: Autumn, from: Harvest, color: "#bc6c25" }
 moons:
   - { name: Selune, cycle: 29.5, color: "#d8dee9" }
   - { name: Ruin, cycle: 73, shift: 12, color: "#e5484d" }

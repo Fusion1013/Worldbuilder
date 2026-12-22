@@ -1,6 +1,7 @@
 /**
  * Time helpers shared by the time bar, the map and the timeline.
  */
+import { useSyncExternalStore } from "react";
 import type { Cursor, NoteRecord, Precision, Renderer, Vault } from "@worldbuilder/core";
 
 /** How a note is drawn over time: schema renderer, else by what its type extends. */
@@ -60,6 +61,12 @@ export function spanLabel(vault: Vault, n: NoteRecord): string {
   return `${labels?.end ?? "until"} ${fmt(t.end!)}`;
 }
 
+// Playing at a year a second or faster: seasons would only flicker, so ranges show the whole year's.
+let fastPlay = false;
+const fastListeners = new Set<() => void>();
+export function setFastPlay(on: boolean) { if (on !== fastPlay) { fastPlay = on; for (const f of fastListeners) f(); } }
+export const useFastPlay = () => useSyncExternalStore((f) => { fastListeners.add(f); return () => { fastListeners.delete(f); }; }, () => fastPlay);
+
 export const PLAY_RATES: { label: string; days: (year: number) => number }[] = [
   { label: "1 day/s", days: () => 1 },
   { label: "1 week/s", days: () => 7 },
@@ -69,4 +76,4 @@ export const PLAY_RATES: { label: string; days: (year: number) => number }[] = [
   { label: "50 yr/s", days: (y) => y * 50 },
 ];
 
-export type StepUnit = "day" | "month" | "year" | "decade" | "century" | "event";
+export type StepUnit = "day" | "month" | "season" | "year" | "decade" | "century" | "event";

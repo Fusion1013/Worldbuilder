@@ -6,7 +6,7 @@
  * every N years, leap days with interval conditions, eras, moons), so its calendars import cleanly.
  * Ported from the Phase 0 spike, with weekdays now skipping intercalary days as Calendarium does.
  */
-import { parse as parseYaml, parseDocument, isMap } from "yaml";
+import { parse as parseYaml, parseDocument, isCollection, isMap, isSeq, type YAMLMap } from "yaml";
 import { WB_FOLDER } from "./world.ts";
 
 export const CALENDARS_FOLDER = `${WB_FOLDER}/calendars`;
@@ -36,6 +36,9 @@ export interface LeapDayDef {
 export interface EraDef { name: string; abbr?: string; fromYear: number; toYear?: number }
 export interface MoonDef { name: string; cycle: number; shift?: number; color?: string }
 
+/** A season starts on a day (default 1) of a month (an index into months) and lasts until the next one. */
+export interface SeasonDef { name: string; month: number; day?: number; color?: string }
+
 export interface CalendarDef {
   id: string;
   name: string;
@@ -46,6 +49,9 @@ export interface CalendarDef {
   firstWeekday?: number;
   eras?: EraDef[];
   moons?: MoonDef[];
+  seasons?: SeasonDef[];
+  /** South of the equator, the season half a year away. */
+  southernSeasons?: "opposite";
   /** Written after years: "1040 AE". */
   epochName?: string;
   firstYear?: number;
@@ -362,6 +368,22 @@ export const GREGORIAN: CalendarDef = {
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : undefined);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+/** A month by its number (from 1) or its name. */
+function monthIndex(months: MonthDef[], v: unknown): number | undefined {
+  if (typeof v === "number") return Number.isInteger(v) && v >= 1 && v <= months.length ? v - 1 : undefined;
+  const s = str(v)?.toLowerCase();
+  const i = months.findIndex((m) => m.name.toLowerCase() === s);
+  return i >= 0 ? i : undefined;
+}
+/** Where a season starts: "Highsun", or "Seedtide 15". */
+function seasonFrom(months: MonthDef[], v: unknown): { month: number; day?: number } | undefined {
+  const whole = monthIndex(months, v);
+  if (whole !== undefined) return { month: whole };
+  const m = /^(.*\S)\s+(\d+)$/.exec(str(v) ?? "");
+  const month = m ? monthIndex(months, m[1]) : undefined;
+  return month === undefined || Number(m![2]) < 1 ? undefined : { month, day: Number(m![2]) > 1 ? Number(m![2]) : undefined };
+}
+
 /** Read `_worldbuilder/calendars/<id>.yaml`. */
 export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef; errors: string[] } {
   const errors: string[] = [];
@@ -376,15 +398,9 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
     months.push({ name: str(m.name) ?? `Month ${months.length + 1}`, short: str(m.short), length, intercalary: m.intercalary === true || undefined, interval: num(m.every), offset: num(m.offset) });
   }
   if (!months.length) return { errors: [...errors, "needs a list of months"] };
-  const monthIndex = (v: unknown): number | undefined => {
-    if (typeof v === "number") return v >= 1 && v <= months.length ? v - 1 : undefined;
-    const s = str(v)?.toLowerCase();
-    const i = months.findIndex((m) => m.name.toLowerCase() === s);
-    return i >= 0 ? i : undefined;
-  };
   const leapDays: LeapDayDef[] = [];
   for (const l of Array.isArray(raw["leap-days"]) ? raw["leap-days"] : []) {
-    const month = monthIndex(l?.month);
+    const month = monthIndex(months, l?.month);
     if (month === undefined) { errors.push(`leap day: no month "${l?.month}"`); continue; }
     const conditions: LeapCondition[] = [];
     if (num(l.every)) conditions.push({ interval: l.every });
@@ -402,6 +418,15 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
   for (const m of Array.isArray(raw.moons) ? raw.moons : []) {
     if (m && typeof m === "object" && str(m.name) && num(m.cycle)) moons.push({ name: str(m.name)!, cycle: m.cycle, shift: num(m.shift), color: str(m.color) });
   }
+  const seasons: SeasonDef[] = [];
+  for (const s of Array.isArray(raw.seasons) ? raw.seasons : []) {
+    if (!s || typeof s !== "object" || !str(s.name)) { errors.push("each season needs a name and from"); continue; }
+    const from = seasonFrom(months, s.from);
+    if (!from) { errors.push(`season ${s.name}: "${s.from ?? ""}" isn't a month, or a month and day`); continue; }
+    seasons.push({ name: str(s.name)!, ...from, color: str(s.color) });
+  }
+  const south = raw["southern-seasons"];
+  if (south !== undefined && south !== null && south !== "opposite") errors.push('southern-seasons can only be "opposite"');
   const def: CalendarDef = {
     id, name: str(raw.name) ?? id, months,
     leapDays: leapDays.length ? leapDays : undefined,
@@ -409,6 +434,8 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
     firstWeekday: num(raw["first-weekday"]),
     eras: eras.length ? eras : undefined,
     moons: moons.length ? moons : undefined,
+    seasons: seasons.length ? seasons : undefined,
+    southernSeasons: south === "opposite" ? "opposite" : undefined,
     epochName: str(raw["epoch-name"]),
     firstYear: num(raw["first-year"]),
     dayHours: num(raw["day-hours"]),
@@ -421,39 +448,105 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
   return { def, errors };
 }
 
-/** Write a calendar back, editing the existing YAML so comments and unknown keys survive. */
+/** Does the file already say this? (`false` and nothing at all are the same, and so are 5000 and "5000".) */
+function sameValue(old: unknown, v: unknown): boolean {
+  if (v === undefined) return old === undefined || old === null || old === false;
+  if (Array.isArray(v)) return Array.isArray(old) && old.length === v.length && v.every((x, i) => sameValue(old[i], x));
+  return typeof v === "boolean" ? old === v : old !== null && typeof old !== "object" && String(old) === String(v);
+}
+
+/** Write a calendar back, editing the existing YAML so comments and unknown keys survive, also those inside a list's items. */
 export function writeCalendarText(prev: string | null, d: CalendarDef): string {
   const doc = parseDocument(prev ?? "");
   if (!isMap(doc.contents)) doc.contents = doc.createNode({}) as any;
-  const set = (path: (string | number)[], v: unknown) => {
-    if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) { if (doc.hasIn(path)) doc.deleteIn(path); }
-    else doc.setIn(path, v);
+  const set = (path: string[], v: unknown) => {
+    if (v === "" || (Array.isArray(v) && !v.length)) v = undefined;
+    const old = doc.getIn(path);
+    if (sameValue(isCollection(old) ? old.toJS(doc) : old, v)) return;
+    if (v === undefined) doc.deleteIn(path); else doc.setIn(path, v);
   };
   set(["name"], d.name);
   set(["epoch-name"], d.epochName);
   set(["first-year"], d.firstYear);
-  set(["weekdays"], d.weekdays?.length ? d.weekdays : undefined);
+  set(["weekdays"], d.weekdays);
   set(["first-weekday"], d.firstWeekday || undefined);
-  const flowList = (key: string, items: Record<string, unknown>[]) => {
+  /**
+   * A list of named things. Each keeps the item it had, found by name; a renamed one is the item in
+   * the same place whose name is gone. `same` says when a value that looks different isn't.
+   */
+  const list = (key: string, items: Record<string, unknown>[], same: (k: string, old: unknown, i: number) => boolean = () => false) => {
     if (!items.length) { set([key], undefined); return; }
-    const node = doc.createNode(items.map((o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== false))));
-    for (const it of (node as any).items) it.flow = true;
-    doc.setIn([key], node);
+    const cur = doc.get(key);
+    const seq = isSeq(cur) ? cur : null;
+    const old = (seq?.items ?? []).map((node) => (isMap(node) ? node : null));
+    const nameOf = (m: YAMLMap | null | undefined) => (m ? String(m.get("name") ?? "") : undefined);
+    const used = new Set<number>(), from: number[] = items.map(() => -1);
+    const take = (i: number, k: number) => { from[i] = k; used.add(k); };
+    items.forEach((it, i) => { if (nameOf(old[i]) === String(it.name)) take(i, i); });
+    items.forEach((it, i) => { if (from[i] < 0) { const k = old.findIndex((m, k) => !!m && !used.has(k) && nameOf(m) === String(it.name)); if (k >= 0) take(i, k); } });
+    items.forEach((_, i) => { if (from[i] < 0 && old[i] && !used.has(i)) take(i, i); });
+    const flow = old.find((m) => m)?.flow ?? true;
+    const nodes = items.map((it, i) => {
+      const m = old[from[i]];
+      if (!m) {
+        const n = doc.createNode(Object.fromEntries(Object.entries(it).filter(([, v]) => v !== undefined && v !== false)));
+        (n as YAMLMap).flow = flow;
+        return n;
+      }
+      for (const [k, v] of Object.entries(it)) {
+        const o = m.get(k);
+        if (sameValue(o, v) || same(k, o, i)) continue;
+        if (v === undefined) m.delete(k); else m.set(k, v);
+      }
+      return m;
+    });
+    if (seq) seq.items = nodes; else doc.set(key, doc.createNode(nodes));
   };
-  flowList("months", d.months.map((m) => ({ name: m.name, short: m.short, days: m.length, intercalary: m.intercalary || undefined, every: m.interval, offset: m.offset })));
-  flowList("leap-days", (d.leapDays ?? []).map((l) => {
+  // a month's days may be written as `length`
+  const months = doc.get("months"), lengths = isSeq(months) && months.items.some((m) => isMap(m) && m.has("length"));
+  if (lengths) for (const m of months.items) if (isMap(m) && m.has("length")) { if (!m.has("days")) m.set("days", m.get("length")); m.delete("length"); }
+  list("months", d.months.map((m) => ({ name: m.name, short: m.short, days: m.length, intercalary: m.intercalary || undefined, every: m.interval, offset: m.offset })));
+  list("leap-days", (d.leapDays ?? []).map((l) => {
     const inc = l.conditions.filter((c) => !c.exclusive).map((c) => c.interval).sort((a, b) => a - b);
     const exc = l.conditions.find((c) => c.exclusive)?.interval;
     return { name: l.name, month: d.months[l.month]?.name ?? l.month + 1, every: inc[0], "except-every": exc, "but-every": inc[1], offset: l.offset, intercalary: l.intercalary || undefined };
-  }));
-  flowList("eras", (d.eras ?? []).map((e) => ({ name: e.name, abbr: e.abbr, from: e.fromYear > -1e8 ? e.fromYear : undefined, to: e.toYear })));
-  flowList("moons", (d.moons ?? []).map((m) => ({ name: m.name, cycle: m.cycle, shift: m.shift, color: m.color })));
+  }), (k, old, i) => k === "month" && (old === d.leapDays![i].month + 1 || (typeof old === "string" && old.trim().toLowerCase() === d.months[d.leapDays![i].month]?.name.toLowerCase())));
+  list("eras", (d.eras ?? []).map((e) => ({ name: e.name, abbr: e.abbr, from: e.fromYear > -1e8 ? e.fromYear : undefined, to: e.toYear })));
+  list("moons", (d.moons ?? []).map((m) => ({ name: m.name, cycle: m.cycle, shift: m.shift, color: m.color })));
+  list("seasons", (d.seasons ?? []).map((s) => ({ name: s.name, from: `${d.months[s.month]?.name ?? s.month + 1}${(s.day ?? 1) > 1 ? ` ${s.day}` : ""}`, color: s.color })),
+    (k, old, i) => { const s = d.seasons![i], was = k === "from" ? seasonFrom(d.months, old) : undefined; return !!was && was.month === s.month && (was.day ?? 1) === (s.day ?? 1); });
+  set(["southern-seasons"], d.southernSeasons);
   set(["day-hours"], d.dayHours);
   set(["epoch-offset"], d.aligns ? undefined : d.epochOffset || undefined);
-  if (d.aligns) set(["aligns"], { date: d.aligns.date, default: d.aligns.default }); else set(["aligns"], undefined);
-  const al = doc.getIn(["aligns"]);
-  if (isMap(al)) al.flow = true;
+  const al = doc.get("aligns", true);
+  if (!d.aligns) set(["aligns"], undefined);
+  else if (isMap(al)) { set(["aligns", "date"], d.aligns.date); set(["aligns", "default"], d.aligns.default); }
+  else { const n = doc.createNode({ date: d.aligns.date, default: d.aligns.default }) as YAMLMap; n.flow = true; doc.set("aligns", n); }
   set(["imported-from"], d.importedFrom);
   set(["import-hash"], d.importHash);
   return doc.toString({ lineWidth: 0 });
+}
+
+/**
+ * A calendar brought up to date from Calendarium: its months, week, leap days, eras and moons come
+ * from there, and what Calendarium doesn't have (seasons, the epoch, hours, eras' abbreviations, alignment) stays.
+ */
+export function mergeCalendarium(cur: CalendarDef, src: CalendarDef, hash: string): CalendarDef {
+  const was = <T extends { name: string }>(xs: T[] | undefined, name: string) => xs?.find((x) => x.name === name);
+  // seasons stay on their month: the one with its name, else (renamed) the one in its place
+  const monthNow = (m: number) => { const k = src.months.findIndex((x) => x.name === cur.months[m]?.name); return k >= 0 ? k : Math.min(m, src.months.length - 1); };
+  return {
+    ...cur,
+    seasons: cur.seasons?.map((s) => ({ ...s, month: monthNow(s.month) })),
+    name: src.name,
+    months: src.months.map((m) => ({ ...m, short: m.short ?? was(cur.months, m.name)?.short })),
+    leapDays: src.leapDays,
+    weekdays: src.weekdays,
+    firstWeekday: src.firstWeekday ?? cur.firstWeekday,
+    eras: src.eras?.map((e) => ({ ...e, abbr: e.abbr ?? was(cur.eras, e.name)?.abbr })) ?? cur.eras,
+    // no offset in Calendarium: one set here ("Full on") stays
+    moons: src.moons?.map((m) => { const o = was(cur.moons, m.name); return { ...o, ...m, shift: m.shift ?? o?.shift, color: m.color ?? o?.color }; }) ?? cur.moons,
+    importedFrom: src.importedFrom,
+    importHash: hash,
+  };
 }

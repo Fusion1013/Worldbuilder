@@ -15,11 +15,17 @@
  *     shapes) are computed as polygons; the rest are sampled on a grid, but only inside the
  *     region the exact parts allow. The two agree up to the sampling step near borders.
  *
+ * `season` and `month` ask about the time of year, not the place. With no date set they hold where
+ * the whole query holds at *some* time of year: each time of year is tried on its own, so
+ * `season = summer and season = winter` still holds nowhere.
+ *
  * A **distribution** is a note's `found-in` (a query, or a list of them, each optionally
- * prefixed with an abundance like `[rare]`), minus its `not-found-in`, plus its own area shape.
+ * prefixed with an abundance like `[rare]`), minus its `not-found-in`, plus its own area shape,
+ * and all of it only in its `seasons`, if it lists any.
  */
 import { compileQuery, KEYWORDS, lex, parseBoolean, QueryError, TokStream, type Predicate, type Tok } from "./query.ts";
 import { difference, inShape, intersection, shapeArea, strokeArea, union, type Line, type MultiPoly, type Pt, type Shape } from "./geometry.ts";
+import { yearPointAt, yearPointId, yearPoints, type YearPoint } from "./almanac/seasons.ts";
 import { compareValues, isAValue, knownValue, suggestValue } from "./environment.ts";
 import { resolveLocality, shapeDist, zoneIndex, zoneValues, type Locality, type ZoneEntry } from "./locality.ts";
 import type { Cursor } from "./time.ts";
@@ -33,6 +39,8 @@ export interface RegionCtx {
   vault: Vault;
   space: string;
   t: Cursor;
+  /** The time of year being tried, when that isn't simply the one at `t`. */
+  when?: YearPoint;
   /** The space's extent as a polygon (null: unknown, so nothing can be sampled). */
   universe: MultiPoly | null;
   /** Sampling grid step, in space units. */
@@ -41,6 +49,8 @@ export interface RegionCtx {
   /** Set when any part had to be sampled. */
   sampled: boolean;
 }
+
+type Answer = (w: YearPoint) => string;
 
 interface WNode {
   test(l: Locality): boolean;
@@ -51,7 +61,17 @@ interface WNode {
 }
 
 export type WhereQuery =
-  | { ok: true; src: string; node: WNode; warnings: string[]; deps: VaultPath[]; attrs: string[] }
+  | {
+    ok: true; src: string; node: WNode; warnings: string[]; deps: VaultPath[]; attrs: string[];
+    /** What its season and month terms answer at a time of year (it changes only when one of these does). */
+    timed: Answer[];
+    /** Notes whose range it uses. */
+    ranges: VaultPath[];
+    /** The warnings about seasons and months that the calendar doesn't have. */
+    timeWarnings: string[];
+    /** The times of year to try when no date is set (empty: it doesn't depend on them). */
+    inYear(t: Cursor): YearPoint[];
+  }
   | { ok: false; src: string; error: string; at: number };
 
 // ---------- geometry helpers ----------
@@ -65,7 +85,7 @@ function polysBox(mp: MultiPoly): [number, number, number, number] | null {
 }
 const inMulti = (p: Pt, mp: MultiPoly) => inShape(p, { kind: "area", polys: mp });
 const clip = (a: MultiPoly, within: MultiPoly | null) => (within ? intersection(a, within) : a);
-const and2 = (a: MultiPoly | null, b: MultiPoly): MultiPoly => (a ? intersection(a, b) : b);
+const and2 = (a: MultiPoly | null, b: MultiPoly): MultiPoly => (a && a !== b ? intersection(a, b) : b);
 const areaOf = (mp: MultiPoly) => shapeArea({ kind: "area", polys: mp });
 
 /** Buffers built from circles get slow on long outlines; above this many circles, sample instead. */
@@ -96,10 +116,10 @@ function universeOf(vault: Vault, space: string, t: Cursor): MultiPoly | null {
   return rect(Math.min(...zs.map((z) => z.bbox[0])), Math.min(...zs.map((z) => z.bbox[1])), Math.max(...zs.map((z) => z.bbox[2])), Math.max(...zs.map((z) => z.bbox[3])));
 }
 
-export function regionCtx(vault: Vault, space: string, t: Cursor, step?: number): RegionCtx {
+export function regionCtx(vault: Vault, space: string, t: Cursor, step?: number, when?: YearPoint): RegionCtx {
   const universe = universeOf(vault, space, t);
   const b = universe ? polysBox(universe) : null;
-  return { vault, space, t, universe, step: step ?? (b ? Math.max(b[2] - b[0], b[3] - b[1]) / 256 : 1), memo: new Map(), sampled: false };
+  return { vault, space, t, when, universe, step: step ?? (b ? Math.max(b[2] - b[0], b[3] - b[1]) / 256 : 1), memo: new Map(), sampled: false };
 }
 
 /** At most this many points per sampled part; the step grows to stay under it. */
@@ -129,7 +149,7 @@ function sample(ec: RegionCtx, area: MultiPoly | null, test: (l: Locality) => bo
         if (inMulti(p, where)) {
           const key = `${p[0]},${p[1]}`;
           let l = ec.memo.get(key);
-          if (!l) { l = resolveLocality(ec.vault, ec.space, p, ec.t); ec.memo.set(key, l); }
+          if (!l) { l = resolveLocality(ec.vault, ec.space, p, ec.t); l.when = ec.when; ec.memo.set(key, l); }
           hit = test(l);
         }
       }
@@ -202,8 +222,6 @@ function toSpaceUnits(vault: Vault, space: string, d: { v: number; unit?: string
 
 const FLAGS = ["land", "water", "sea", "lake", "coast", "island", "mainland", "river", "road"];
 const LATER: Record<string, string> = {
-  season: "season terms come with calendar seasons (GEOGRAPHY.md §9.7), which aren't built yet",
-  month: "month terms come with calendar seasons (GEOGRAPHY.md §9.7), which aren't built yet",
   cell: "cell terms aren't supported yet; use within [[…]] or a zone",
 };
 const TIME_WORDS = new Set(["active", "between", "during", "before", "after"]);
@@ -236,6 +254,7 @@ export function compileWhere(src: string, vault: Vault): WhereQuery {
 function compileFresh(src: string, vault: Vault): WhereQuery {
   const voc = vault.environment;
   const warnings: string[] = [], deps = new Set<VaultPath>(), attrs = new Set<string>();
+  const timed: Answer[] = [], ranges = new Set<VaultPath>(), timeWarnings: string[] = [];
   let toks: Tok[];
   try { toks = lex(src); } catch (e) { return { ok: false, src, error: (e as Error).message, at: (e as QueryError).at ?? 0 }; }
   if (!toks.length) return { ok: false, src, error: "the query is empty", at: 0 };
@@ -396,6 +415,51 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     },
     (ec) => { const g = geomIn(ec, path); if (!g) return null; return Array.isArray(g) && typeof g[0] === "number" ? grow([g[0] as number, g[1] as number, g[0] as number, g[1] as number], d(ec)) : grow(shapeBox(g as Shape), d(ec)); });
 
+  // ----- time of year -----
+  /** Holds everywhere or nowhere at a time of year; with opposite seasons, that can differ across the equator. */
+  const yearNode = (pred: (w: YearPoint, south: boolean) => boolean): WNode => {
+    const cal = vault.calendars.default;
+    timed.push((w) => `${Number(pred(w, false))}${Number(pred(w, true))}`);
+    const holds = (when: YearPoint | undefined, t: Cursor, south: boolean) => { const w = when ?? (t === null ? undefined : yearPointAt(cal, t)); return !!w && pred(w, south); };
+    const test = (l: Locality) => holds(l.when, l.time, !!l.south);
+    /** The answer for the whole space, or null when it differs inside it. */
+    const whole = (ec: RegionCtx): boolean | null => {
+      const n = holds(ec.when, ec.t, false);
+      if (n === holds(ec.when, ec.t, true)) return n;
+      for (let s: string | undefined = ec.space, i = 0; s && i < 20; s = vault.spaceDef(s).parent, i++) if (vault.spaceDef(s).equator !== undefined) return null;
+      return n;
+    };
+    return {
+      test,
+      exact: (ec) => { const a = whole(ec); return a === false || (!!ec.universe && (a === true || vault.spaceDef(ec.space).equator !== undefined)); },
+      region(ec, within) {
+        const a = whole(ec);
+        if (a !== null) return a ? within ?? ec.universe ?? [] : [];
+        const eq = vault.spaceDef(ec.space).equator, b = ec.universe && polysBox(ec.universe);
+        if (eq === undefined || !b) return sample(ec, within, test);
+        const y0 = holds(ec.when, ec.t, true) ? Math.max(eq, b[1]) : b[1], y1 = holds(ec.when, ec.t, false) ? Math.min(eq, b[3]) : b[3];
+        return y1 > y0 ? clip(rect(b[0], y0, b[2], y1), within) : [];
+      },
+    };
+  };
+  const yearTerm = (what: "season" | "month", t: Tok): WNode => {
+    const cal = vault.calendars.default, months = cal.def.months, seasons = cal.def.seasons ?? [];
+    const example = what === "season" ? `season = ${quoteValue(seasons[0]?.name ?? "winter")}` : `month = ${quoteValue(months[0].name)}`;
+    if (what === "season" && !seasons.length) return fail(`${cal.name} has no seasons yet; add them in Calendars`, t);
+    const k = ts.next();
+    const op = k?.k === "op" ? k.v : k?.k === "word" ? k.v.toLowerCase() : "";
+    if (!["=", "!=", "is", "in"].includes(op)) return fail(`${what} takes =, != or in, like ${example}`, k ?? t);
+    const wanted = new Set<string | number>();
+    for (const v of op === "in" ? list() : [value()]) {
+      const s = String(v).toLowerCase();
+      const m = months.findIndex((x, i) => (typeof v === "number" ? i + 1 === v : x.name.toLowerCase() === s || x.short?.toLowerCase() === s));
+      if (what === "season" ? seasons.some((x) => x.name.toLowerCase() === s) : m >= 0) { wanted.add(what === "season" ? s : m); continue; }
+      const near = closest(String(v), (what === "season" ? seasons : months).map((x) => x.name));
+      timeWarnings.push(`"${v}" isn't a ${what} of ${cal.name}${near ? `; did you mean ${near}?` : ""}`);
+    }
+    return yearNode((w, south) => wanted.has(what === "month" ? w.month : (south ? w.south : w.north)?.name.toLowerCase() ?? "") === (op !== "!="));
+  };
+
   // ----- terms -----
   const term = (): WNode => {
     const t = peek();
@@ -411,6 +475,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     if (LATER[lw]) return fail(LATER[lw], t);
     if (TIME_WORDS.has(lw) && !nextIsCompare()) return fail(`"${w}" doesn't apply to a place: where-queries are tested at the time cursor`, t);
 
+    if (lw === "season" || lw === "month") return yearTerm(lw, t);
     if (lw === "has") {
       const k = ts.next();
       if (k?.k !== "word" && k?.k !== "str") return fail("has needs an attribute, like has rainfall", k);
@@ -459,6 +524,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
         const inner = ts.group("any");
         const check = compileQuery(inner, vault.queryContext(null));
         if (!check.ok) return fail(`any(…): ${check.error}`, tgt);
+        if (/\b(here|in-range)\b/.test(inner)) timed.push(yearPointId);   // these can ask about the time of year too
         const matching = (space: string, at: Cursor): Pt[] => {
           const q = compileQuery(inner, vault.queryContext(at));
           if (!q.ok) return [];
@@ -478,10 +544,11 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     }
     if (lw === "range" && !nextIsCompare()) {
       const path = note("range");
+      ranges.add(path);
       return {
         test: (l) => !!matchNote(vault, path, l),
         exact: () => true,
-        region: (ec) => rangeOf(vault, path, ec.space, ec.t, { step: ec.step }).polys,
+        region: (ec) => rangeOf(vault, path, ec.space, ec.t, { step: ec.step, when: ec.when }).polys,
       };
     }
     if (lw === "ruled-by" && !nextIsCompare()) {
@@ -559,13 +626,17 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     }
     if (voc.attributes.has(w)) return fail(`${w} needs a comparison, like ${w} is …, or has ${w}`, t);
     for (const [a, def] of voc.attributes) if (def.parents.has(w)) return fail(`"${w}" on its own isn't a term; did you mean ${a} is ${w}?`, t);
-    const s = closest(w, [...FLAGS, ...voc.attributes.keys()]);
+    const s = closest(w, [...FLAGS, "season", "month", ...voc.attributes.keys()]);
     return fail(`"${w}" isn't a where-query term${s ? `; did you mean ${s}?` : ""}`, t);
   };
 
   try {
     const node = parseBoolean<WNode>(ts, term, { and: andNode, or: orNode, not: notNode });
-    return { ok: true, src, node, warnings, deps: [...deps], attrs: [...attrs] };
+    const q = {
+      ok: true as const, src, node, warnings: [...warnings, ...timeWarnings], deps: [...deps], attrs: [...attrs], timed, ranges: [...ranges], timeWarnings,
+      inYear: (t: Cursor) => distinctTimes(vault, queryAnswers(vault, q, t, new Set())),
+    };
+    return q;
   } catch (e) {
     if (e instanceof QueryError) return { ok: false, src, error: e.message, at: e.at };
     throw e;
@@ -609,21 +680,55 @@ function notNode(x: WNode): WNode {
 
 /** Does the compiled query hold at this locality? */
 export function testWhere(q: WhereQuery, l: Locality): boolean {
-  return q.ok && q.node.test(l);
+  if (!q.ok) return false;
+  const times = l.time === null && !l.when ? q.inYear(null) : [];
+  return times.length ? times.some((when) => q.node.test({ ...l, when })) : q.node.test(l);
+}
+
+// ---------- the time of year ----------
+
+/** Everything a query asks about the time of year, also through the ranges it uses. */
+function queryAnswers(vault: Vault, q: WhereQuery, t: Cursor, seen: Set<VaultPath>): Answer[] {
+  return q.ok ? [...q.timed, ...q.ranges.flatMap((p) => rangeAnswers(vault, p, t, seen))] : [];
+}
+/** The same for a note's whole distribution in force at t. */
+function rangeAnswers(vault: Vault, path: VaultPath, t: Cursor, seen = new Set<VaultPath>()): Answer[] {
+  if (seen.has(path)) return [];
+  const c = cacheFor(vault), top = !seen.size, key = `${path}\u0000${bucket(vault, t)}`;
+  const hit = c.answers.get(key);
+  if (hit) return hit;
+  seen.add(path);
+  const n = vault.get(path), d = n && distributionOf(vault, n, t);
+  const out = d ? [...d.clauses.map((x) => x.q), ...d.exclude.map((x) => x.q), ...(d.seasons ? [d.seasons] : [])].flatMap((q) => queryAnswers(vault, q, t, seen)) : [];
+  if (top) { if (c.answers.size > 2000) c.answers.clear(); c.answers.set(key, out); }   // deeper ones may have stopped at a cycle
+  return out;
+}
+/** One time of year for each different set of answers. */
+function distinctTimes(vault: Vault, answers: Answer[]): YearPoint[] {
+  if (!answers.length) return [];
+  const out = new Map<string, YearPoint>();
+  for (const w of yearPoints(vault.calendars.default)) { const k = answers.map((a) => a(w)).join(" "); if (!out.has(k)) out.set(k, w); }
+  return [...out.values()];
 }
 
 /** Where the query holds in `space` at `t`, clipped to the space's extent. */
 export function whereRegion(q: WhereQuery, vault: Vault, space: string, t: Cursor, opts: { step?: number } = {}): { polys: MultiPoly; sampled: boolean } {
   if (!q.ok) return { polys: [], sampled: false };
-  const ec = regionCtx(vault, space, t, opts.step);
-  const r = q.node.region(ec, null);
-  return { polys: ec.universe ? intersection(r, ec.universe) : r, sampled: ec.sampled };
+  const times: (YearPoint | undefined)[] = t === null ? q.inYear(t) : [];
+  const parts = (times.length ? times : [undefined]).map((when) => {
+    const ec = regionCtx(vault, space, t, opts.step, when);
+    const r = q.node.region(ec, null);
+    return { polys: ec.universe ? intersection(r, ec.universe) : r, sampled: ec.sampled };
+  });
+  return parts.length === 1 ? parts[0] : { polys: union(parts.map((p) => p.polys)), sampled: parts.some((p) => p.sampled) };
 }
 
 // ---------- distributions ----------
 
 export const FOUND_IN = "found-in";
 export const NOT_FOUND_IN = "not-found-in";
+/** With `found-in`: only in these seasons. */
+export const SEASONS = "seasons";
 
 export interface DistClause { src: string; abundance: string; q: WhereQuery }
 export interface Distribution {
@@ -633,6 +738,8 @@ export interface Distribution {
   exclude: { src: string; q: WhereQuery }[];
   /** The note's own area, unioned with the clauses' range (at the default abundance). */
   explicit?: { space: string; polys: MultiPoly };
+  /** Its `seasons`, as a query: nothing is found outside them. */
+  seasons?: WhereQuery;
   abundance: string;
 }
 
@@ -655,6 +762,9 @@ export function splitClause(s: string): { abundance?: string; src: string } {
   return m ? { abundance: m[1].trim(), src: m[2] } : { src: s };
 }
 
+/** `seasons: [spring, summer]` as a where-query. */
+export const seasonsQuery = (names: string[]) => `season in (${names.map((s) => `"${s.trim().replace(/"/g, "'")}"`).join(", ")})`;
+
 export function distributionOf(vault: Vault, n: NoteRecord, t: Cursor): Distribution | undefined {
   if (!hasKey(n, FOUND_IN)) return undefined;
   const ab = vault.time.valueAt(n, "abundance", t);
@@ -666,6 +776,8 @@ export function distributionOf(vault: Vault, n: NoteRecord, t: Cursor): Distribu
     d.clauses.push({ src, abundance: a ?? abundance, q: compileWhere(src, vault) });
   }
   for (const src of strings(vault.time.valueAt(n, NOT_FOUND_IN, t))) d.exclude.push({ src, q: compileWhere(src, vault) });
+  const only = strings(vault.time.valueAt(n, SEASONS, t));
+  if (only.length) d.seasons = compileWhere(seasonsQuery(only), vault);
   const s = vault.shapeAt(n, t);
   if (s && s.shape.kind === "area") d.explicit = { space: s.space, polys: s.shape.polys };
   return d;
@@ -685,10 +797,16 @@ const active = new Set<VaultPath>();
 export function matchNote(vault: Vault, path: VaultPath, l: Locality): DistMatch | undefined {
   const n = vault.get(path);
   if (!n || active.has(path)) return undefined;   // a cycle of range [[…]] terms matches nothing
+  if (l.time === null && !l.when) {
+    // no date: found here at some time of year, at its most abundant
+    const times = distinctTimes(vault, rangeAnswers(vault, path, null));
+    if (times.length) return times.map((when) => matchNote(vault, path, { ...l, when })).filter((m) => !!m).sort((a, b) => abundanceRank(vault, a.abundance) - abundanceRank(vault, b.abundance))[0];
+  }
   const d = distributionOf(vault, n, l.time);
   if (!d) return undefined;
   active.add(path);
   try {
+    if (d.seasons?.ok && !testWhere(d.seasons, l)) return undefined;
     if (d.exclude.some((x) => testWhere(x.q, l))) return undefined;
     let best: DistMatch | undefined;
     for (const c of d.clauses) {
@@ -719,11 +837,11 @@ export interface Range {
   ms: number;
 }
 
-interface DistCache { version: number; notes?: NoteRecord[]; ranges: Map<string, Range>; moments?: number[] }
+interface DistCache { version: number; notes?: NoteRecord[]; ranges: Map<string, Range>; answers: Map<string, Answer[]>; moments?: number[] }
 const distCache = new WeakMap<Vault, DistCache>();
 function cacheFor(vault: Vault): DistCache {
   let c = distCache.get(vault);
-  if (!c || c.version !== vault.version) { c = { version: vault.version, ranges: new Map() }; distCache.set(vault, c); }
+  if (!c || c.version !== vault.version) { c = { version: vault.version, ranges: new Map(), answers: new Map() }; distCache.set(vault, c); }
   return c;
 }
 
@@ -739,10 +857,17 @@ function bucket(vault: Vault, t: Cursor): string {
   return String(lo);
 }
 
-/** The range of a note's distribution in one space at one time (cached until the vault changes). */
-export function rangeOf(vault: Vault, path: VaultPath, space: string, t: Cursor, opts: { step?: number } = {}): Range {
+/**
+ * The range of a note's distribution in one space at one time (cached until the vault changes).
+ * Timeless, or with `yearRound`, it is everywhere the note is found at some time of year.
+ */
+export function rangeOf(vault: Vault, path: VaultPath, space: string, t: Cursor, opts: { step?: number; when?: YearPoint; yearRound?: boolean } = {}): Range {
   const c = cacheFor(vault);
-  const key = `${path}\u0000${space}\u0000${bucket(vault, t)}\u0000${opts.step ?? ""}`;
+  // dates split the cache by what the season and month terms answer then
+  const answers = rangeAnswers(vault, path, t), allYear = !opts.when && (t === null || !!opts.yearRound);
+  const now = opts.when ?? (t === null ? undefined : yearPointAt(vault.calendars.default, t));
+  const season = !answers.length ? "" : allYear ? "year" : answers.map((a) => a(now!)).join(" ");
+  const key = `${path}\u0000${space}\u0000${bucket(vault, t)}\u0000${opts.step ?? ""}\u0000${season}`;
   const hit = c.ranges.get(key);
   if (hit) return hit;
   const empty: Range = { levels: [], polys: [], area: 0, sampled: false, errors: [], ms: 0 };
@@ -753,32 +878,39 @@ export function rangeOf(vault: Vault, path: VaultPath, space: string, t: Cursor,
   if (!d) return empty;
   active.add(path);
   try {
-    const ec = regionCtx(vault, space, t, opts.step);
     const errors: string[] = [];
     const byLevel = new Map<string, MultiPoly[]>();
     const add = (a: string, p: MultiPoly) => { if (!p.length) return; if (!byLevel.has(a)) byLevel.set(a, []); byLevel.get(a)!.push(p); };
-    for (const cl of d.clauses) {
-      if (!cl.q.ok) { errors.push(`${cl.src}: ${cl.q.error}`); continue; }
-      add(cl.abundance, cl.q.node.region(ec, null));
-    }
-    if (d.explicit && d.explicit.space === space) add(d.abundance, d.explicit.polys);
-    let excl: MultiPoly = [];
-    for (const x of d.exclude) {
-      if (!x.q.ok) { errors.push(`not-found-in ${x.src}: ${x.q.error}`); continue; }
-      excl = union([excl, x.q.node.region(ec, null)]);
+    for (const cl of d.clauses) if (!cl.q.ok) errors.push(`${cl.src}: ${cl.q.error}`);
+    for (const x of d.exclude) if (!x.q.ok) errors.push(`not-found-in ${x.src}: ${x.q.error}`);
+    if (d.seasons && !d.seasons.ok) errors.push(`seasons: ${d.seasons.error}`);
+    const only = d.seasons?.ok ? d.seasons.node : null;
+    const times: (YearPoint | undefined)[] = allYear ? distinctTimes(vault, answers) : [];
+    let universe: MultiPoly | null = null, sampled = false;
+    for (const when of times.length ? times : [opts.when]) {
+      const ec = regionCtx(vault, space, t, opts.step, when);
+      const region = (node: WNode) => (only ? andNode([node, only]) : node).region(ec, null);
+      const found = d.clauses.flatMap((cl) => (cl.q.ok ? [{ a: cl.abundance, p: region(cl.q.node) }] : []));
+      const own = d.explicit;
+      if (own && own.space === space) found.push({ a: d.abundance, p: region({ test: () => true, exact: () => true, region: () => own.polys }) });
+      let excl: MultiPoly = [];
+      for (const x of d.exclude) if (x.q.ok) excl = union([excl, x.q.node.region(ec, null)]);
+      for (const { a, p } of found) add(a, excl.length && p.length ? difference(p, excl) : p);
+      universe = ec.universe;
+      sampled ||= ec.sampled;
     }
     const levels: Range["levels"] = [];
     let covered: MultiPoly = [];
     for (const a of [...byLevel.keys()].sort((x, y) => abundanceRank(vault, x) - abundanceRank(vault, y))) {
       let p = union(byLevel.get(a)!);
-      if (ec.universe) p = intersection(p, ec.universe);
-      p = difference(difference(p, covered), excl);
+      if (universe) p = intersection(p, universe);
+      p = difference(p, covered);
       if (!p.length) continue;
       levels.push({ abundance: a, polys: p });
       covered = union([covered, p]);
     }
     const polys = levels.length === 1 ? levels[0].polys : union(levels.map((l) => l.polys));
-    const r: Range = { levels, polys, area: areaOf(polys), sampled: ec.sampled, errors, ms: Date.now() - t0 };
+    const r: Range = { levels, polys, area: areaOf(polys), sampled, errors, ms: Date.now() - t0 };
     if (c.ranges.size > 400) c.ranges.clear();
     c.ranges.set(key, r);
     return r;
@@ -846,6 +978,7 @@ export function localityQueryParts(vault: Vault, l: Locality): QueryPart[] {
   const top = l.regions.filter((r) => !r.via);
   if (top.length) parts.push({ id: "within", text: `within [[${name(top[top.length - 1].note)}]]`, on: true });
   if (top.length > 1) parts.push({ id: "within-small", text: `within [[${name(top[0].note)}]]`, on: false });
+  if (l.season) parts.push({ id: "season", text: `season = ${quoteValue(l.season.name)}`, on: false });
   if (l.landmass && !l.landmass.via) parts.push({ id: "landmass", text: `landmass = [[${name(l.landmass.note)}]]`, on: false });
   return parts;
 }

@@ -149,7 +149,7 @@ export function LocalityPanel(p: Props) {
         <div>{at[0].toFixed(dp)} · {at[1].toFixed(dp)}{units ? " " + units : ""}{cell ? ` · ${p.grid!.kind === "square" ? "square" : "hex"} ${cell}` : ""}</div>
         {near && near.distance > 0 && <div>{len(near.distance)} {near.direction} of {link(near.note)}</div>}
         {near && near.distance === 0 && marker?.path !== near.note && <div>At {link(near.note)}</div>}
-        <div className="muted">{cursor === null ? "Timeless: every zone counts" : fmtDay(cursor)}{vault.player ? " · as players know it" : ""}</div>
+        <div className="muted">{cursor === null ? "Timeless: every zone counts" : fmtDay(cursor)}{loc.season && <span data-testid="loc-season"> · {loc.season.name}</span>}{vault.player ? " · as players know it" : ""}</div>
       </div>
 
       {section("place", "Place", undefined, <>

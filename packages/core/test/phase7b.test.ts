@@ -79,7 +79,7 @@ test("where-queries: errors, warnings and the shared parser", async () => {
   bad('"harbor"', /no text search/);
   bad("[[Isles]]", /within \[\[…\]\]/);
   bad("active", /doesn't apply to a place/);
-  bad("season in (summer)", /calendar seasons/);
+  bad("season in (summer)", /Gregorian has no seasons yet/);
   bad("climate > hot and (", /ends too early/);
   bad("biome > forest", /no order/);
   bad("within 20 of [[Nowhere]]", /no note "Nowhere"/);

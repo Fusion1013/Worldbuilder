@@ -332,6 +332,12 @@ button.linkish:disabled { color: var(--muted); text-decoration: none; cursor: de
 .cal-row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; flex-wrap: wrap; color: var(--muted); }
 input.num { width: 64px; }
 input.wide { width: 100%; }
+.cal-row label { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cal-season { margin-bottom: 10px; }
+.cal-season input[aria-label="Season name"] { flex: 1 1 8em; min-width: 0; }
+.cal-break { flex-basis: 100%; height: 0; }
+.enum-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.cal-row .cal-full { width: 15ch; }
 .cal-preview-head { display: flex; gap: 6px; align-items: center; }
 .cal-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 6px; }
 .cal-month { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }

@@ -7,6 +7,7 @@ import {
 import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
 import { ArtLayer, type View } from "./artdraw.ts";
 import { typeStyle } from "./mapstyle.ts";
+import { useFastPlay } from "./timeui.ts";
 import type { LayerState } from "./MapView.tsx";
 import { artMutations } from "./shapeedit.ts";
 import { bboxOf } from "./editor/geom.ts";
@@ -193,6 +194,7 @@ export function MapEditor(p: Props) {
   useEffect(() => { if (tool.kind === "art") setArtOpen(true); }, [tool.kind]);
 
   // ---- range layers: where each chosen distribution holds now, more abundant levels drawn stronger
+  const yearRound = useFastPlay();
   const rangeKey = (p.ranges ?? []).map((r) => r.path + r.color).join("|");
   useEffect(() => {
     const ls = layersRef.current;
@@ -201,7 +203,7 @@ export function MapEditor(p: Props) {
     const R = handle.renderer;
     for (const { path, color } of p.ranges ?? []) {
       if (!vault.get(path)) continue;
-      const r = rangeOf(vault, path, space, cursor);
+      const r = rangeOf(vault, path, space, cursor, { yearRound });
       r.levels.forEach((lv, k) => {
         const fade = Math.max(0.35, 1 - k * 0.3);
         L.polygon(lv.polys.map((pp) => pp.map((ring) => ring.map((q) => toLL(q[0], q[1])))), {
@@ -209,7 +211,7 @@ export function MapEditor(p: Props) {
         }).addTo(ls.ranges);
       });
     }
-  }, [rangeKey, handle, space, cursor, vault, p.version]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rangeKey, handle, space, cursor, yearRound, vault, p.version]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- art rendering
   const lastDoc = useRef<ArtDoc | null>(null);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Cursor, Vault } from "@worldbuilder/core";
-import { cursorLabel, PLAY_RATES, worldRange, type StepUnit } from "./timeui.ts";
+import { moonDay, seasonAt, seasonStart, type Cursor, type Vault } from "@worldbuilder/core";
+import { cursorLabel, PLAY_RATES, setFastPlay, worldRange, type StepUnit } from "./timeui.ts";
 import { Popover } from "./FilterBar.tsx";
 
 export type SyncGroup = "main" | "none";
@@ -58,10 +58,21 @@ export function TimeBar({ vault, version, cursor, onChange, sync, onSync, window
     return () => cancelAnimationFrame(raf);
   }, [playing, rate, range, year]);
 
+  useEffect(() => {
+    if (!playing || PLAY_RATES[rate].days(year) < year) return;
+    setFastPlay(true);
+    return () => setFastPlay(false);
+  }, [playing, rate, year]);
+
   const step = (dir: 1 | -1) => {
     const t = cursor ?? vault.present() ?? range[0];
     if (unit === "event") {
       const next = dir > 0 ? moments.find((m) => m > t + 0.5) : [...moments].reverse().find((m) => m < t - 0.5);
+      if (next !== undefined) onChange(next);
+      return;
+    }
+    if (unit === "season") {
+      const next = seasonStart(cals.default, t, dir);
       if (next !== undefined) onChange(next);
       return;
     }
@@ -80,9 +91,10 @@ export function TimeBar({ vault, version, cursor, onChange, sync, onSync, window
   };
 
   const weekday = cursor !== null ? cals.default.weekday(Math.floor(cursor)) : undefined;
-  const moons = cursor !== null ? cals.default.moonPhases(Math.floor(cursor)) : [];
+  const season = cursor !== null ? seasonAt(cals.default, cursor)?.name : undefined;
+  const moons = cursor !== null ? (cals.default.def.moons ?? []).filter((m) => m.cycle > 0).map((m) => `${m.name}: ${moonDay(cals.default, m, cursor).name}`) : [];
   const title = cursor === null ? "Timeless: everything is shown, properties at their present value"
-    : [weekday, ...moons.map((m) => `${m.name}: ${moonName(m.phase)}`), ...cals.list.filter((c) => c !== cals.default).map((c) => `${c.name}: ${cals.format(cursor, "day", c)}`)].filter(Boolean).join(" · ");
+    : [weekday, season, ...moons, ...cals.list.filter((c) => c !== cals.default).map((c) => `${c.name}: ${cals.format(cursor, "day", c)}`)].filter(Boolean).join(" · ");
   const windows: [string, number | null][] = [["By type", null], ["1 month", Math.round(year / 12)], ["1 year", Math.round(year)], ["10 years", Math.round(year * 10)], ["100 years", Math.round(year * 100)], ["All history", Infinity]];
 
   return (
@@ -91,7 +103,7 @@ export function TimeBar({ vault, version, cursor, onChange, sync, onSync, window
         <button className="icon" title="Earliest date" aria-label="Go to the earliest date" onClick={() => onChange(range[0])}>⏮</button>
         <button className="icon" title={`Back one ${unit}`} aria-label="Step back" onClick={() => step(-1)}>◀</button>
         <select value={unit} aria-label="Step size" onChange={(e) => setUnit(e.target.value as StepUnit)}>
-          <option value="day">day</option><option value="month">month</option><option value="year">year</option>
+          <option value="day">day</option><option value="month">month</option>{!!cals.default.def.seasons?.length && <option value="season">season</option>}<option value="year">year</option>
           <option value="decade">10 years</option><option value="century">100 years</option><option value="event">next event</option>
         </select>
         <button className="icon" title={`Forward one ${unit}`} aria-label="Step forward" onClick={() => step(1)}>▶</button>
@@ -133,11 +145,6 @@ export function TimeBar({ vault, version, cursor, onChange, sync, onSync, window
       <MiniTimeline vault={vault} version={version} range={range} moments={moments} cursor={cursor} bookmarks={bookmarks} onScrub={(t) => { setPlaying(false); onChange(t); }} />
     </div>
   );
-}
-
-function moonName(p: number): string {
-  const names = ["new", "waxing crescent", "first quarter", "waxing gibbous", "full", "waning gibbous", "last quarter", "waning crescent"];
-  return names[Math.round(p * 8) % 8];
 }
 
 /** Event density over the world's span, bookmarks, and the cursor. Drag to scrub. */
