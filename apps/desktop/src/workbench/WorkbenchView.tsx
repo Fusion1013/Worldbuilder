@@ -1,6 +1,6 @@
 /** The Workbench (WORKBENCH.md §6): what the world still needs. GM only, and never built from the player vault. */
 import { useDeferredValue, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { coverage, differences, fieldsByType, gaps, namesToLink, suggestions, unfinishedNotes, wantedNotes, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { coverage, differences, fieldsByType, gaps, infoboxDifferences, namesToLink, suggestions, unfinishedNotes, wantedNotes, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import { CoverageTab } from "./CoverageTab.tsx";
 import { FieldsTab } from "./FieldsTab.tsx";
@@ -66,6 +66,8 @@ export function WorkbenchView(p: WorkbenchProps) {
 
   const clashes = useMemo(() => (tab === "text" ? differences(vault, { scope, rejected: notNeeded }) : []), [vault, version, scope, notNeeded, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const boxes = useMemo(() => (tab === "text" ? infoboxDifferences(vault, { scope, rejected: notNeeded }) : []), [vault, version, scope, notNeeded, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   const names = useMemo(() => (tab === "text" ? namesToLink(vault, { scope, rejected: notNeeded }) : []), [vault, version, scope, notNeeded, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = useMemo(() => (tab === "next" ? gaps(vault, scope) : null), [vault, version, scope, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -103,7 +105,7 @@ export function WorkbenchView(p: WorkbenchProps) {
       </header>
       {[...vault.workbench.errors, ...(tab === "text" ? vault.prose.errors : [])].map((e) => <div key={e} className="banner error" role="alert">{e}</div>)}
       <div className="wk-body" ref={body} onKeyDown={onKeyDown} onScroll={(e) => scrolls.set(key, e.currentTarget.scrollTop)}>
-        {open ? <NextTab {...p} gaps={open} set={set} /> : tab === "wanted" ? <WantedTab {...p} list={wanted} /> : grid ? <CoverageTab {...p} grid={grid} set={set} /> : tab === "fields" ? <FieldsTab {...p} list={fields} scope={scope} set={set} /> : tab === "text" ? <FromTextTab {...p} list={facts} clashes={clashes} names={names} set={set} /> : <UnfinishedTab {...p} list={unfinished} set={set} />}
+        {open ? <NextTab {...p} gaps={open} set={set} /> : tab === "wanted" ? <WantedTab {...p} list={wanted} /> : grid ? <CoverageTab {...p} grid={grid} set={set} /> : tab === "fields" ? <FieldsTab {...p} list={fields} scope={scope} set={set} /> : tab === "text" ? <FromTextTab {...p} list={facts} clashes={clashes} names={names} boxes={boxes} set={set} /> : <UnfinishedTab {...p} list={unfinished} set={set} />}
       </div>
     </div>
   );

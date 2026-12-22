@@ -80,3 +80,4 @@ export * from "./prose/dates.ts";
 export * from "./prose/changes.ts";
 export * from "./prose/suggest.ts";
 export * from "./prose/mentions.ts";
+export * from "./prose/infobox.ts";

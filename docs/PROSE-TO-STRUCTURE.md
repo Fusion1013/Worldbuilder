@@ -1,7 +1,7 @@
 ---
 title: Worldbuilder — Prose to structure design
 status: draft
-version: 0.4
+version: 0.5
 date: 2026-12-22
 tags: [design, prose, relations, workbench, planning]
 ---
@@ -19,7 +19,7 @@ tags: [design, prose, relations, workbench, planning]
 - **"Was" matters as much as "is".** Ten of the 30 memberships found in Avasar's prose are former ones. Writing those as plain values would be wrong, so past facts are written with dates or not at all ([§4.3](#43-now-then-and-unknown)).
 - Avasar's event notes turned out to be the best source. All 20 membership changes found in them were right, and they come with dates.
 - One small file is added, `_worldbuilder/prose.yaml`, which remembers what was rejected.
-- Four phases, P1 to P4. P1 ([report](PHASEP1.md)), P2 ([report](PHASEP2.md)) and P3 ([report](PHASEP3.md)) are built. There is no AI pass: rules only ([§9](#9-no-ai-pass)).
+- Four phases, P1 to P4. P1 ([report](PHASEP1.md)), P2 ([report](PHASEP2.md)), P3 ([report](PHASEP3.md)) and P4 ([report](PHASEP4.md)) are built. There is no AI pass: rules only ([§9](#9-no-ai-pass)).
 
 ---
 
@@ -169,6 +169,7 @@ off: [ of-region ]               # rules switched off
 titles: [ Archmage, Master, Lady, Sir ]   # skipped when comparing names
 rules:                           # added cues, see §5.3
   - { field: patron, cues: [ "in the service of", "sworn to" ] }
+  # optional: subject and object (types), and on: object to fill the field of the note named after the cue
 leave-out: [ map ]               # types whose text isn't read; the workbench's `exclude` applies too
 ```
 
@@ -431,8 +432,10 @@ P2, P3 and P4 don't depend on each other. For Avasar, P2 is worth the most after
 
 ### P4. More types
 
+*Status: built* (2026-12-22, see [PHASEP4.md](PHASEP4.md)), without the rendered infobox: question 3 is still open.
+
 1. `capital-of`, `located`, `child`, and rules for deities and cultures.
-2. Rules from `relation` labels and from `prose.yaml`, and **Add the field…** for `no-field` suggestions, through the type editor.
+2. Rules from `relation` labels and from `prose.yaml`, and **Add the field…** for `no-field` suggestions, in the row itself.
 3. Infobox differences. The rendered infobox only if question 3 is a yes.
 
 *Done when:* "born in" can be accepted after adding a birthplace field without leaving the panel, Avasar shows 7 infobox differences, and a field with a new `relation` label gets suggestions with no other setup.

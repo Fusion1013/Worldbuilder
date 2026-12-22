@@ -35,5 +35,5 @@ export const isHedged = (text: string): boolean => /\b(?:could be|could have|mig
 export const isPartial = (text: string, at: number): boolean => /\b(?:branch|branches|chapter|chapters|cell|cells|some|many|most|several|few|part|parts|wing|members|outpost|outposts)\b[^.;,⟦]{0,40}$/i.test(text.slice(0, at));
 
 /** Is it said of somebody else: "a letter from a member of …", "a quarrel with the leader of …"? */
-export const isAside = (text: string, at: number, cue: string): boolean => /^(?:members?|leaders?|heads?|rulers?|chief|founders?|native)\b/i.test(cue)
-  && /\b(?:from|by|with|against|for|to|of|between|under|among|behind|his|her|their|its|whose)(?: (?!(?:who|as|and|is|was)\b)[\p{L}'-]+){0,3} ?$/iu.test(text.slice(0, at).replace(/\bone of (?:the|its|their) /gi, ""));
+export const isAside = (text: string, at: number, cue: string): boolean => /^(?:members?|leaders?|heads?|rulers?|chief|founders?|native|sons?|daughters?|child|children|father|mother|parents?|capital(?: city| and only city)? of)\b/i.test(cue)
+  && /\b(?:from|by|with|against|for|to|of|between|under|among|behind|near|in|at|towards?|outside|around|beyond|his|her|their|its|whose)(?: (?!(?:who|as|and|is|was)\b)[\p{L}'-]+){0,3} ?$/iu.test(text.slice(0, at).replace(/\bone of (?:the|its|their) /gi, ""));

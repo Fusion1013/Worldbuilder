@@ -108,7 +108,7 @@ export function tokensOf(vault: Vault, index: NameIndex, s: Sentence): Tokens {
 
 /** The one note a name means among those that fit; undefined when none or several do. */
 export function meant(vault: Vault, x: Named | undefined, types: string[]): NoteRecord | undefined {
-  const fit = (x?.notes ?? []).map((p) => vault.get(p)).filter((n): n is NoteRecord => !!n && types.some((t) => vault.schemas.isA(n.type, t)));
+  const fit = (x?.notes ?? []).map((p) => vault.get(p)).filter((n): n is NoteRecord => !!n && types.some((t) => t === "*" || vault.schemas.isA(n.type, t)));
   return fit.length === 1 ? fit[0] : undefined;
 }
 
@@ -129,13 +129,13 @@ const KINDS = ["character", "faction", "place"];
 const kindOf = (vault: Vault, n: NoteRecord) => KINDS.find((k) => vault.schemas.isA(n.type, k));
 
 /** Openings that leave the note itself out: "Served on the …", "A dwarf from …", "The previous ruler of …". */
-const NO_SUBJECT = /^(?:(?:the )?(?:(?:current|previous|former|original|newest|oldest|youngest|first|last|only) )*(?:leader|head|member|ruler|founder|chief|captain)s?\b|(?:served|serves|led|leads|founded|ruled|rules|based|located|headquartered|currently|formerly|previously|originally|born|lives|joined|one of|an?)\b)/i;
+const NO_SUBJECT = /^(?:(?:the )?(?:(?:current|previous|former|original|newest|oldest|youngest|first|last|only) )*(?:leader|head|member|ruler|founder|chief|captain|son|daughter|child|capital)s?\b|(?:served|serves|led|leads|founded|ruled|rules|based|located|headquartered|currently|formerly|previously|originally|born|lives|spoken|situated|attuned|joined|one of|an?)\b)/i;
 
 /**
  * Whose fact each sentence states: the note named first, or the note itself when the sentence starts with
- * its name, a pronoun or nobody. A pronoun counts only while it can't mean another note of the same kind.
+ * its name, a pronoun, one of `cues` or nobody. A pronoun counts only while it can't mean another note of the same kind.
  */
-export function subjectsOf(vault: Vault, n: NoteRecord, list: { s: Sentence; t: Tokens }[]): (Named | null)[] {
+export function subjectsOf(vault: Vault, n: NoteRecord, list: { s: Sentence; t: Tokens }[], cues: string[] = []): (Named | null)[] {
   const self: Named = { notes: [n.path], plain: false, text: n.title };
   const kind = kindOf(vault, n);
   const own = new Set(namesOf(vault, n.path).flatMap((x) => x.split(/[^\p{L}']+/u)).filter((w) => w.length > 2 && /^\p{Lu}/u.test(w) && w !== "The" && !vault.prose.titles.includes(w)));
@@ -146,7 +146,7 @@ export function subjectsOf(vault: Vault, n: NoteRecord, list: { s: Sentence; t: 
     const lead = /^(?:As|When|While|After|Before|Since|Although|Though|Because|During|In|At|Due to|Despite|Eventually|However|Later|Here|There)\b[^,;:]*, /.exec(t.text);
     const text = lead ? t.text.slice(lead[0].length) : t.text;
     const first = /^(?:The )?⟦(\d+)⟧(?!'s\b|')/i.exec(text);
-    const pronoun = /^(?:he|she|they|it)\b/i.exec(text)?.[0].toLowerCase() ?? "";
+    const pronoun = /^(?:he|she|they|it)\b/i.exec(text)?.[0].toLowerCase() ?? (/^its (?:\w+ )?capital\b/i.test(text) ? "it" : "");
     let subject: Named | null = null;
     if (first) subject = t.names[+first[1]].notes.includes(n.path) ? self : t.names[+first[1]];
     else if (/^(?:he|she|they|it|his|her|their|its)\b/i.test(text)) {
@@ -155,14 +155,16 @@ export function subjectsOf(vault: Vault, n: NoteRecord, list: { s: Sentence; t: 
       const mine = !(lead && other(t, lead[0])) && (!seen || (!!before?.mine && (!before.other || before.as === pronoun)));
       if (pronoun && mine && (!/^(?:he|she)$/.test(pronoun) || kind === "character") && (pronoun !== "it" || kind !== "character")) subject = self;
     } else if (/^(?:The )?[^\s⟦]+(?: [^\s⟦]+)?/.exec(text)?.[0].replace(/^The /, "").split(/[\s,]+/).some((w) => own.has(w.replace(/'s$/, "")))) subject = /^(?:The )?\S+'s\b/.test(text) ? null : self;
-    else if (!lead && (NO_SUBJECT.test(text) || (kind === "faction" && /^The (?:organi[sz]ation|guild|house|group|order|company|sect|society|faction|council)\b/i.test(text)))) subject = self;
+    else if (!lead && (NO_SUBJECT.test(text) || cues.some((c) => text.toLowerCase().startsWith(c + " ")) || (kind === "faction" && /^The (?:organi[sz]ation|guild|house|group|order|company|sect|society|faction|council)\b/i.test(text)))) subject = self;
     seen ||= other(t, t.text);
     before = { mine: subject === self, other: other(t, text), as: pronoun };
     return subject;
   });
 
   /** Does this text name another note of the same kind? */
-  function other(t: Tokens, text: string): boolean { return [...text.matchAll(/⟦(\d+)⟧/g)].flatMap((m) => t.names[+m[1]].notes).some((p) => p !== n.path && !!vault.get(p) && kindOf(vault, vault.get(p)!) === kind); }
+  function other(t: Tokens, text: string): boolean { return [...text.matchAll(/⟦(\d+)⟧/g)].flatMap((m) => t.names[+m[1]].notes).some((p) => p !== n.path && !!vault.get(p) && alike(vault.get(p)!)); }
+  /** Characters, factions and places each count as one kind; of anything else, only notes of the same type do. */
+  function alike(o: NoteRecord): boolean { return kind ? kindOf(vault, o) === kind : vault.schemas.isA(o.type, n.type) || vault.schemas.isA(n.type, o.type); }
 }
 
 /** Do these two link targets name the same note? */

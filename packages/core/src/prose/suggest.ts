@@ -1,4 +1,5 @@
 /** Facts that sentences state and properties don't (PROSE-TO-STRUCTURE.md §4.1, §5). Computed, never stored. */
+import { isMap, parseDocument } from "yaml";
 import { splitLink } from "../links.ts";
 import { linkTarget } from "../linking.ts";
 import type { Mutation } from "../mutations.ts";
@@ -11,7 +12,7 @@ import { linkCounts } from "../workbench/unfinished.ts";
 import { changesIn, periodAfter, type Change, type DateAt, type DateFact, type Length } from "./changes.ts";
 import { mark, overlap, yearOf } from "./dates.ts";
 import { meant, nameIndex, partNote, sameNote, subjectsOf, tokensOf, type NameIndex } from "./names.ts";
-import { cuePattern, fieldsFor, RULES } from "./rules.ts";
+import { cuePattern, fieldsFor, RULES, rulesOf, type Rule } from "./rules.ts";
 import { sentencesOf, type Sentence } from "./sentences.ts";
 import { editProse, sentenceHash, type Rejection } from "./settings.ts";
 import { isAside, isDenied, isHedged, isPartial, whenOf, type When } from "./when.ts";
@@ -55,16 +56,21 @@ export interface Suggestion {
   state: "new" | "adds" | "differs" | "undated" | "no-field";
   /** What the property says now, when that is something else. */
   current?: string;
+  /** For `no-field`: the property to add, and the type to add it to. */
+  add?: NewField;
   sources: FactSource[];
   notices: Notice[];
 }
+
+/** A property that a type doesn't have yet. */
+export interface NewField { type: string; name: string; many: boolean; target: string[]; relation?: string; kind?: string; inverse?: boolean; /** Names and labels the fact is matched to. */ names: string[]; labels: string[] }
 
 /** Two things in the world that can't both be right. Listed to look at; nothing is written. */
 export interface Difference { id: string; note: VaultPath; message: string; source: FactSource; /** The note it disagrees with. */ other?: VaultPath }
 
 /** Rules besides RULES, by the id they are switched off with. */
 const EXTRA: Record<string, string> = { changes: "Joining and leaving", dates: "Founding, birth and death", participants: "Who took part in events" };
-export const ruleName = (id: string): string => EXTRA[id] ?? RULES.find((r) => r.id === id)?.name ?? id;
+export const ruleName = (id: string): string => EXTRA[id] ?? RULES.find((r) => r.id === id)?.name ?? `“${id}”`;
 
 interface Read { hits: Hit[]; dates: (DateFact & { s: Sentence })[]; people: { path: VaultPath; s: Sentence }[]; years: { s: Sentence; to: VaultPath; shown: string; date: DateAt["date"] }[] }
 interface Hit { rule: string; src: string; begin?: DateAt; end?: DateAt; length?: Length; owner: VaultPath; value: VaultPath; when: When; hedged: boolean; plain: boolean; part?: string; s: Sentence; cue: string }
@@ -72,11 +78,12 @@ interface Hit { rule: string; src: string; begin?: DateAt; end?: DateAt; length?
 /** Notes whose sentences state dated things: read for their events, not as facts about now. */
 const DATED = ["event", "session", "relationship"];
 
-const cache = new WeakMap<NameIndex, { schemas: unknown; workbench: unknown; calendars: unknown; hits: WeakMap<NoteRecord, Read> }>();
+const cache = new WeakMap<NameIndex, { schemas: unknown; workbench: unknown; calendars: unknown; rules: unknown; hits: WeakMap<NoteRecord, Read> }>();
 
 function hitsOf(vault: Vault, index: NameIndex, n: NoteRecord): Read {
   let c = cache.get(index);
-  if (!c || c.schemas !== vault.schemas || c.workbench !== vault.workbench || c.calendars !== vault.calendars) cache.set(index, (c = { schemas: vault.schemas, workbench: vault.workbench, calendars: vault.calendars, hits: new WeakMap() }));
+  const rules = rulesOf(vault);
+  if (!c || c.schemas !== vault.schemas || c.workbench !== vault.workbench || c.calendars !== vault.calendars || c.rules !== rules) cache.set(index, (c = { schemas: vault.schemas, workbench: vault.workbench, calendars: vault.calendars, rules, hits: new WeakMap() }));
   let h = c.hits.get(n);
   if (!h) c.hits.set(n, (h = readHits(vault, index, n)));
   return h;
@@ -84,7 +91,7 @@ function hitsOf(vault: Vault, index: NameIndex, n: NoteRecord): Read {
 
 function readHits(vault: Vault, index: NameIndex, n: NoteRecord): Read {
   const list = sentencesOf(vault, n).map((s) => ({ s, t: tokensOf(vault, index, s) }));
-  const subjects = subjectsOf(vault, n, list);
+  const subjects = subjectsOf(vault, n, list, rulesOf(vault).slice(RULES.length).flatMap((r) => (r.writes.on === "subject" && r.subject.some((k) => k === "*" || vault.schemas.isA(n.type, k)) ? r.cues.map((c) => c.toLowerCase()) : [])));
   const out: Read = { hits: [], dates: [], people: [], years: [] };
   const event = vault.schemas.isA(n.type, "event"), war = ["war", "battle", "treaty"].some((t) => vault.schemas.isA(n.type, t));
   list.forEach(({ s, t }, i) => {
@@ -101,10 +108,10 @@ function readHits(vault: Vault, index: NameIndex, n: NoteRecord): Read {
     }
     // an event tells what changed, not what is so now
     if (!who || DATED.some((k) => vault.schemas.isA(n.type, k))) return;
-    for (const r of RULES) {
+    for (const r of rulesOf(vault)) {
       const subject = meant(vault, who, r.subject);
       if (!subject || (who.part && who.notes[0] !== n.path)) continue;
-      if (r.opens && !r.opens.some((o) => m.text.toLowerCase().startsWith(o + " "))) continue;
+      if (r.opens && !r.opens.some((o) => [m.text, m.text.replace(IS, "")].some((x) => x.toLowerCase().startsWith(o + " ")))) continue;
       for (const x of m.text.matchAll(cuePattern(r))) {
         const at = x.index!, cue = x[1], name = t.names[+x[3]], before = m.text.slice(0, at);
         if (r.opens && /[,;:.]/.test(before)) continue;   // "A dwarf from X", not "A trader, with goods from X"
@@ -123,11 +130,23 @@ function readHits(vault: Vault, index: NameIndex, n: NoteRecord): Read {
         const period = r.id === "member" || r.id === "leads" ? periodAfter(m, at + x[0].length, cue) : {};
         if (when === "now") delete period.length;   // "has served for 30 years" counts back from an unknown day
         out.hits.push({ rule: r.id, src: r.id, owner: owner.path, value: value.path, when: period.end ? "past" : when, ...period, hedged: isHedged(m.text), plain: name.plain || who.plain, ...(!own && name.part && !place ? { part: name.part } : {}), s, cue });
+        // "attuned to Tenebris and Luminaria", when the property holds several
+        if (r.writes.on !== "subject" || when === "past" || fieldsFor(vault, r, subject, other)[0]?.type !== "links") continue;
+        for (const y of (MORE.exec(m.text.slice(at + x[0].length))?.[0] ?? "").matchAll(/⟦(\d+)⟧/g)) {
+          const also = t.names[+y[1]], too = also.part ? undefined : meant(vault, also, r.object);
+          if (too && too.path !== subject.path) out.hits.push({ rule: r.id, src: r.id, owner: owner.path, value: too.path, when, hedged: isHedged(m.text), plain: also.plain || who.plain, s, cue });
+        }
       }
     }
   });
   return out;
 }
+
+/** "Gull is a city in …" says the same as "A city in …". */
+const IS = /^(?:(?:the )?⟦\d+⟧|it|he|she|they) (?:is|are|was|were) /i;
+
+/** The rest of a list of names. A verb after it starts another statement. */
+const MORE = /^(?:, (?:the )?⟦\d+⟧)*,? and (?:the )?⟦\d+⟧(?! (?:is|are|was|were|has|have|had)\b)/i;
 
 const hitOf = (c: Change, s: Sentence): Hit => {
   const [owner, value] = c.rule === "member" ? [c.person, c.of] : [c.of, c.person];
@@ -145,7 +164,7 @@ export interface SuggestOptions {
   rejected?: boolean;
 }
 
-interface Group { id: string; hits: Hit[]; rule: (typeof RULES)[number]; fields: string[]; owner: NoteRecord; value: NoteRecord }
+interface Group { id: string; hits: Hit[]; rule: Rule; fields: string[]; owner: NoteRecord; value: NoteRecord }
 interface Found { list: (Suggestion & { said: boolean })[]; differences: (Difference & { said: boolean })[] }
 const found = new WeakMap<Vault, { version: number; prose: unknown; found: Found }>();
 
@@ -168,7 +187,7 @@ function look(vault: Vault): Found {
 }
 
 function find(vault: Vault): Found {
-  const index = nameIndex(vault);
+  const index = nameIndex(vault), rules = new Map(rulesOf(vault).map((r) => [r.id, r]));
   const off = new Set(vault.prose.off), present = vault.present();
   const groups = new Map<string, Group>(), dates = new Map<string, Read["dates"]>();
   const out: Found["list"] = [], differences: Found["differences"] = [];
@@ -192,9 +211,9 @@ function find(vault: Vault): Found {
       if (off.has(h.src)) continue;
       const owner = vault.get(h.owner), value = vault.get(h.value);
       if (!owner || !value || !inWorkbench(vault, owner)) continue;
-      const rule = RULES.find((r) => r.id === h.rule)!;
+      const rule = rules.get(h.rule)!;
       const fields = fieldsFor(vault, rule, owner, value).map((f) => f.name);
-      if (!fields.length) fields.push(rule.writes.add);
+      if (!fields.length) { if (!rule.writes.add) continue; fields.push(rule.writes.add); }
       const id = `${owner.path}|${[...fields].sort().join(",")}|${value.path}`;
       const g = groups.get(id);
       if (g) g.hits.push(h); else groups.set(id, { id, hits: [h], rule, fields, owner, value });
@@ -251,7 +270,7 @@ function find(vault: Vault): Found {
     if (hits.every((h) => h.plain)) notices.push("plain");
     if (period.worked) notices.push("worked");
     if (period.disagree) notices.push("dates");
-    out.push({ id, note: owner.path, field, fields, value: value.path, ...(part ? { part } : {}), ...(rule.writes.kind ? { kind: rule.writes.kind } : {}), when: period.when, ...(period.since ? { since: period.since } : {}), ...(period.until ? { until: period.until } : {}), state, ...(filled.length ? { current: plainText(owner.data[filled[0]]) } : {}), sources, notices, said: wasSaid(owner.path, fields, (v) => sameNote(vault, v, value.path), hits.map((h) => h.s.hash)) });
+    out.push({ id, note: owner.path, field, fields, value: value.path, ...(part ? { part } : {}), ...(rule.writes.kind ? { kind: rule.writes.kind } : {}), when: period.when, ...(period.since ? { since: period.since } : {}), ...(period.until ? { until: period.until } : {}), state, ...(field ? {} : { add: newField(vault, rule, owner) }), ...(filled.length ? { current: plainText(owner.data[filled[0]]) } : {}), sources, notices, said: wasSaid(owner.path, fields, (v) => sameNote(vault, v, value.path), hits.map((h) => h.s.hash)) });
   }
 
   for (const list of dates.values()) {
@@ -339,6 +358,28 @@ function checkHeld(vault: Vault, g: Group, holds: string[], p: Period, differ: (
   };
   say("begin", p.since, begun);
   say("end", p.until, gone);
+}
+
+/** The property a fact needs, on the most general type the rule is about: `character` rather than `deity`. */
+function newField(vault: Vault, r: Rule, owner: NoteRecord): NewField {
+  const w = r.writes, about = w.on === "subject" ? r.subject : r.object, target = w.on === "subject" ? r.object : r.subject;
+  const chain = vault.schemas.resolve(owner.type)?.chain ?? [owner.type];
+  return { type: chain.find((t) => about.includes(t) && vault.schemas.byType.has(t)) ?? owner.type, name: w.add, names: w.fields, labels: w.labels, many: !!w.many, target: target.filter((t) => t !== "*"), ...(w.labels.length ? { relation: w.labels[0] } : {}), ...(w.kind ? { kind: w.kind, inverse: !!w.inverse } : {}) };
+}
+
+/** Add that property to its type's file. Comments and everything else in the file stay. */
+export function addFieldPlan(vault: Vault, f: NewField): { mutations: Mutation[]; label: string; error?: string } {
+  const fail = (error: string) => ({ mutations: [], label: "", error }), name = f.name.trim();
+  if (!/^[\p{L}\p{N}_-]+$/u.test(name)) return fail("A property's name is one word, such as birthplace or born_in");
+  if (vault.schemas.field(f.type, name)) return fail(`Notes of type ${f.type} already have a property called ${name}`);
+  if (!f.kind && !f.names.includes(name) && !f.labels.includes(f.relation?.trim() ?? "")) return fail(`The fact wouldn't find this property. ${f.labels.length ? `Let it read as “${f.labels[0]}”, or call` : "Call"} it ${f.names.join(" or ")}`);
+  const path = vault.schemas.byType.get(f.type)?.path, prev = path ? vault.fileText(path) : null;
+  if (!path || prev === null) return fail(`The type ${f.type} has no file yet. Make it under World ▾ → Types.`);
+  const doc = parseDocument(prev);
+  if (doc.errors.length || !isMap(doc.contents)) return fail(`${path} can't be read`);
+  if (!isMap(doc.getIn(["fields"]))) doc.setIn(["fields"], doc.createNode({}));
+  doc.setIn(["fields", name], doc.createNode({ type: f.many ? "links" : "link", ...(f.target.length ? { target: f.target } : {}), ...(f.relation ? { relation: f.relation } : {}), ...(f.kind ? { kind: f.kind } : {}), ...(f.inverse ? { inverse: true } : {}) }, { flow: true }));
+  return { mutations: [{ kind: "setText", path, text: doc.toString({ lineWidth: 0 }), baseText: prev }], label: `Add ${name} to the ${f.type} type` };
 }
 
 /** Is there a relation of this kind between them already, in a relationship note for instance? */

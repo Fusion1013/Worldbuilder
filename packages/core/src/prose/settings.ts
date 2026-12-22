@@ -6,6 +6,7 @@ import { isMap, parse as parseYaml, parseDocument, type Document } from "yaml";
 import type { Mutation } from "../mutations.ts";
 import type { Vault } from "../vault.ts";
 import { WB_FOLDER } from "../world.ts";
+import type { OwnRule } from "./rules.ts";
 
 export const PROSE_PATH = `${WB_FOLDER}/prose.yaml`;
 
@@ -20,13 +21,15 @@ export interface ProseSettings {
   titles: string[];
   /** Types whose text isn't read. */
   leaveOut: string[];
+  /** Rules of this world's own. */
+  rules: OwnRule[];
   errors: string[];
 }
 
 const TITLES = ["Archmage", "Mage", "Master", "Lord", "Lady", "Sir", "Dame", "King", "Queen", "Prince", "Princess", "Duke", "Duchess", "Count", "Countess", "Baron", "Baroness", "Commander", "Captain", "General", "Brother", "Sister", "Father", "Mother"];
 
 export function parseProse(text: string | null): ProseSettings {
-  const s: ProseSettings = { rejected: [], off: [], titles: TITLES, leaveOut: ["map"], errors: [] };
+  const s: ProseSettings = { rejected: [], off: [], titles: TITLES, leaveOut: ["map"], rules: [], errors: [] };
   if (!text?.trim()) return s;
   let raw: any;
   try { raw = parseYaml(text); } catch (e) { s.errors.push("prose.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return s; }
@@ -41,6 +44,14 @@ export function parseProse(text: string | null): ProseSettings {
   s.off = list(raw.off, "off", s.off);
   s.titles = list(raw.titles, "titles", s.titles);
   s.leaveOut = list(raw["leave-out"], "leave-out", s.leaveOut);
+  if (raw.rules !== undefined && raw.rules !== null) {
+    if (!Array.isArray(raw.rules)) s.errors.push("prose.yaml: rules should be a list");
+    else for (const r of raw.rules) {
+      const cues = list(r?.cues, "cues", []);
+      if (!cues.length || typeof r.field !== "string" || !r.field.trim()) { s.errors.push("prose.yaml: each rule needs a field and cues, like `{ field: patron, cues: [ sworn to ] }`"); continue; }
+      s.rules.push({ id: typeof r.id === "string" ? r.id : cues[0].toLowerCase(), field: r.field.trim(), cues, subject: list(r.subject, "subject", []), object: list(r.object, "object", []), on: r.on === "object" ? "object" : "subject" });
+    }
+  }
   if (raw.rejected !== undefined && raw.rejected !== null) {
     if (!Array.isArray(raw.rejected)) s.errors.push("prose.yaml: rejected should be a list");
     else for (const r of raw.rejected) {
