@@ -5,6 +5,7 @@
 import { parse as parseYaml, parseDocument, isMap, isScalar } from "yaml";
 import type { NoteRecord } from "./types.ts";
 import { WB_FOLDER } from "./world.ts";
+import { writeExpectedFields } from "./workbench/expected.ts";
 
 export const TYPES_FOLDER = `${WB_FOLDER}/types`;
 
@@ -65,8 +66,11 @@ export interface TypeSchema {
   calc?: Record<string, string>;
   /** Where notes with no place of their own go on a map: steps tried in order (RELATIONS.md §7.2). */
   anchor?: string[];
-  /** What a finished note of this type has (WORKBENCH.md §4.1): `words`, how much prose at least (0: its length doesn't matter). */
-  expected?: { words?: number };
+  /**
+   * What a finished note of this type has (WORKBENCH.md §4.1). `fields`: properties, each with the others that
+   * will do instead. `words`: how much prose at least (0: its length doesn't matter). `ask`: a question per property.
+   */
+  expected?: { fields?: string[][]; words?: number; ask?: Record<string, string> };
   errors: string[];
 }
 
@@ -151,6 +155,15 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
   if (ex && typeof ex === "object" && !Array.isArray(ex)) {
     if (ex.words !== undefined && !(typeof ex.words === "number" && ex.words >= 0)) s.errors.push("expected.words should be a number of words, or 0");
     else if (ex.words !== undefined) s.expected = { words: ex.words };
+    if (ex.fields !== undefined && ex.fields !== null) {
+      const fs = Array.isArray(ex.fields) ? ex.fields : [ex.fields];
+      if (!fs.every((x: unknown) => typeof x === "string")) s.errors.push("expected.fields should be a list of properties, like [ ruler, capital ]");
+      const seen = new Set<string>();
+      s.expected = { ...s.expected, fields: strList(fs).map((x) => [...new Set(x.split("|").map((y) => y.trim()).filter(Boolean))]).filter((x) => x.length && !seen.has(x.join("|")) && seen.add(x.join("|"))) };
+    }
+    if (ex.ask && typeof ex.ask === "object" && !Array.isArray(ex.ask)) {
+      s.expected = { ...s.expected, ask: Object.fromEntries(Object.entries(ex.ask).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim())) };
+    } else if (ex.ask !== undefined && ex.ask !== null) s.errors.push("expected.ask should have a question per property, like ruler: \"Who rules {title}?\"");
   } else if (ex !== undefined && ex !== null) s.errors.push("expected should have settings under it, like words: 50");
   const ed = raw.map?.edit;
   if (ed && typeof ed === "object") {
@@ -292,6 +305,8 @@ export interface SchemaDraft {
   linger?: string;
   /** `map.edit`; undefined leaves the file's section as it is. */
   edit?: EditSpec;
+  /** `expected.fields`; undefined leaves the file's list as it is, null removes it. */
+  expectedFields?: string[][] | null;
 }
 
 /**
@@ -339,6 +354,7 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
     const fn = doc.getIn(base);
     if (isMap(fn)) fn.flow = true;   // one line per field reads best
   }
+  if (d.expectedFields !== undefined) writeExpectedFields(doc, d.expectedFields);
   if (!d.fields.length && doc.hasIn(["fields"])) doc.deleteIn(["fields"]);
   set(["map", "marker", "icon"], d.marker.icon);
   set(["map", "marker", "size"], d.marker.size);
@@ -365,6 +381,16 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
     const n = doc.getIn(p);
     if (isMap(n) && !n.items.length) doc.deleteIn(p);
   }
+  return doc.toString({ lineWidth: 0 });
+}
+
+/** A type file without its `expected` section, for players. One that can't be read is left empty: it does nothing anyway. */
+export function withoutExpected(text: string): string {
+  if (!/expected/.test(text)) return text;
+  const doc = parseDocument(text);
+  if (doc.errors.length || !isMap(doc.contents)) return "";
+  if (!doc.hasIn(["expected"])) return text;
+  doc.deleteIn(["expected"]);
   return doc.toString({ lineWidth: 0 });
 }
 
@@ -467,6 +493,7 @@ icon: flag
 color: "#66a182"
 fields:
   ruler: { type: link, target: [ character, faction ], relation: "ruled by" }
+expected: { fields: [ ruler ] }
 map:
   marker: { size: 9 }
   edit: { layer: political, exclusive: siblings, clip-to: parent, quick: [ ruler ] }
@@ -483,6 +510,7 @@ fields:
   allies: { type: links, target: [ city, faction ], relation: "allied with", kind: ally, symmetric: true }
   size: { type: enum, values: [ hamlet, village, town, city, metropolis ] }
   secret-agenda: { type: text, secret: true }
+expected: { fields: [ region, ruler, population ] }
 map:
   marker: { size: "by population" }
 `,
@@ -504,6 +532,7 @@ fields:
   lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
   sex: { type: enum, values: [ male, female ] }
   birth-order: { type: number }
+expected: { fields: [ home, faction ] }
 anchor: [ coords, at, home, <-ruler, faction ]
 `,
   faction: `name: Faction
@@ -518,6 +547,7 @@ fields:
   liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }
   seat: { type: link, target: [ place ], relation: "seated at", temporal: step }
   succession: { type: enum, values: [ male-preference, absolute, agnatic, seniority, elective ] }
+expected: { fields: [ leader, seat ] }
 anchor: [ coords, seat, leader, <-ruler ]
 `,
   relationship: `name: Relationship

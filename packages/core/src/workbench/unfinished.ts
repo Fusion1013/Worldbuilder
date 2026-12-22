@@ -1,6 +1,4 @@
 /** Notes that are barely written or say themselves that they aren't done (WORKBENCH.md §5.2). */
-import { parseDocument, isMap } from "yaml";
-import type { Mutation } from "../mutations.ts";
 import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
 import { noteFacts } from "./facts.ts";
@@ -71,16 +69,4 @@ export function unfinishedNotes(vault: Vault, opts: UnfinishedOptions = {}): Unf
     if (shown.length) out.push({ note: n, reasons: shown, words: f.words, links: count, emptyHeadings: f.emptyHeadings });
   }
   return out.sort((a, b) => b.links - a.links || a.words - b.words || a.note.title.localeCompare(b.note.title));
-}
-
-/** Set how many words a type's notes should have (`expected.words`). Nothing for a type without a schema. */
-export function expectedWordsMutations(vault: Vault, type: string, words: number): Mutation[] {
-  const path = vault.schemas.byType.get(type)?.path;
-  const prev = path ? vault.fileText(path) : null;
-  if (!path || prev === null) return [];
-  const doc = parseDocument(prev);
-  if (doc.errors.length || !isMap(doc.contents)) return [];
-  if (doc.hasIn(["expected"]) && !isMap(doc.getIn(["expected"]))) doc.deleteIn(["expected"]);
-  doc.setIn(["expected", "words"], words);
-  return [{ kind: "setText", path, text: doc.toString({ lineWidth: 0 }), baseText: prev }];
 }

@@ -25,6 +25,7 @@ import { deleteProperty, setProperty, splitNote } from "./frontmatter.ts";
 import type { FileContent, FileEntry, FileService, NoteRecord, VaultPath, WriteResult } from "./types.ts";
 import { CALENDARIUM_PATHS, isNotePath, isSidecarPath, isWorldFile, Vault } from "./vault.ts";
 import { CONFIG_PATH, WB_FOLDER } from "./world.ts";
+import { TYPES_FOLDER, withoutExpected } from "./schema.ts";
 import { splitLink } from "./links.ts";
 import { parseArt, writeArt } from "./art.ts";
 import { compileScenario, parseScenario, unitAt, writeScenario, type Keyframe } from "./scenario.ts";
@@ -438,7 +439,8 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
     if (path === CONFIG_PATH) { files.set(path, r.redactConfig(c.text)); continue; }
     if (path === ENVIRONMENT_PATH) { files.set(path, r.redactEnvironment(c.text)); continue; }
     if (path === WORKBENCH_PATH) continue;   // it can name secrets
-    if (isWorldFile(path)) { files.set(path, c.text); continue; }
+    // what a type expects is a note to the GM: its questions can give things away
+    if (isWorldFile(path)) { files.set(path, path.startsWith(TYPES_FOLDER + "/") ? withoutExpected(c.text) : c.text); continue; }
     if (isSidecarPath(path)) {
       if (!owners.has(path) || r.secretAsset(path) || /\.sketch\.geojson$/i.test(path)) continue;
       const out = /\.art\.json$/i.test(path) ? r.redactArt(c.text) : /\.scenario\.json$/i.test(path) ? r.redactScenario(path, c.text, owners.get(path)) : /\.board\.json$/i.test(path) ? r.redactBoard(c.text) : c.text;

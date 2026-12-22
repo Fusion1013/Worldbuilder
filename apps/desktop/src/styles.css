@@ -1539,3 +1539,28 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .wk-before { color: var(--muted); }
 .wk-before::before { content: "− "; }
 .wk-after::before { content: "+ "; }
+.wk-section { margin: 16px 0 2px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.wk-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 18px; padding: 4px 0 2px 14px; }
+.wk-field.wk-main { display: grid; grid-template-columns: minmax(80px, 1.2fr) 1fr auto; align-items: center; gap: 8px; font-size: 12.5px; }
+.wk-field:hover .wk-field-name { text-decoration: underline; }
+.wk-field-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-field-count { min-width: 62px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wk-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.wk-bar > span { display: block; height: 100%; background: var(--accent); }
+.wk-choose { padding: 6px 0 4px 14px; }
+.wk-choose p { margin: 6px 0; }
+.wk-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 3px 14px; }
+.workbench .wk-ticks label.chk { color: var(--text); }
+.wk-fill-head { padding: 8px 0 2px; }
+.wk-fill { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(150px, 1.6fr) 92px; align-items: center; gap: 4px 10px; }
+.wk-fill-title { overflow-wrap: anywhere; }
+.wk-fill.done .wk-fill-title { color: var(--muted); }
+.wk-fill .wk-actions { justify-content: flex-end; }
+.wk-yesno { padding: 2px 12px; }
+.wk-yesno.on { background: #3a3220; color: #ffe2a8; border-color: #6b5a33; }
+.expected-line { padding: 2px 0 4px; }
+.expected-line ul { list-style: none; margin: 2px 0; padding: 0 0 0 14px; display: flex; flex-wrap: wrap; gap: 0 10px; }
+.expected-line li { display: inline-flex; align-items: center; }
+.expected-line button.icon { background: none; border: 0; color: var(--muted); padding: 0 5px; }
+.field-row { grid-template-columns: 1.1fr 90px 1.3fr 1fr 34px 30px 34px 30px; }
+.schema-inherited label.chk { display: inline-flex; flex-direction: row; margin-right: 12px; }

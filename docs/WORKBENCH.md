@@ -332,7 +332,7 @@ export function memberOf(vault: Vault, n: NoteRecord): Membership;
 
 - `schema.ts`: `expected` in `TypeSchema`, `parseSchema`, `SchemaSet.resolve`, `SchemaDraft` and `writeSchemaText`
 - `vault.ts`: `workbench` settings, parsed in `rebuildWorld`
-- `secrets.ts`: always drop `not-needed`, and leave `workbench.yaml` out of `playerFiles`
+- `secrets.ts`: always drop `not-needed`, and leave `workbench.yaml` out of `playerFiles`, and `expected` out of the type files in it
 - `index.ts`: exports
 
 ### 7.2 Caching
@@ -403,6 +403,7 @@ W2 and W3 don't depend on each other. If only part gets built, W0 and W1 are the
 6. Propose `expected` for Avasar's types. This edits the user's vault, so it is shown and agreed first.
 
 *Done when:* `home` can be filled in for ten Avasar characters without leaving the panel or touching the mouse, each as its own undo step, and a dated `ruler@1185` counts as filled.
+*Status: built* (2026-12-22, see [PHASEW2.md](PHASEW2.md)).
 
 ### W3. Coverage
 

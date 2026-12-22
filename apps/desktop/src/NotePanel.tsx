@@ -6,6 +6,7 @@ import { spanLabel } from "./timeui.ts";
 import { renderDataview } from "./DataviewView.ts";
 import type { Tool } from "./MapEditor.tsx";
 import { newVersionMutations } from "./shapeedit.ts";
+import { ExpectedLine } from "./workbench/ExpectedLine.tsx";
 import { NoteRelations } from "./NoteRelations.tsx";
 
 interface Props {
@@ -169,6 +170,7 @@ export function NotePanel(p: Props) {
           {p.onPreviewAt && <div><button onClick={() => p.onPreviewAt!(note.path)} title="What players knew after this session">Preview as players saw it then</button></div>}
         </section>
       )}
+      {!only && <ExpectedLine key={note.path} vault={vault} note={note} run={p.run} />}
       {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen}
         onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />}
       {!only && <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}

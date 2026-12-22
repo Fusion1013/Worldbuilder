@@ -47,12 +47,22 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
     if (ok && type && !dirty) setDraft(draftOf(vault, type));
   };
 
+  // what notes of the type should have (WORKBENCH.md §4.1): its own list, else the one it inherits
+  const expected = draft?.expectedFields === undefined || draft.expectedFields === null ? (type && vault.schemas.resolve(type)?.expected?.fields) || [] : draft.expectedFields;
+  const isExpected = (name: string) => expected.some((x) => x.includes(name));
+  const without = (name: string, to?: string) => expected.map((x) => x.flatMap((y) => (y === name ? (to !== undefined ? [to] : []) : [y]))).filter((x) => x.length);
+  const expect = (name: string, on: boolean) => edit({ expectedFields: on ? [...expected, [name]] : without(name) });
+
   const select = (t: string) => {
     if (dirty && !confirm("Discard unsaved changes to this type?")) return;
     setDirty(false); setError(null); setType(t); setDraft(draftOf(vault, t));
   };
   const edit = (patch: Partial<SchemaDraft>) => { setDraft((d) => d && { ...d, ...patch }); setDirty(true); };
-  const editField = (i: number, patch: Partial<FieldDef>) => edit({ fields: draft!.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
+  const editField = (i: number, patch: Partial<FieldDef>) => edit({
+    // a renamed field stays expected
+    ...(patch.name !== undefined && isExpected(draft!.fields[i].name) ? { expectedFields: without(draft!.fields[i].name, patch.name) } : {}),
+    fields: draft!.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)),
+  });
 
   const save = async () => {
     if (!type || !draft) return;
@@ -62,7 +72,7 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
     if (names.some((n) => !n)) { setError("Every field needs a name."); return; }
     if (new Set(names).size !== names.length) { setError("Two fields have the same name."); return; }
     if (draft.extends && draft.extends === type) { setError("A type can't extend itself."); return; }
-    const text = writeSchemaText(prev, { ...draft, fields: draft.fields.map((f) => ({ ...f, name: f.name.trim() })) });
+    const text = writeSchemaText(prev, { ...draft, fields: draft.fields.map((f) => ({ ...f, name: f.name.trim() })), ...(draft.expectedFields ? { expectedFields: draft.expectedFields.map((x) => x.map((y) => y.trim()).filter(Boolean)).filter((x) => x.length) } : {}) });
     const ok = await run(`${prev === null ? "Create" : "Edit"} the ${type} type`, [{ kind: "setText", path, text, baseText: prev }]);
     if (ok) { setDirty(false); setError(null); }
     else setError("Couldn't save: the file was changed elsewhere. Reopen the type to see the new version.");
@@ -150,7 +160,7 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
               </div>
               <h4>Fields</h4>
               <div className="fields">
-                <div className="field-row head"><span>Name</span><span>Type</span><span>Values / targets</span><span>Relation</span><span title="Symmetric relation (no arrow)">Sym.</span><span title="GM-only">GM</span><span /></div>
+                <div className="field-row head"><span>Name</span><span>Type</span><span>Values / targets</span><span>Relation</span><span title="Symmetric relation (no arrow)">Sym.</span><span title="GM-only">GM</span><span title="Expected: the Workbench lists notes without it">Exp.</span><span /></div>
                 {draft.fields.map((f, i) => (
                   <div key={i} className="field-row">
                     <input value={f.name} aria-label="Field name" onChange={(e) => editField(i, { name: e.target.value })} />
@@ -167,12 +177,16 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
                       : <span />}
                     <input type="checkbox" checked={!!f.symmetric} disabled={f.type !== "links" && f.type !== "link"} aria-label="Symmetric" onChange={(e) => editField(i, { symmetric: e.target.checked || undefined })} />
                     <input type="checkbox" checked={!!f.secret} aria-label="GM-only" onChange={(e) => editField(i, { secret: e.target.checked || undefined })} />
-                    <button className="icon" title="Remove field" onClick={() => edit({ fields: draft.fields.filter((_, j) => j !== i) })}>×</button>
+                    <input type="checkbox" checked={isExpected(f.name)} disabled={!f.name.trim()} aria-label={`Expected: ${f.name}`} title={expected.find((x) => x.includes(f.name) && x.length > 1) ? `Or ${expected.find((x) => x.includes(f.name))!.filter((x) => x !== f.name).join(", ")}` : undefined} onChange={(e) => expect(f.name, e.target.checked)} />
+                    <button className="icon" title="Remove field" onClick={() => edit({ fields: draft.fields.filter((_, j) => j !== i), ...(isExpected(f.name) ? { expectedFields: without(f.name) } : {}) })}>×</button>
                   </div>
                 ))}
                 <button onClick={() => edit({ fields: [...draft.fields, { name: "", type: "text" }] })}>Add field</button>
                 {resolved && resolved.chain.length > 1 && (
-                  <div className="muted small">Inherited fields: {resolved.fields.filter((f) => !draft.fields.some((d) => d.name === f.name)).map((f) => f.name).join(", ") || "none"}</div>
+                  <div className="muted small schema-inherited">Inherited fields (tick the expected ones): {(() => {
+                    const names = resolved.fields.filter((f) => !draft.fields.some((d) => d.name === f.name)).map((f) => f.name);
+                    return names.length ? names.map((n) => <label key={n} className="chk"><input type="checkbox" checked={isExpected(n)} aria-label={`Expected: ${n}`} onChange={(e) => expect(n, e.target.checked)} /> {n}</label>) : "none";
+                  })()}</div>
                 )}
               </div>
               <h4 title="How the map editor paints this type (map.edit)">Editing</h4>
