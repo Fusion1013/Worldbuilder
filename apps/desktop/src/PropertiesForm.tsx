@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
+import { SeasonTable, seasonTableKey } from "./SeasonTable.tsx";
 import { nextLabel, useFastPlay } from "./timeui.ts";
-import { compileWhere, describeRecurring, FOUND_IN, formatArea, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, rangeOf, rangeRegions, skyChoices, splitClause } from "@worldbuilder/core";
+import { compileWhere, describeRecurring, FOUND_IN, formatArea, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
@@ -428,6 +429,8 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
   const spaces = useMemo(() => vault.spaces(), [vault, version]);
   const datedBases = [...nt.changes.keys()];
   const datesLabels = schema?.dates;
+  // values and weather by season have a table of their own
+  const tableAt = seasonTableKey(note), isByWeather = !!note.data[WEATHER] && typeof note.data[WEATHER] === "object";
   const row = (k: string, f: FieldDef | undefined, ghost = false) => {
     const common = { ctx, k, value: note.data[k], disabled, hints: hintsFor(k), onSet, onDelete, ghost };
     const extras: RowExtras = { notes: [] };
@@ -480,6 +483,10 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
     if (typeof raw === "string" && flowCollection(raw) !== undefined && f?.type !== "date" && !DATE_KEYS.has(k)) {
       extras.notes!.push(<span className="bad-text">Saved as text in quotes, so it isn't read as a list.{!disabled && <> <button className="linkish" onClick={() => onSet(k, flowCollection(raw))}>Make it a list</button></>}</span>);
     }
+    if (k === tableAt || k === WEATHER && isByWeather) {
+      const all = [...hintsFor(SEASONAL), ...hintsFor(WEATHER)];
+      return k === tableAt ? <SeasonTable key={k} vault={vault} note={note} disabled={disabled} hints={all} extra={extras.extra} onSet={onSet} onDelete={onDelete} /> : null;
+    }
     if (f?.type === "where" || ((k === FOUND_IN || k === NOT_FOUND_IN) && (!f || f.type === "text"))) {
       return <WhereRow key={k} vault={vault} version={version} note={note} k={k} value={note.data[k]} field={f} disabled={disabled} cursor={cursor} ghost={ghost}
         extra={extras.extra} onSet={onSet} onDelete={onDelete} mapSpace={mapSpace} ranges={ranges} onRanges={onRanges} onPick={onPickWhere ? () => onPickWhere(k) : undefined} />;
@@ -510,6 +517,7 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
       {keys.map((k) => row(k, fields.find((f) => f.name === k)))}
       {onlyDated.map((b) => row(b, fields.find((f) => f.name === b)))}
       {!disabled && fields.filter((f) => !(f.name in note.data) && !onlyDated.includes(f.name) && f.type !== "coords").map((f) => row(f.name, f, true))}
+      {!disabled && !tableAt && providedKeys(vault, note).length > 0 && <SeasonTable key={"seasons" + note.path} vault={vault} note={note} disabled={disabled} hints={[]} onSet={onSet} onDelete={onDelete} />}
       {!disabled && datesLabels?.start && !("fc-date" in note.data) && !("fc-start" in note.data) && row("fc-date", undefined, true)}
       {!disabled && datesLabels?.end && !("fc-end" in note.data) && row("fc-end", undefined, true)}
       {!disabled && (

@@ -35,7 +35,7 @@ import { parseArt, writeArt } from "./art.ts";
 import { compileScenario, parseScenario, unitAt, writeScenario, type Keyframe } from "./scenario.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import { ENVIRONMENT_PATH } from "./environment.ts";
-import { providedKeys } from "./locality.ts";
+import { SEASONAL, providedKeys } from "./locality.ts";
 import { claimsOf, endId, heldBy, noteKind } from "./relations/perspective.ts";
 import { PROSE_PATH } from "./prose/settings.ts";
 import { NOT_NEEDED, WORKBENCH_PATH } from "./workbench/settings.ts";
@@ -302,7 +302,17 @@ export class Redactor {
       const out = v.map((x) => this.redactValue(x)).filter((x) => x !== undefined);
       return out;
     }
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.redactValue(x)]).filter(([, x]) => x !== undefined));
     return v;
+  }
+
+  /** A zone's values by season, without the properties players don't get. */
+  private redactSeasonal(n: NoteRecord, v: unknown): unknown {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+    const env = this.vault.environment.attributes, attrOf = new Map(providedKeys(this.vault, n).map((p) => [p.key, p.attr]));
+    const shut = this.revealedBy(n.data["revealed-in"]) ? () => false : (k: string) => this.vault.schemas.field(n.type, k)?.secret === true || this.vault.config.secretProperties.includes(k) || this.vault.secretByKind(n.type, k);
+    const hidden = (k: string) => !!env.get(attrOf.get(k) ?? k)?.secret || shut(k);
+    return Object.fromEntries(Object.entries(v).map(([season, x]) => [season, x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !hidden(k))) : x]));
   }
 
   /** The note file for players, or null if they don't get it. */
@@ -314,7 +324,7 @@ export class Redactor {
       if (this.secretKeys(n).has(k)) continue;
       // a condition about something players don't know goes as a whole
       if (k === "occurs" && typeof v === "string" && this.tellsHidden(v)) { text = deleteProperty(text, k); continue; }
-      const r = this.redactValue(this.hideTruths(n, k, v));
+      const r = this.redactValue(baseKey(k) === SEASONAL ? this.redactSeasonal(n, v) : this.hideTruths(n, k, v));
       if (r === undefined) text = deleteProperty(text, k);
       else if (JSON.stringify(r) !== JSON.stringify(v)) text = setProperty(text, k, r);
     }
@@ -357,13 +367,14 @@ export class Redactor {
     return stringify({ influences: known.map(({ at: _, ...i }) => ({ ...i, name: this.redactLinks(i.name), effect: this.redactLinks(i.effect) })) }, { lineWidth: 0 });
   }
 
-  /** A calendar without links to notes players don't know: on a moon, its note. */
+  /** A calendar without links to notes players don't know: on a moon or a planet, its note. */
   redactCalendar(text: string): string {
-    const moons = (parseDocument(text).toJS() as any)?.moons;
+    const raw = parseDocument(text).toJS() as any;
     const hides = (v: unknown) => typeof v === "string" && this.hiddenTarget(splitLink(linkTarget(v) ?? v).target) !== null;
-    if (!Array.isArray(moons) || !moons.some((m) => hides(m?.note))) return text;
+    const at = ["moons", "planets"].flatMap((k) => (Array.isArray(raw?.[k]) ? raw[k] : []).flatMap((x: any, i: number) => (hides(x?.note) ? [[k, i, "note"]] : [])));
+    if (!at.length) return text;
     const doc = parseDocument(text);
-    moons.forEach((m, i) => { if (hides(m?.note)) doc.deleteIn(["moons", i, "note"]); });
+    for (const p of at) doc.deleteIn(p);
     return doc.toString({ lineWidth: 0 });
   }
 

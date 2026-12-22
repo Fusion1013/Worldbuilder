@@ -27,7 +27,7 @@ import { closestWord as closest, compileQuery, KEYWORDS, lex, parseBoolean, Quer
 import { difference, inShape, intersection, shapeArea, strokeArea, union, type Line, type MultiPoly, type Pt, type Shape } from "./geometry.ts";
 import { yearPointAt, yearPointId, yearPoints, type YearPoint } from "./almanac/seasons.ts";
 import { compareValues, isAValue, knownValue, suggestValue } from "./environment.ts";
-import { resolveLocality, shapeDist, zoneIndex, zoneValues, type Locality, type ZoneEntry } from "./locality.ts";
+import { atTimeOfYear, resolveLocality, seasonalAttrs, shapeDist, zoneIndex, zoneValues, type Locality, type ZoneEntry } from "./locality.ts";
 import type { Cursor } from "./time.ts";
 import type { NoteRecord, VaultPath } from "./types.ts";
 import type { Vault } from "./vault.ts";
@@ -69,6 +69,8 @@ export type WhereQuery =
     ranges: VaultPath[];
     /** The warnings about seasons and months that the calendar doesn't have. */
     timeWarnings: string[];
+    /** The place at a time of year, for a locality without a date. */
+    at(l: Locality, when: YearPoint): Locality;
     /** The times of year to try when no date is set (empty: it doesn't depend on them). */
     inYear(t: Cursor): YearPoint[];
   }
@@ -149,7 +151,7 @@ function sample(ec: RegionCtx, area: MultiPoly | null, test: (l: Locality) => bo
         if (inMulti(p, where)) {
           const key = `${p[0]},${p[1]}`;
           let l = ec.memo.get(key);
-          if (!l) { l = resolveLocality(ec.vault, ec.space, p, ec.t); l.when = ec.when; ec.memo.set(key, l); }
+          if (!l) { l = resolveLocality(ec.vault, ec.space, p, ec.t, 0, { when: ec.when }); ec.memo.set(key, l); }
           hit = test(l);
         }
       }
@@ -289,6 +291,15 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
   const attrNode = (attr: string, pred: (x: string | number) => boolean): WNode => {
     attrs.add(attr);
     const def = voc.attributes.get(attr);
+    const bySeason = seasonalAttrs(vault).has(attr);
+    if (bySeason) timed.push((w) => `${w.north?.name}|${w.south?.name}`);
+    /** The seasons a zone is in: two when the equator runs through it and they differ. */
+    const seasonsOf = (ec: RegionCtx, z: ZoneEntry): (string | undefined)[] => {
+      const w = !bySeason ? undefined : ec.when ?? (ec.t === null ? undefined : yearPointAt(vault.calendars.default, ec.t));
+      const eq = vault.spaceDef(ec.space).equator, n = w?.north?.name, s = w?.south?.name;
+      if (n === s || eq === undefined || z.bbox[3] + z.buffer <= eq) return [n];
+      return z.bbox[1] - z.buffer > eq ? [s] : [n, s];
+    };
     const valueHere = (l: Locality) => l.attrs.get(attr)?.value;
     const test = (l: Locality) => { const v = valueHere(l); return v === undefined ? false : Array.isArray(v) ? v.some(pred) : pred(v); };
     const painted = (ec: RegionCtx): { zones: Painted[]; base: boolean; ok: boolean } => {
@@ -301,8 +312,9 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
       for (const z of zs) {
         const pr = z.provides.find((p) => p.attr === attr);
         if (!pr) continue;
-        const vals = zoneValues(ec.vault, z.n, attr, pr.key, ec.t);
+        const sets = seasonsOf(ec, z).map((s) => zoneValues(ec.vault, z.n, attr, pr.key, ec.t, s)), vals = [...new Set(sets.flat())];
         if (!vals.length) continue;
+        if (sets.length > 1 && sets[0].join("\u0000") !== sets[1].join("\u0000")) ok = false;
         if (vals.length > 1 && !multi) ok = false;
         zones.push({ z, match: vals.some(pred) });
       }
@@ -621,6 +633,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     const node = parseBoolean<WNode>(ts, term, { and: andNode, or: orNode, not: notNode });
     const q = {
       ok: true as const, src, node, warnings: [...warnings, ...timeWarnings], deps: [...deps], attrs: [...attrs], timed, ranges: [...ranges], timeWarnings,
+      at: (l: Locality, when: YearPoint) => atTimeOfYear(vault, l, when),
       inYear: (t: Cursor) => distinctTimes(vault, queryAnswers(vault, q, t, new Set())),
     };
     return q;
@@ -669,7 +682,7 @@ function notNode(x: WNode): WNode {
 export function testWhere(q: WhereQuery, l: Locality): boolean {
   if (!q.ok) return false;
   const times = l.time === null && !l.when ? q.inYear(null) : [];
-  return times.length ? times.some((when) => q.node.test({ ...l, when })) : q.node.test(l);
+  return times.length ? times.some((when) => q.node.test(q.at(l, when))) : q.node.test(l);
 }
 
 // ---------- the time of year ----------
@@ -787,7 +800,7 @@ export function matchNote(vault: Vault, path: VaultPath, l: Locality): DistMatch
   if (l.time === null && !l.when) {
     // no date: found here at some time of year, at its most abundant
     const times = distinctTimes(vault, rangeAnswers(vault, path, null));
-    if (times.length) return times.map((when) => matchNote(vault, path, { ...l, when })).filter((m) => !!m).sort((a, b) => abundanceRank(vault, a.abundance) - abundanceRank(vault, b.abundance))[0];
+    if (times.length) return times.map((when) => matchNote(vault, path, atTimeOfYear(vault, l, when))).filter((m) => !!m).sort((a, b) => abundanceRank(vault, a.abundance) - abundanceRank(vault, b.abundance))[0];
   }
   const d = distributionOf(vault, n, l.time);
   if (!d) return undefined;

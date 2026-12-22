@@ -3,6 +3,7 @@
  *
  *   season in (autumn, winter)      month = Verra      day <= 8      weekday = Taidar
  *   phase Junon = full              eclipse            eclipse = total-lunar
+ *   planet Gaia = brightest           (also hidden, and visible: not hidden)
  *   on [[Festival of Remembrance]]  within 3 days of (phase Junon = full)      (also after, before)
  *
  * The seasons are those north of the equator, and dates are in the world's default calendar.
@@ -11,6 +12,7 @@ import type { Calendar } from "../calendar.ts";
 import type { VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
 import { closestWord as closest, lex, parseBoolean, QueryError, TokStream, type Tok } from "../query.ts";
+import { planetDay, planetSpan, PLANET_STATES } from "./planets.ts";
 import { seasonSpans } from "./seasons.ts";
 import type { Occurrence } from "./recur.ts";
 import { eclipseNames, eclipsesOn, eclipseWord, eclipseWords, hasEclipses, moonDay, moonDays, nextEclipse, placedSkies, type Eclipse } from "./sky.ts";
@@ -96,7 +98,7 @@ function build(ts: TokStream, vault: Vault, seen: VaultPath[]): WhenNode {
 
   const term = (): WhenNode => {
     const t = ts.next()!;
-    if (t.k !== "word") return ts.fail(t.k === "link" ? `a note needs "on" before it, like on [[${t.v}]]` : "expected season, month, day, weekday, phase, eclipse, on or within", t);
+    if (t.k !== "word") return ts.fail(t.k === "link" ? `a note needs "on" before it, like on [[${t.v}]]` : "expected season, month, day, weekday, phase, eclipse, planet, on or within", t);
     const w = t.v.toLowerCase();
     if (w === "season") {
       const names = (cal.def.seasons ?? []).map((s) => s.name);
@@ -163,6 +165,25 @@ function build(ts: TokStream, vault: Vault, seen: VaultPath[]): WhenNode {
       // "!=" is any day without one
       return not ? { test: (d) => !test(d) } : { test, jump: (d, dir, end) => nextEclipseDay(vault, d, dir, end, fits) };
     }
+    if (w === "planet") {
+      const planets = cal.def.planets ?? [], names = planets.map((p) => p.name);
+      if (!planets.length) return ts.fail(`${cal.name} has no planets yet; add them in Calendars`, t);
+      const example = `planet ${quote(names[0])} = brightest`;
+      let planet = planets[0];
+      const at = ts.peek();
+      if (at && !isCompare(at)) { ts.next(); const v = "v" in at ? String(at.v) : ""; planet = planets.find((p) => p.name.toLowerCase() === v.toLowerCase()) ?? unknown("planet", v, names, at); }
+      else if (planets.length > 1) return ts.fail(`planet needs a name here, like ${example}`, at);
+      const { op, list } = values("planet", example);
+      const want = new Set(list.map(({ v, t }) => PLANET_STATES.find((s) => s === v.toLowerCase()) ?? unknown("planet state", v, PLANET_STATES, t)));
+      const node: WhenNode = { test: (d) => { const s = planetDay(cal, planet, d).state; return (want.has(s) || (want.has("visible") && s === "brightest")) === (op !== "!="); } };
+      const spans = [...want].filter((s) => s !== "visible");
+      if (op !== "!=" && spans.length === want.size) node.jump = (d, dir, end) => {
+        const at = spans.map((s) => { const x = planetSpan(cal, planet, s, d, dir); return dir > 0 ? Math.max(d, x.from) : Math.min(d, x.to); });
+        const r = dir > 0 ? Math.min(...at) : Math.max(...at);
+        return (end - r) * dir >= 0 ? r : null;
+      };
+      return node;
+    }
     if (w === "on") {
       const l = ts.next();
       if (l?.k !== "link" && l?.k !== "str") return ts.fail("on needs a note, like on [[Midsummer]]", l ?? t);
@@ -192,7 +213,7 @@ function build(ts: TokStream, vault: Vault, seen: VaultPath[]): WhenNode {
       const a = r === "before" ? 1 : -n.v, b = r === "after" ? -1 : n.v;
       return near(inner, a, b);
     }
-    return unknown("condition", t.v, ["season", "month", "day", "weekday", "phase", "eclipse", "on", "within"], t);
+    return unknown("condition", t.v, ["season", "month", "day", "weekday", "phase", "eclipse", "planet", "on", "within"], t);
   };
 
   return parseBoolean<WhenNode>(ts, term, {
@@ -278,7 +299,7 @@ export function neverHolds(q: Compiled): boolean {
   return (q.memo.never ??= !q.node.test(0) && !nextWhen(q, 0, 1, years) && !(q.node.jump && nextWhen(q, 0, -1, years)));
 }
 
-export interface WhenChoice { group: "Eclipses" | "Moons" | "Seasons" | "Repeating events"; label: string; src: string }
+export interface WhenChoice { group: "Eclipses" | "Moons" | "Planets" | "Seasons" | "Repeating events"; label: string; src: string }
 /** Ready-made searches from the world's own data. */
 export function whenChoices(vault: Vault): WhenChoice[] {
   const d = vault.calendars.default.def, out: WhenChoice[] = [], moons = (d.moons ?? []).filter((m) => m.cycle > 0);
@@ -291,6 +312,7 @@ export function whenChoices(vault: Vault): WhenChoice[] {
     out.push({ group: "Eclipses", label: "Any eclipse", src: "eclipse" });
   }
   for (const m of moons) for (const p of ["full", "new"]) out.push({ group: "Moons", label: moons.length > 1 ? `${p === "full" ? "Full" : "New"} ${m.name}` : `${p === "full" ? "Full" : "New"} moon`, src: `phase ${quote(m.name)} = ${p}` });
+  for (const p of d.planets ?? []) out.push({ group: "Planets", label: `${p.name} at its brightest`, src: `planet ${quote(p.name)} = brightest` }, { group: "Planets", label: `${p.name} hidden behind the sun`, src: `planet ${quote(p.name)} = hidden` });
   for (const s of d.seasons ?? []) out.push({ group: "Seasons", label: s.name, src: `season = ${quote(s.name)}` });
   const again = [...vault.notes.values()].filter((n) => vault.time.noteTime(n).recurring).sort((a, b) => a.title.localeCompare(b.title));
   for (const n of again) out.push({ group: "Repeating events", label: n.title, src: `on [[${vault.resolve(n.title) === n.path ? n.title : n.path.replace(/\.md$/, "")}]]` });

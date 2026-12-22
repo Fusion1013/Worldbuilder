@@ -11,6 +11,10 @@ import { inline, Markdown, type MdContext } from "../markdown/render.tsx";
 
 const HIDDEN_KEYS = new Set(["type", "coords", "space", "fc-date", "fc-end", "fc-start", "fc-calendar", "date-precision", "aliases", "tags", "icon", "image", "shape", "art", "scenario", "map-hidden", "bounds"]);
 
+/** A value in words; values by season as "winter: terrain ice; summer: …". */
+const valueText = (v: unknown): string => (v && typeof v === "object" && !Array.isArray(v)
+  ? Object.entries(v).map(([k, x]) => `${k}: ${x && typeof x === "object" && !Array.isArray(x) ? Object.entries(x).map(([a, b]) => `${a.replace(/^env-/, "")} ${String(b)}`).join(", ") : String(x)}`).join("; ") : String(v));
+
 export function ReadNote({ vault, path, cursor, onOpen, onClose }: { vault: Vault; path: string; cursor: Cursor; onOpen: (p: string) => void; onClose?: () => void }) {
   const note = vault.get(path);
   if (!note) return <aside className="note-panel read"><div className="empty">Players don't know about this note.</div></aside>;
@@ -35,7 +39,7 @@ export function ReadNote({ vault, path, cursor, onOpen, onClose }: { vault: Vaul
       {img && <img className="read-image" src={vault.assetUrl(img)} alt="" />}
       {props.length > 0 && (
         <dl className="read-props">
-          {props.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{(Array.isArray(v) ? v : [v]).map((x, i) => <span key={i}>{i ? ", " : ""}{inline(String(x), ctx, k + i)}</span>)}</dd></div>)}
+          {props.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{(Array.isArray(v) ? v : [v]).map((x, i) => <span key={i}>{i ? ", " : ""}{inline(valueText(x), ctx, k + i)}</span>)}</dd></div>)}
         </dl>
       )}
       <div className="read-body"><Markdown text={body} ctx={ctx} /></div>

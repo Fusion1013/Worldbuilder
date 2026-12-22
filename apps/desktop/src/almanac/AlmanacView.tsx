@@ -3,7 +3,7 @@
  * year below. The chosen day is the time cursor, so the map follows; paging through months leaves it alone.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { eclipseLabel, eclipsesOn, hasMonth, almanacSpan, monthPage, moonsOn, nearestMonth, seasonAt, stepMonth, yearPage, type AlmanacEntry, type AlmanacKind, type Calendar, type Cursor, type MoonDay, type NoteRecord, type Eclipse, type Vault, type VagueEntry } from "@worldbuilder/core";
+import { eclipseLabel, eclipsesOn, hasMonth, almanacSpan, monthPage, moonsOn, nearestMonth, planetsOn, planetWord, seasonAt, stepMonth, yearPage, type AlmanacEntry, type AlmanacKind, type Calendar, type Cursor, type MoonDay, type NoteRecord, type Eclipse, type Vault, type VagueEntry } from "@worldbuilder/core";
 import { Popover } from "../FilterBar.tsx";
 import { colorOf } from "../mapstyle.ts";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
@@ -12,10 +12,10 @@ import { DayInfluences } from "./Influences.tsx";
 import { WhenSearch } from "./WhenSearch.tsx";
 import { MenuList } from "../workspace/Menu.tsx";
 
-type Layer = AlmanacKind | "moons" | "eclipse" | "influence";
+type Layer = AlmanacKind | "moons" | "planets" | "eclipse" | "influence";
 /** Kept with the layout. */
 export interface AlmanacPrefs { hide?: Layer[]; calendar?: string }
-const LAYERS: [Layer, string][] = [["moons", "Moons"], ["eclipse", "Eclipses"], ["festival", "Festivals and other repeating dates"], ["farming", "Planting and harvest"], ["event", "Dated notes"], ["session", "Sessions"], ["influence", "Influences"]];
+const LAYERS: [Layer, string][] = [["moons", "Moons"], ["planets", "Planets"], ["eclipse", "Eclipses"], ["festival", "Festivals and other repeating dates"], ["farming", "Planting and harvest"], ["event", "Dated notes"], ["session", "Sessions"], ["influence", "Influences"]];
 
 interface Props {
   vault: Vault;
@@ -163,14 +163,15 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
             {m.layout.weekdays?.map((w, i) => <div key={"w" + i} className="al-weekday" title={w}>{w}</div>)}
             {m.layout.rows.flatMap((r, i) => r.cells.map((d, k) => {
               if (d === null) return <div key={`${i}/${k}`} />;
-              const x = m.days[d - 1], on = x.t === now, list = x.entries.filter(show), moons = hidden.has("moons") ? [] : x.moons, dark = hidden.has("eclipse") ? [] : x.eclipses;
-              const title = [cals.format(x.t, "day", cal), x.season?.name, ...moons.map((q) => `${q.moon.name}: ${q.on.name}`), ...dark.map((e) => eclipseLabel(vault, e)), ...list.map((e) => e.n.title)].filter(Boolean).join("\n");
+              const x = m.days[d - 1], on = x.t === now, list = x.entries.filter(show), moons = hidden.has("moons") ? [] : x.moons, dark = hidden.has("eclipse") ? [] : x.eclipses, planets = hidden.has("planets") ? [] : x.planets;
+              const title = [cals.format(x.t, "day", cal), x.season?.name, ...moons.map((q) => `${q.moon.name}: ${q.on.name}`), ...dark.map((e) => eclipseLabel(vault, e)), ...planets.map((q) => `${q.planet.name}: ${planetWord(q.state)}`), ...list.map((e) => e.n.title)].filter(Boolean).join("\n");
               return (
                 <button key={`${i}/${k}`} className={"al-day" + (on ? " on" : "") + (r.free ? " free" : "")} aria-pressed={on} aria-label={title.replace(/\n/g, ", ")} title={title} tabIndex={x.t === focusDay ? 0 : -1} data-day={x.t}
                   style={x.season ? { borderBottomColor: seasonColor(world.def, x.season) } : undefined}
                   onClick={() => onCursor(x.t)} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, t: x.t, doc: e.currentTarget.ownerDocument }); }}>
                   <span className="al-num">{d}<span className="al-moons">{moons.map((q) => <MoonIcon key={q.moon.name} on={q.on} color={q.moon.color} />)}</span></span>
                   {dark.map((e, j) => <span key={"e" + j} className="al-chip al-eclipse" style={{ "--c": moonColor(e) } as React.CSSProperties}>{e.name}</span>)}
+                  {planets.map((q) => <span key={"p" + q.planet.name} className="al-chip al-planet" style={{ "--c": q.planet.color ?? "#d8dee9" } as React.CSSProperties}>{q.planet.name} {q.state}</span>)}
                   {list.slice(0, 3).map((e, j) => <span key={j} className="al-chip" style={{ "--c": colorOf(vault, e.n.type) } as React.CSSProperties}>{e.n.title}</span>)}
                   {list.length > 3 && <span className="al-more">+{list.length - 3}</span>}
                 </button>
@@ -186,6 +187,7 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
               <h3>{cals.format(now, "day", cal)}</h3>
               <div className="muted">{[cal.weekday(now), seasonAt(world, now)?.name, ...cals.list.filter((c) => c !== cal).map((c) => cals.format(now, "day", c))].filter(Boolean).join(" · ")}</div>
               {!hidden.has("moons") && moonsOn(vault, now).length > 0 && <ul>{moonsOn(vault, now).map((q) => <li key={q.moon.name}><MoonIcon on={q.on} color={q.moon.color} size={13} /> {moonNote(q.moon.note) ? <button className="linkish" onClick={() => onOpen(moonNote(q.moon.note)!)}>{q.moon.name}</button> : q.moon.name} <span className="muted">{q.on.name}</span></li>)}</ul>}
+              {!hidden.has("planets") && (world.def.planets?.length ?? 0) > 0 && <ul data-testid="almanac-planets">{planetsOn(vault, now).map((q) => <li key={q.planet.name}><span className="dot" style={{ background: q.planet.color ?? "#d8dee9" }} />{moonNote(q.planet.note) ? <button className="linkish" onClick={() => onOpen(moonNote(q.planet.note)!)}>{q.planet.name}</button> : q.planet.name} <span className="muted">{planetWord(q.state)}{q.span ? `, until ${cals.format(q.span.to, "day", cal)}` : ""}</span></li>)}</ul>}
               {!hidden.has("eclipse") && eclipsesOn(vault, now).length > 0 && <ul data-testid="almanac-eclipses">{eclipsesOn(vault, now).map((e, i) => <li key={i}><b>{eclipseLabel(vault, e)}</b>{e.note && <span className="muted"> set by <button className="linkish" onClick={() => onOpen(e.note!)}>{vault.get(e.note)?.title}</button></span>}</li>)}</ul>}
               {today.entries.some(show) ? <ul>{today.entries.filter(show).map(row)}</ul> : (hidden.has("eclipse") || !eclipsesOn(vault, now).length) && <div className="muted">Nothing on this day.</div>}
               {!hidden.has("influence") && <DayInfluences vault={vault} version={version} day={now} onOpen={onOpen} />}

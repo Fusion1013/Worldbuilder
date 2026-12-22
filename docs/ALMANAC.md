@@ -439,6 +439,8 @@ A1 and A2 don't depend on each other. Portals (feature 4) can start after A4.
 
 ### A6. Planets and seasonal zones (optional)
 
+*Status: built* (2026-12-23, see [PHASEA6.md](PHASEA6.md)).
+
 Two separate pieces. Neither does much for Avasar today.
 
 - **Planets:** `planets: [ { name: Gaia, returns: 1485, note: … } ]`, with "at its brightest" and "hidden behind the sun" as condition terms. A helper works out `returns` from two distances.

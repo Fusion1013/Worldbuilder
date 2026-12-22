@@ -46,6 +46,8 @@ export interface EclipseDef {
   start?: number;
 }
 export interface MoonDef { name: string; cycle: number; shift?: number; color?: string; /** A link to its note, or to a heading. */ note?: string; eclipses?: EclipseDef }
+/** `returns`: days between two times it is at its brightest. `shift`: days from day 0 to the middle of one. */
+export interface PlanetDef { name: string; returns: number; shift?: number; color?: string; /** A link to its note, or to a heading. */ note?: string }
 /** A total solar eclipse of the first moon while the others are in front of the sun too. `every`: average years. */
 export interface DoubleEclipseDef { name: string; moons: string[]; every: number }
 
@@ -63,6 +65,7 @@ export interface CalendarDef {
   eras?: EraDef[];
   moons?: MoonDef[];
   doubleEclipses?: DoubleEclipseDef[];
+  planets?: PlanetDef[];
   seasons?: SeasonDef[];
   /** South of the equator, the season half a year away. */
   southernSeasons?: "opposite";
@@ -438,6 +441,12 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
     if (!d || typeof d !== "object" || !str(d.name) || !Array.isArray(d.moons) || !num(d.every)) { errors.push("each double eclipse needs a name, moons and every (years)"); continue; }
     doubles.push({ name: str(d.name)!, moons: d.moons.map(String), every: d.every });
   }
+  const planets: PlanetDef[] = [];
+  for (const p of Array.isArray(raw.planets) ? raw.planets : []) {
+    if (!p || typeof p !== "object" || !str(p.name) || !(num(p.returns)! > 0)) { errors.push("each planet needs a name and returns (days)"); continue; }
+    const note = str(p.note);
+    planets.push({ name: str(p.name)!, returns: p.returns, shift: num(p.shift), color: str(p.color), ...(note && { note }) });
+  }
   const seasons: SeasonDef[] = [];
   for (const s of Array.isArray(raw.seasons) ? raw.seasons : []) {
     if (!s || typeof s !== "object" || !str(s.name)) { errors.push("each season needs a name and from"); continue; }
@@ -455,6 +464,7 @@ export function parseCalendarYaml(id: string, text: string): { def?: CalendarDef
     eras: eras.length ? eras : undefined,
     moons: moons.length ? moons : undefined,
     doubleEclipses: doubles.length ? doubles : undefined,
+    ...(planets.length && { planets }),
     seasons: seasons.length ? seasons : undefined,
     southernSeasons: south === "opposite" ? "opposite" : undefined,
     epochName: str(raw["epoch-name"]),
@@ -552,6 +562,7 @@ export function writeCalendarText(prev: string | null, d: CalendarDef): string {
   list("eras", (d.eras ?? []).map((e) => ({ name: e.name, abbr: e.abbr, from: e.fromYear > -1e8 ? e.fromYear : undefined, to: e.toYear })));
   list("moons", (d.moons ?? []).map((m) => ({ name: m.name, cycle: m.cycle, shift: m.shift, color: m.color, note: m.note, eclipses: filled(m.eclipses as Record<string, unknown> | undefined) })));
   list("double-eclipses", (d.doubleEclipses ?? []).map((x) => ({ name: x.name, moons: x.moons, every: x.every })));
+  list("planets", (d.planets ?? []).map((p) => ({ name: p.name, returns: p.returns, shift: p.shift, color: p.color, note: p.note })));
   list("seasons", (d.seasons ?? []).map((s) => ({ name: s.name, from: `${d.months[s.month]?.name ?? s.month + 1}${(s.day ?? 1) > 1 ? ` ${s.day}` : ""}`, color: s.color })),
     (k, old, i) => { const s = d.seasons![i], was = k === "from" ? seasonFrom(d.months, old) : undefined; return !!was && was.month === s.month && (was.day ?? 1) === (s.day ?? 1); });
   set(["southern-seasons"], d.southernSeasons);
@@ -568,7 +579,7 @@ export function writeCalendarText(prev: string | null, d: CalendarDef): string {
 
 /**
  * A calendar brought up to date from Calendarium: its months, week, leap days, eras and moons come
- * from there, and what Calendarium doesn't have (seasons, the epoch, hours, eras' abbreviations, alignment) stays.
+ * from there, and what Calendarium doesn't have (seasons, planets, the epoch, hours, eras' abbreviations, alignment) stays.
  */
 export function mergeCalendarium(cur: CalendarDef, src: CalendarDef, hash: string): CalendarDef {
   const was = <T extends { name: string }>(xs: T[] | undefined, name: string) => xs?.find((x) => x.name === name);

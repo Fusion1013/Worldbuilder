@@ -202,7 +202,7 @@ export function serviceNetwork(vault: Vault, space: string, t: Cursor): Network 
     if (populationKind(vault, n) !== "settlement") continue;
     const result = populationFor(vault, n, t);
     const at: Pt = [place.x, place.y];
-    const locality = resolveLocality(vault, space, at, t);
+    const locality = resolveLocality(vault, space, at, t, 0, { allYear: true });
     const rural = ruralOf(result);
     const rows = countServices({ profile: vault.population, seed: n.path, population: result.population, rural, requires: requiresTester(vault, locality), modifiers: result.coeffs.modifiers });
     nodes.set(n.path, { note: n, at, result, locality, rows, rural });
@@ -261,7 +261,7 @@ export function servicesFor(vault: Vault, n: NoteRecord, t: Cursor, over: Popula
   const node = net?.nodes.get(n.path);
   if (plain && node) return finish(node.rows, node.result, hints);
   const r = populationFor(vault, n, t, over, population);
-  const locality = place ? resolveLocality(vault, place.space, [place.x, place.y], t) : null;
+  const locality = place ? resolveLocality(vault, place.space, [place.x, place.y], t, 0, { allYear: true }) : null;
   if (!place) hints.push("The note has no place on a map, so services with requires can't be checked and nothing is served from elsewhere.");
   const rows = countServices({
     profile: vault.population, seed: n.path, population: r.population, rural: ruralOf(r), visitors: net?.visitors.get(n.path),

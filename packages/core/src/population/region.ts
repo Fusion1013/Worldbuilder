@@ -96,7 +96,7 @@ function usableLand(vault: Vault, region: NoteRecord, space: string, shape: { ki
     const p: Pt = [x0 + ((i + 0.5) / n) * (x1 - x0), y0 + ((j + 0.5) / n) * (y1 - y0)];
     if (!inShape(p, shape)) continue;
     inside++;
-    const l = resolveLocality(vault, space, p, t);
+    const l = resolveLocality(vault, space, p, t, 0, { allYear: true });
     if (l.surface?.value === "water") continue;
     land++;
     const tv = l.attrs.get("terrain")?.value, bv = l.attrs.get("biome")?.value;

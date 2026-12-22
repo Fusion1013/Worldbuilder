@@ -22,7 +22,7 @@ import { buildRelationGraph, type RelationGraph } from "./relations/graph.ts";
 import { queryRelations } from "./relations/relquery.ts";
 import { claimsOf, isHiddenRelationship, TRUTH, type Perspective } from "./relations/perspective.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
-import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
+import { providedKeys, resolveLocality, seasonalBlocks, seasonalIssues, type Locality } from "./locality.ts";
 import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
 import { NOT_NEEDED, parseWorkbench, WORKBENCH_PATH, type WorkbenchSettings } from "./workbench/settings.ts";
 import { compileWhere, distributionNotes, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, SEASONS, seasonsQuery, splitClause } from "./where.ts";
@@ -856,6 +856,7 @@ export class Vault {
     }
     // season names a calendar change left behind
     for (const n of distributionNotes(this)) for (const h of this.seasonHints(n)) out.push({ note: n, kind: "season", text: h.message });
+    for (const n of this.notes.values()) for (const h of seasonalIssues(this, n)) out.push({ note: n, kind: "season", text: `${h.key}: ${h.message}` });
     // scenarios: broken links, warnings, travelers in scenarios, armies late for their battles
     for (const r of this.scenarios()) {
       for (const w of r.warnings) out.push({ note: r.note, kind: "scenario", text: `${r.path}: ${w}` });
@@ -977,7 +978,7 @@ export class Vault {
 
   /** Provided values the vocabulary doesn't know ("bogg isn't a known terrain; did you mean bog?"). */
   environmentHints(n: NoteRecord): Hint[] {
-    const out: Hint[] = [];
+    const out: Hint[] = seasonalIssues(this, n);
     const voc = this.environment;
     for (const { attr, key } of providedKeys(this, n)) {
       const def = voc.attributes.get(attr);
@@ -992,6 +993,11 @@ export class Vault {
           const s = suggestValue(voc, attr, String(x));
           out.push({ key: k, message: `${String(x)} isn't a known ${attr}${s ? `; did you mean ${s}?` : ""}` });
         }
+      }
+      if (def) for (const b of seasonalBlocks(n)) for (const { season, values } of b.seasons) for (const k of key === attr ? [key] : [key, attr]) for (const x of [values[k]].flat()) {
+        if (x === null || x === undefined || x === "" || knownValue(voc, attr, x as string)) continue;
+        const s = def.type === "number" ? undefined : suggestValue(voc, attr, String(x));
+        out.push({ key: b.key, message: def.type === "number" ? `${season}: ${attr} should be a number` : `${season}: ${String(x)} isn't a known ${attr}${s ? `; did you mean ${s}?` : ""}` });
       }
     }
     return out;

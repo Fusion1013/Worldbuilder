@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { parseDocument } from "yaml";
-import { Calendar, CALENDARS_FOLDER, GREGORIAN, hasMonth, mergeCalendarium, monthLayout, nextFull, seasonAt, shiftForFull, slug, writeCalendarText, DEFAULT_NODES, measuredRates, skyErrors, startFor, type DoubleEclipseDef, type EclipseDef, type Rate, type CalendarDef, type MoonDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
+import { Calendar, CALENDARS_FOLDER, GREGORIAN, hasMonth, mergeCalendarium, monthLayout, nextFull, planetReturns, planetSpan, seasonAt, shiftForBrightest, shiftForFull, slug, writeCalendarText, DEFAULT_NODES, measuredRates, skyErrors, startFor, type DoubleEclipseDef, type EclipseDef, type Rate, type CalendarDef, type MoonDef, type PlanetDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
 import { defaultSeasonColor, seasonColor } from "./timeui.ts";
 import { InfluenceEditor } from "./almanac/InfluenceEditor.tsx";
 import { useEscape } from "./util.ts";
@@ -203,7 +203,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
                     <div key={i} className="cal-row">
                       <input value={m.name} aria-label="Moon name" onChange={(e) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)), doubleEclipses: draft.doubleEclipses?.map((x) => ({ ...x, moons: x.moons.map((y) => (y === m.name ? e.target.value : y)) })) })} />
                       cycle <input className="num" value={m.cycle} onChange={(e) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, cycle: numOr(e.target.value, 0)! } : x)) })} /> days
-                      {check.cal && m.cycle > 0 && <FullOn cal={check.cal} moon={m} from={fullFrom(check.cal)} onShift={(shift) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, shift } : x)) })} />}
+                      {check.cal && m.cycle > 0 && <SkyDate cal={check.cal} name={m.name} what="full" day={nextFull(check.cal, m, fullFrom(check.cal))} onDay={(t) => shiftForFull(check.cal!, m, t)} onShift={(shift) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, shift } : x)) })} />}
                       <input type="color" value={m.color ?? "#cccccc"} onChange={(e) => up({ moons: draft.moons!.map((x, k) => (k === i ? { ...x, color: e.target.value } : x)) })} />
                       <button className="icon" title="Remove moon" onClick={() => up({ moons: draft.moons!.filter((_, k) => k !== i) })}>×</button>
                       <span className="cal-break" />
@@ -230,6 +230,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
                     })}
                     <button title="Both moons in front of the sun at once" onClick={() => up({ doubleEclipses: [...(draft.doubleEclipses ?? []), { name: "Double eclipse", moons: draft.moons!.slice(0, 2).map((m) => m.name), every: 30 }] })}>+ Double eclipse</button>
                   </>}
+                  <Planets key={sel} cal={check.cal} from={check.cal ? fullFrom(check.cal) : 0} planets={draft.planets ?? []} onSet={(planets) => up({ planets: planets.length ? planets : undefined })} />
                 </section>
               </div>
               <div className="cal-preview">
@@ -270,27 +271,59 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
   );
 }
 
-/** "full on 1378-02-24": the next full moon, and a way to put one on a date. */
-function FullOn({ cal, moon, from, onShift }: { cal: Calendar; moon: MoonDef; from: number; onShift: (shift: number | undefined) => void }) {
+/** "full on 1378-02-24": the next day a moon is full (or a planet at its brightest), and a way to put it on a date. */
+function SkyDate({ cal, name, what, day, onDay, onShift }: { cal: Calendar; name: string; what: string; day: number; onDay: (t: number) => number | undefined; onShift: (shift: number | undefined) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const day = nextFull(cal, moon, from);
   const fc = (t: number) => cal.format({ date: cal.fromWorld(t), precision: "day" });
   const commit = () => {
     const s = typed?.trim();
     if (!s || s === fc(day)) { setTyped(null); setError(null); return; }
     const r = cal.parse(s);
     if (!r.ok) { setError(r.error); return; }
-    if (!("value" in r) || r.value.precision !== "day") { setError("a full moon needs one day, like " + fc(day)); return; }
-    onShift(shiftForFull(cal, moon, cal.toWorld(r.value.date)));
+    if (!("value" in r) || r.value.precision !== "day") { setError("this needs one day, like " + fc(day)); return; }
+    onShift(onDay(cal.toWorld(r.value.date)));
     setTyped(null); setError(null);
   };
   return (
-    <label title={error ?? `${cal.formatLong(cal.fromWorld(day))}. Type a date to make this moon full on it.`}>full on <input className={"cal-full" + (error ? " bad" : "")} aria-label={`${moon.name} is full on`} aria-invalid={!!error}
+    <label title={error ?? `${cal.formatLong(cal.fromWorld(day))}. Type a date to make ${name} ${what} on it.`}>{what} on <input className={"cal-full" + (error ? " bad" : "")} aria-label={`${name} is ${what} on`} aria-invalid={!!error}
       value={typed ?? fc(day)} onFocus={() => setTyped(fc(day))} onChange={(e) => { setTyped(e.target.value); setError(null); }} onBlur={commit}
       onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") { e.stopPropagation(); setTyped(null); setError(null); } }} />
       {error && <span className="query-error" role="alert">{error}</span>}</label>
   );
+}
+
+/** The planets: how often each comes back, a day it is at its brightest, and a sum to find the first from two distances. */
+function Planets({ cal, from, planets, onSet }: { cal: Calendar | null; from: number; planets: PlanetDef[]; onSet: (p: PlanetDef[]) => void }) {
+  const [home, setHome] = useState(""), [far, setFar] = useState<Record<number, string>>({});
+  const set = (i: number, patch: Partial<PlanetDef>) => onSet(planets.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  const found = (i: number) => (cal ? planetReturns(cal.meanYear, Number(home), Number(far[i] ?? "")) : undefined);
+  return <>
+    <h4>Planets</h4>
+    {planets.map((p, i) => {
+      const r = found(i), days = r === undefined ? undefined : Math.round(r * 10) / 10;
+      return (
+        <div key={i} className="cal-row" data-testid="planet-row">
+          <input value={p.name} aria-label="Planet name" onChange={(e) => set(i, { name: e.target.value })} />
+          returns every <input className={"num" + (p.returns > 0 ? "" : " bad")} aria-label={`${p.name} returns every`} title="Days between two times it is at its brightest" value={p.returns || ""} onChange={(e) => set(i, { returns: numOr(e.target.value, 0)! })} /> days
+          {cal && p.returns > 0 && <SkyDate cal={cal} name={p.name} what="brightest" day={planetSpan(cal, p, "brightest", from).middle} onDay={(t) => shiftForBrightest(cal, p, t)} onShift={(shift) => set(i, { shift })} />}
+          <input type="color" aria-label={`${p.name} color`} value={p.color ?? "#cccccc"} onChange={(e) => set(i, { color: e.target.value })} />
+          <button className="icon" title="Remove planet" onClick={() => { onSet(planets.filter((_, k) => k !== i)); setFar({}); }}>×</button>
+          <span className="cal-break" />
+          <details className="cal-eclipses" data-testid="planet-more">
+            <summary>From its distance, and note</summary>
+            <div>
+              <span>this world is <input className="num" aria-label="This world's distance from the sun" placeholder="1" value={home} onChange={(e) => setHome(e.target.value)} /> from the sun, {p.name} <input className="num" aria-label={`${p.name} distance from the sun`} value={far[i] ?? ""} onChange={(e) => setFar({ ...far, [i]: e.target.value })} /> (in the same unit)</span>
+              {days !== undefined ? <span role="status">It returns every {days} days. {days !== p.returns && <button onClick={() => set(i, { returns: days })}>Use it</button>}</span>
+                : Number(home) > 0 && Number(far[i]) > 0 && <span className="muted">As far as this world: it never comes nearer or goes behind the sun.</span>}
+              <label>note <input value={p.note ?? ""} placeholder="[[Cosmology#Planet]]" aria-label={`${p.name} note`} onChange={(e) => set(i, { note: e.target.value || undefined })} /></label>
+            </div>
+          </details>
+        </div>
+      );
+    })}
+    <button onClick={() => onSet([...planets, { name: "Planet", returns: 400 }])}>+ Planet</button>
+  </>;
 }
 
 /** "3 a year" and "0.33" are the same: years from one to the next. */

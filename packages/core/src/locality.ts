@@ -9,16 +9,19 @@
  * Everything here is pure given the vault's state: the same code serves the inspector, the player
  * view and the tests. A player vault (secrets already removed) also drops secret attributes.
  */
-import { seasonAt, type YearPoint } from "./almanac/seasons.ts";
+import { seasonAt, yearPointAt, yearPointId, type YearPoint } from "./almanac/seasons.ts";
 import type { SeasonDef } from "./calendar.ts";
 import { distToLine, inShape, shapeArea, union, type MultiPoly, type Pt, type Shape } from "./geometry.ts";
+import { splitNote } from "./frontmatter.ts";
+import { closestWord } from "./query.ts";
 import { ENV_PREFIX, knownValue, suggestValue, valueDepth, type AttributeDef } from "./environment.ts";
 import type { NoteRecord, VaultPath } from "./types.ts";
 import type { Cursor } from "./time.ts";
 import type { Vault } from "./vault.ts";
 
 export type AttrSource =
-  | { kind: "zone"; note: VaultPath; key: string }
+  /** `season`: the zone says this only then (its `seasonal` block). */
+  | { kind: "zone"; note: VaultPath; key: string; season?: string }
   | { kind: "derived"; what: string }
   | { kind: "parent"; space: string; from: AttrSource }
   | { kind: "default" };
@@ -114,7 +117,113 @@ export function providedKeys(vault: Vault, n: NoteRecord): { attr: string; key: 
     seen.add(base);
     out.push({ attr: base.slice(ENV_PREFIX.length), key: base });
   }
+  // what it only says in some seasons
+  for (const b of seasonalBlocks(n)) for (const { values } of b.seasons) for (const k of Object.keys(values)) {
+    if (!k.startsWith(ENV_PREFIX) || k.length <= ENV_PREFIX.length || seen.has(k)) continue;
+    seen.add(k);
+    out.push({ attr: k.slice(ENV_PREFIX.length), key: k });
+  }
   return out;
+}
+
+// ---------- values by season (GEOGRAPHY.md §9.7) ----------
+
+/** A zone's values by season: `seasonal: { winter: { terrain: ice } }`. They stand in for its plain ones. */
+export const SEASONAL = "seasonal";
+/** The usual weather: one text, or one for each season. */
+export const WEATHER = "weather";
+
+const isMap = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isSaid = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length);
+const baseOf = (k: string) => (k.includes("@") ? k.slice(0, k.indexOf("@")) : k);
+
+/** Every `seasonal` block of a note, also dated ones. Seasons whose value isn't a map are left out. */
+export function seasonalBlocks(n: NoteRecord): { key: string; seasons: { season: string; values: Record<string, unknown> }[] }[] {
+  return Object.entries(n.data).filter(([k, v]) => baseOf(k) === SEASONAL && isMap(v))
+    .map(([key, v]) => ({ key, seasons: Object.entries(v as Record<string, unknown>).flatMap(([season, values]) => (isMap(values) ? [{ season, values }] : [])) }));
+}
+
+const bySeason = (v: unknown, season: string): unknown => (isMap(v) ? v[Object.keys(v).find((k) => k.trim().toLowerCase() === season.toLowerCase()) ?? ""] : undefined);
+
+/** The one in force at t. Before the first dated one, the plain one holds. */
+const inForce = (vault: Vault, n: NoteRecord, key: string, t: Cursor) => vault.time.valueAt(n, key, t) ?? n.data[key];
+
+/** What the zone's block in force at t says of an attribute in this season. */
+function seasonalValue(vault: Vault, n: NoteRecord, attr: string, key: string, t: Cursor, season: string | undefined): unknown {
+  if (season === undefined) return undefined;
+  const s = bySeason(inForce(vault, n, SEASONAL, t), season);
+  if (!isMap(s)) return undefined;
+  return isSaid(s[key]) ? s[key] : isSaid(s[attr]) ? s[attr] : undefined;
+}
+
+const seasonalCache = new WeakMap<Vault, { version: number; attrs: Set<string> }>();
+/** The attributes that some zone gives by season. */
+export function seasonalAttrs(vault: Vault): Set<string> {
+  const c = seasonalCache.get(vault);
+  if (c && c.version === vault.version) return c.attrs;
+  const attrs = new Set<string>();
+  for (const n of vault.notes.values()) {
+    const blocks = seasonalBlocks(n);
+    if (!blocks.length) continue;
+    const provides = providedKeys(vault, n);
+    for (const b of blocks) for (const { values } of b.seasons) for (const k of Object.keys(values)) for (const p of provides) if (p.key === k || p.attr === k) attrs.add(p.attr);
+  }
+  seasonalCache.set(vault, { version: vault.version, attrs });
+  return attrs;
+}
+
+/** What is wrong with a note's `seasonal` and `weather`: seasons the calendar doesn't have, attributes the note doesn't give. */
+export function seasonalIssues(vault: Vault, n: NoteRecord): { key: string; message: string }[] {
+  const out: { key: string; message: string }[] = [], cal = vault.calendars.default, names = (cal.def.seasons ?? []).map((s) => s.name);
+  for (const [key, v] of Object.entries(n.data)) {
+    const base = baseOf(key);
+    if ((base !== SEASONAL && base !== WEATHER) || !isSaid(v)) continue;
+    if (!isMap(v)) { if (base === SEASONAL) out.push({ key, message: `${base} needs values under each season, like winter: { terrain: ice }` }); continue; }
+    if (!names.length) { out.push({ key, message: `${cal.name} has no seasons yet; add them in Calendars` }); continue; }
+    for (const [season, values] of Object.entries(v)) {
+      if (!names.some((s) => s.toLowerCase() === season.trim().toLowerCase())) { const near = closestWord(season, names); out.push({ key, message: `"${season}" isn't a season of ${cal.name}${near ? `; did you mean ${near}?` : ""}` }); }
+      if (base !== SEASONAL || values === null) continue;
+      if (!isMap(values)) { out.push({ key, message: `${season} needs values, like { terrain: ice }` }); continue; }
+      const provides = providedKeys(vault, n);
+      for (const k of Object.keys(values)) if (!provides.some((p) => p.key === k || p.attr === k)) out.push({ key, message: `${season}: a ${n.type || "note"} doesn't give ${k}${vault.environment.attributes.has(k) ? `; use ${ENV_PREFIX}${k}` : ""}` });
+    }
+  }
+  return out;
+}
+
+/** The rows of a table about the weather in the note's text: under a heading that names it, or with it in the table's head. */
+function weatherTable(text: string): { season: string; text: string }[] {
+  const out: { season: string; text: string }[] = [], cells = (l: string) => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").replace(/\*\*|__/g, "").trim());
+  const lines = splitNote(text).body.split(/\r?\n/);
+  let under = false;
+  for (let i = 0; i < lines.length; i++) {
+    const h = /^#{1,6}\s+(.*)$/.exec(lines[i]);
+    if (h) { under = /\bweather\b/i.test(h[1]); continue; }
+    if (!lines[i].includes("|") || !/^\s*\|?[\s:|-]*-[\s:|-]*$/.test(lines[i + 1] ?? "")) continue;
+    const head = cells(lines[i]), use = under || head.some((c) => /\bweather\b/i.test(c));
+    for (i += 2; i < lines.length && lines[i].includes("|"); i++) {
+      const [season, ...rest] = cells(lines[i]);
+      if (use) out.push({ season, text: rest.map((c, k) => (c && rest.length > 1 && head[k + 1] ? `${head[k + 1]}: ${c}` : c)).filter(Boolean).join(" · ") });
+    }
+    i--;
+  }
+  return out;
+}
+
+export interface Weather { text: string; note: VaultPath; season?: string; secret: boolean }
+/** The usual weather here in the season: from the smallest zone that tells it, also on the map around this one. */
+export function typicalWeather(vault: Vault, l: Locality): Weather | undefined {
+  const season = l.season?.name;
+  for (let cur: Locality | undefined = l; cur; cur = cur.parent) for (const z of cur.zones) {
+    const n = vault.get(z.note);
+    if (!n) continue;
+    const v = inForce(vault, n, WEATHER, cur.time);
+    if (typeof v === "string" && v.trim()) return { text: v.trim(), note: z.note, secret: z.secret };
+    if (season === undefined) continue;
+    const own = bySeason(v, season), text = isSaid(own) && typeof own !== "object" ? String(own) : isMap(v) ? undefined : weatherTable(n.text).find((r) => r.season.toLowerCase() === season.toLowerCase())?.text;
+    if (text) return { text, note: z.note, season, secret: z.secret };
+  }
+  return undefined;
 }
 
 export function zoneKind(vault: Vault, n: NoteRecord, t: Cursor): ZoneKind | null {
@@ -137,7 +246,7 @@ function buildIndex(vault: Vault, space: string, t: Cursor): ZoneIndex {
     if (vault.schemas.isA(n.type, "river") || vault.schemas.isA(n.type, "route")) lines.push({ n, shape: s.shape, kind: vault.schemas.isA(n.type, "river") ? "river" : "road" });
     const kind = zoneKind(vault, n, t);
     const provides = providedKeys(vault, n);
-    if (!kind && !provides.length) continue;
+    if (!kind && !provides.length && !Object.keys(n.data).some((k) => baseOf(k) === WEATHER)) continue;
     const bufferV = vault.time.valueAt(n, "buffer", t);
     const buffer = typeof bufferV === "number" && bufferV > 0 ? bufferV : 0;
     if (s.shape.kind === "line" && !buffer) continue;   // a line only provides within its buffer
@@ -177,12 +286,27 @@ export const shapeDist = (p: Pt, s: Shape) => (s.kind === "area" ? (inShape(p, s
 
 // ---------- resolving ----------
 
-interface Candidate { value: string | number; z: ZoneEntry; key: string }
+interface Candidate { value: string | number; z: ZoneEntry; key: string; season?: string }
 
 const linkTarget = (v: unknown) => (typeof v === "string" ? (/\[\[([^\]|#^]+)/.exec(v)?.[1] ?? v).trim() : undefined);
 
+/** Is the point south of the equator, of its own space or of the one around it? */
+function southOf(vault: Vault, space: string, p: Pt, t: Cursor, depth = 0): boolean | undefined {
+  const { equator, parent } = vault.spaceDef(space);
+  if (equator !== undefined) return p[1] > equator;
+  const pt = parent && depth < 12 ? anchorPoint(vault, space, p, t) : undefined;
+  return pt && southOf(vault, parent!, pt, t, depth + 1);
+}
+
+export interface LocalityOptions {
+  /** The time of year, when it isn't simply the one at t. */
+  when?: YearPoint;
+  /** Leave out what zones say by season: for things that take a whole year, such as how many people the land feeds. */
+  allYear?: boolean;
+}
+
 /** Everything known about point `p` of `space` at time `t`. */
-export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, depth = 0): Locality {
+export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, depth = 0, opts: LocalityOptions = {}): Locality {
   const voc = vault.environment;
   const idx = zoneIndex(vault, space, t);
   const inside = idx.zones.filter((z) => contains(z, p)).sort((a, b) => a.area - b.area || a.n.title.localeCompare(b.n.title));
@@ -192,15 +316,22 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
     regions: [],
   };
 
+  if (opts.when) loc.when = opts.when;
+
+  // the season decides what a zone with a `seasonal` block says
+  const year = opts.allYear || !seasonalAttrs(vault).size ? undefined : opts.when ?? (t === null ? undefined : yearPointAt(vault.calendars.default, t));
+  const season = year && (southOf(vault, space, p, t) ? year.south : year.north)?.name;
+
   // candidate values from every containing zone
   const cands = new Map<string, Candidate[]>();
   inside.forEach((z, i) => {
     for (const pr of z.provides) {
-      const vals = zoneValues(vault, z.n, pr.attr, pr.key, t);
+      const vals = zoneValues(vault, z.n, pr.attr, pr.key, t, season);
       if (!vals.length) continue;
       loc.zones[i].provides.push(pr.attr);
       if (!cands.has(pr.attr)) cands.set(pr.attr, []);
-      for (const value of vals) cands.get(pr.attr)!.push({ value, z, key: pr.key });
+      const only = seasonalValue(vault, z.n, pr.attr, pr.key, t, season) !== undefined ? season : undefined;
+      for (const value of vals) cands.get(pr.attr)!.push({ value, z, key: pr.key, season: only });
     }
   });
   for (const [attr, list] of cands) {
@@ -249,7 +380,7 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
   if (parentSpace && depth < 12) {
     const pt = anchorPoint(vault, space, p, t);
     if (pt) {
-      const par = resolveLocality(vault, parentSpace, pt, t, depth + 1);
+      const par = resolveLocality(vault, parentSpace, pt, t, depth + 1, opts);
       loc.parent = par;
       for (const [attr, v] of par.attrs) {
         if (loc.attrs.has(attr)) continue;
@@ -283,9 +414,21 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
   return loc;
 }
 
-/** The values a zone gives an attribute at t (numbers for number attributes), as the resolver reads them. */
-export function zoneValues(vault: Vault, n: NoteRecord, attr: string, key: string, t: Cursor): (string | number)[] {
-  const v = vault.time.valueAt(n, key, t);
+const inSeason = new WeakMap<Locality, Map<string, Locality>>();
+/** A locality with no date, at one time of year. */
+export function atTimeOfYear(vault: Vault, l: Locality, when: YearPoint): Locality {
+  if (!seasonalAttrs(vault).size) return { ...l, when };
+  let m = inSeason.get(l);
+  if (!m) inSeason.set(l, m = new Map());
+  const id = yearPointId(when);
+  let r = m.get(id);
+  if (!r) m.set(id, r = resolveLocality(vault, l.space, l.at, l.time, 0, { when }));
+  return r;
+}
+
+/** The values a zone gives an attribute at t (numbers for number attributes), as the resolver reads them. Without a season, those of the whole year. */
+export function zoneValues(vault: Vault, n: NoteRecord, attr: string, key: string, t: Cursor, season?: string): (string | number)[] {
+  const v = seasonalValue(vault, n, attr, key, t, season) ?? vault.time.valueAt(n, key, t);
   if (v === undefined || v === null || v === "") return [];
   const def = vault.environment.attributes.get(attr);
   return (Array.isArray(v) ? v : [v]).map((x) => (def?.type === "number" ? (typeof x === "number" ? x : Number(x)) : typeof x === "string" || typeof x === "number" ? String(x) : null))
@@ -314,7 +457,7 @@ function combine(vault: Vault, attr: string, def: AttributeDef | undefined, list
   if (!list.length) return undefined;
   const voc = vault.environment;
   const mk = (c: Candidate): AttrValue => {
-    const v: AttrValue = { value: c.value, source: { kind: "zone", note: c.z.n.path, key: c.key } };
+    const v: AttrValue = { value: c.value, source: { kind: "zone", note: c.z.n.path, key: c.key, ...(c.season !== undefined && { season: c.season }) } };
     if (c.z.secret) v.secret = true;
     if (def && typeof c.value === "string" && !knownValue(voc, attr, c.value)) v.unknown = { suggestion: suggestValue(voc, attr, c.value) };
     return v;

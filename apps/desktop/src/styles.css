@@ -1690,3 +1690,14 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .inf-day summary { color: var(--muted); cursor: pointer; font-size: 12px; }
 .inf-now { color: var(--accent); }
 .al-side .dot, .al-vague .dot { margin-right: 5px; }
+
+/* values by season on a zone */
+.prop-seasons { margin: 2px 0 6px; }
+.prop-seasons.ghost label { opacity: .55; }
+.season-scroll { overflow-x: auto; }
+.season-scroll table { border-collapse: collapse; font-size: 12px; }
+.season-scroll th { text-align: left; font-weight: 500; color: var(--muted); padding: 1px 6px 1px 0; white-space: nowrap; }
+.season-scroll td { padding: 1px 4px 1px 0; }
+.season-scroll td select, .season-scroll td input { width: 9.5em; }
+.season-scroll td.wide input { width: 16em; }
+.season-scroll .unset { color: var(--muted); }

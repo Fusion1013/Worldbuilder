@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import {
-  cellLabel, formatArea, formatLength, gridCell, historyHere, localityQueryParts, matchHere, nearbyNotes, nearestPlace, valuePath,
+  cellLabel, formatArea, formatLength, gridCell, historyHere, localityQueryParts, matchHere, nearbyNotes, typicalWeather, nearestPlace, valuePath,
   type AttrSource, type AttrValue, type Cursor, type DistMatch, type GridKind, type Pt, type Vault,
 } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
@@ -60,6 +60,7 @@ export function LocalityPanel(p: Props) {
   const nearby = useMemo(() => nearbyNotes(vault, space, at, cursor, p.radius).filter((x) => x.note !== p.note).slice(0, 12), [vault, p.version, space, at, cursor, p.radius, p.note]);
   const hist = useMemo(() => historyHere(vault, space, at, p.radius), [vault, p.version, space, at, p.radius]);
   const found = useMemo(() => matchHere(vault, loc), [vault, p.version, loc]);
+  const weather = useMemo(() => typicalWeather(vault, loc), [vault, p.version, loc]);
   const parts = useMemo(() => localityQueryParts(vault, loc), [vault, p.version, loc]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [open, setOpenRaw] = useState<Record<SectionId, boolean>>(() => ({ place: true, land: true, life: true, resources: true, hazards: true, nearby: true, history: true, query: false, ...store.get(`wb.locality:${p.root}`, {}) }));
@@ -84,7 +85,7 @@ export function LocalityPanel(p: Props) {
   const unknownAttrs = names.filter((k) => !loc.attrs.has(k) && !(vault.player && voc.attributes.get(k)?.secret));
   const onlyDefaults = known.every((k) => loc.attrs.get(k)!.source.kind === "default");
 
-  const sourceText = (s: AttrSource): string => s.kind === "zone" ? title(s.note) + (s.key.startsWith("env-") ? ` (${s.key})` : "")
+  const sourceText = (s: AttrSource): string => s.kind === "zone" ? title(s.note) + (s.key.startsWith("env-") ? ` (${s.key})` : "") + (s.season ? `, in ${s.season}` : "")
     : s.kind === "parent" ? `${sourceText(s.from)}, on the ${vault.maps(s.space)[0]?.title ?? s.space} map`
     : s.kind === "default" ? "world default" : s.what;
   const sourceNote = (s: AttrSource): string | null => s.kind === "zone" ? s.note : s.kind === "parent" ? sourceNote(s.from) : null;
@@ -167,6 +168,8 @@ export function LocalityPanel(p: Props) {
 
       {section("land", "Land", undefined, <>
         {known.map(row)}
+        {weather && <div className="loc-attr" data-testid="loc-weather"><span className="loc-key">weather{weather.secret && <span className="gm" title="GM-only: players never see this">GM</span>}</span>
+          <span className="loc-val"><span>{weather.text.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")}</span><span className="loc-src hl" title={`Usual weather, from ${title(weather.note)}`} onMouseEnter={() => p.onHighlight(weather.note)} onMouseLeave={() => p.onHighlight(null)} onClick={() => p.onOpen(weather.note)}>ⓘ {title(weather.note)}{weather.season ? `, in ${weather.season}` : ""}</span></span></div>}
         {(river || road) && (
           <div className="loc-attr"><span className="loc-key">nearest</span><span className="loc-val">
             {river && <span>river {link(river.note)} {len(river.distance)}</span>}

@@ -30,3 +30,5 @@ moons:
   - { name: Ruin, cycle: 73, shift: 12, color: "#e5484d", eclipses: { lunar: { total: 10 }, nodes: 9.1 } }
 double-eclipses:
   - { name: Twin Dark, moons: [ Selune, Ruin ], every: 100 }
+planets:
+  - { name: Vael, returns: 718.8, shift: 213.3 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { eclipseLabel, eclipsesOn, moonDay, seasonAt, seasonStart, type Cursor, type Vault } from "@worldbuilder/core";
+import { eclipseLabel, eclipsesOn, moonDay, planetsOn, planetWord, seasonAt, seasonStart, type Cursor, type Vault } from "@worldbuilder/core";
 import { cursorLabel, PLAY_RATES, setFastPlay, worldRange, type StepUnit } from "./timeui.ts";
 import { Popover } from "./FilterBar.tsx";
 
@@ -93,11 +93,12 @@ export function TimeBar({ vault, version, cursor, onChange, sync, onSync, window
   const weekday = cursor !== null ? cals.default.weekday(Math.floor(cursor)) : undefined;
   const season = cursor !== null ? seasonAt(cals.default, cursor)?.name : undefined;
   const moons = cursor !== null ? (cals.default.def.moons ?? []).filter((m) => m.cycle > 0).map((m) => `${m.name}: ${moonDay(cals.default, m, cursor).name}`) : [];
+  const planets = cursor !== null ? planetsOn(vault, cursor).filter((p) => p.state !== "visible").map((p) => `${p.planet.name}: ${planetWord(p.state)}`) : [];
   const repeating = useMemo(() => [...vault.notes.values()].filter((n) => vault.time.noteTime(n).recurring), [vault, version]);
   const today = cursor !== null ? repeating.filter((n) => vault.time.occurring(n, cursor)).map((n) => n.title) : [];
   const skyToday = cursor !== null ? eclipsesOn(vault, cursor).map((e) => eclipseLabel(vault, e)) : [];
   const title = cursor === null ? "Timeless: everything is shown, properties at their present value"
-    : [weekday, season, ...skyToday, ...today.slice(0, 5), today.length > 5 && `${today.length - 5} more`, ...moons, ...cals.list.filter((c) => c !== cals.default).map((c) => `${c.name}: ${cals.format(cursor, "day", c)}`)].filter(Boolean).join(" · ");
+    : [weekday, season, ...skyToday, ...today.slice(0, 5), today.length > 5 && `${today.length - 5} more`, ...moons, ...planets, ...cals.list.filter((c) => c !== cals.default).map((c) => `${c.name}: ${cals.format(cursor, "day", c)}`)].filter(Boolean).join(" · ");
   const windows: [string, number | null][] = [["By type", null], ["1 month", Math.round(year / 12)], ["1 year", Math.round(year)], ["10 years", Math.round(year * 10)], ["100 years", Math.round(year * 100)], ["All history", Infinity]];
 
   return (

@@ -6,6 +6,7 @@
 import type { Calendar, MoonDef, SeasonDef } from "../calendar.ts";
 import type { NoteRecord } from "../types.ts";
 import type { Vault } from "../vault.ts";
+import { planetsOn, type PlanetOn } from "./planets.ts";
 import { seasonAt, seasonSpans } from "./seasons.ts";
 import { eclipses, moonDay, type Eclipse, type MoonDay } from "./sky.ts";
 
@@ -135,6 +136,8 @@ export interface MonthDay {
   season?: SeasonDef;
   /** Only the moons that are new, full or at a quarter. */
   moons: MoonOn[];
+  /** Only the planets in the middle of being brightest or hidden. */
+  planets: PlanetOn[];
   eclipses: Eclipse[];
   entries: AlmanacEntry[];
 }
@@ -152,7 +155,7 @@ export function monthPage(vault: Vault, year: number, month: number, { cal = vau
   const layout = monthLayout(cal, year, month), { from } = layout, to = from + layout.days - 1;
   const { entries, vague } = almanacSpan(vault, from, to, match);
   const days: MonthDay[] = Array.from({ length: layout.days }, (_, i) => ({
-    day: i + 1, t: from + i, season: seasonAt(vault.calendars.default, from + i), moons: moonsOn(vault, from + i).filter((m) => m.on.exact), eclipses: [], entries: [],
+    day: i + 1, t: from + i, season: seasonAt(vault.calendars.default, from + i), moons: moonsOn(vault, from + i).filter((m) => m.on.exact), planets: planetsOn(vault, from + i).filter((p) => p.span?.middle === from + i), eclipses: [], entries: [],
   }));
   for (const e of eclipses(vault, from, to)) days[e.day - from].eclipses.push(e);
   for (const e of entries) for (let t = Math.max(from, e.from); t <= Math.min(to, e.to); t++) days[t - from].entries.push(e);
