@@ -67,5 +67,6 @@ export * from "./workbench/settings.ts";
 export * from "./workbench/facts.ts";
 export * from "./workbench/unfinished.ts";
 export * from "./workbench/expected.ts";
+export * from "./workbench/coverage.ts";
 export * from "./workbench/wanted.ts";
 export * from "./workbench/guess.ts";

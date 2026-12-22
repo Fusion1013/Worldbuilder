@@ -1558,6 +1558,29 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .wk-fill .wk-actions { justify-content: flex-end; }
 .wk-yesno { padding: 2px 12px; }
 .wk-yesno.on { background: #3a3220; color: #ffe2a8; border-color: #6b5a33; }
+.wk-head > p { flex: 1 1 200px; margin: 6px 0; }
+.wk-grid-box { overflow-x: auto; margin: 6px 0; }
+.wk-grid { border-collapse: separate; border-spacing: 2px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.wk-grid th { font-weight: 500; }
+.wk-grid thead th { height: 128px; vertical-align: bottom; padding: 0 0 4px; }
+.wk-grid thead th span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); max-height: 124px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-grid th.none { color: var(--muted); font-style: italic; }
+.wk-grid tbody th, .wk-grid thead td { position: sticky; left: 0; background: var(--panel); text-align: left; white-space: nowrap; padding-right: 8px; }
+.wk-grid tbody th .dot { margin-right: 6px; }
+.wk-grid tbody td { text-align: center; padding: 0; min-width: 28px; }
+.wk-grid td button { width: 100%; min-width: 28px; height: 24px; padding: 0 3px; border: 1px solid transparent; border-radius: 3px; color: var(--text); }
+.wk-grid td button:hover, .wk-grid td button.on { border-color: var(--accent); }
+.wk-grid td button.guess { text-decoration: underline dotted; text-underline-offset: 3px; }
+.wk-grid td button.wk-empty { background: none; color: var(--muted); opacity: .45; }
+.wk-grid td button.wk-empty:hover, .wk-grid td button.wk-empty:focus-visible { opacity: 1; }
+.wk-gap th, .wk-gap td { color: var(--muted); font-size: 11.5px; }
+.wk-gap td { text-align: left !important; padding-left: 8px !important; }
+.wk-cell { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin: 6px 0 12px; }
+.wk-cell ul { margin: 4px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1px 14px; font-size: 12.5px; }
+.wk-cell li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.wk-cell li .wk-main { flex: 0 1 auto; }
+.wk-cell li .muted { white-space: nowrap; }
+.wk-rows li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .expected-line { padding: 2px 0 4px; }
 .expected-line ul { list-style: none; margin: 2px 0; padding: 0 0 0 14px; display: flex; flex-wrap: wrap; gap: 0 10px; }
 .expected-line li { display: inline-flex; align-items: center; }

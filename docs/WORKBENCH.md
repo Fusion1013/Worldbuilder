@@ -154,7 +154,8 @@ markers:
 ignore-links: [ small city ]             # wanted targets nobody intends to write
 coverage:
   columns: nation                        # default: nation, else region
-  rows: [ city, character, faction, event, language, lore ]
+  rows: [ city, character, faction, event, language, lore ]   # each counts its subtypes too
+  leave-out: [ deity ]                   # subtypes no row counts
   via: [ region, regions, at, place, home, seat, base_of_operations, faction, house, part-of ]
 history-gap: 100y
 name-suffixes: [ Overview ]              # left off names in questions and near matches
@@ -413,6 +414,7 @@ W2 and W3 don't depend on each other. If only part gets built, W0 and W1 are the
 4. A small settings form for columns and rows.
 
 *Done when:* the grid agrees with [§2](#2-what-the-avasar-vault-shows) (no nation for 0 characters, 3 factions and 0 cities), Erathis places nothing by folder, and writing the 27 folder-placed Saxum characters as properties is one undo step after which none of them is "by folder".
+*Status: built* (2026-12-22, see [PHASEW3.md](PHASEW3.md)).
 
 ### W4. Questions
 

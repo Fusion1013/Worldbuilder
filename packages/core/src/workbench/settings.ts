@@ -2,7 +2,7 @@
  * The workbench's settings (WORKBENCH.md §4.3): `_worldbuilder/workbench.yaml`. Optional; every key has
  * a default. Players never get this file: `ignore-links` can name secrets.
  */
-import { isMap, parse as parseYaml, parseDocument } from "yaml";
+import { isMap, parse as parseYaml, parseDocument, type Document } from "yaml";
 import type { Mutation } from "../mutations.ts";
 import type { NoteRecord } from "../types.ts";
 import type { Vault } from "../vault.ts";
@@ -11,6 +11,17 @@ import { WB_FOLDER } from "../world.ts";
 export const WORKBENCH_PATH = `${WB_FOLDER}/workbench.yaml`;
 /** The property that says what a note is meant to go without (§4.2). */
 export const NOT_NEEDED = "not-needed";
+
+export interface CoverageSettings {
+  /** The type whose notes are the columns; unset: nation, else region. */
+  columns?: string;
+  /** The types that are rows. A row counts its subtypes too, unless they have a row of their own. */
+  rows: string[];
+  /** Subtypes no row counts: gods are characters, but belong to no nation. */
+  leaveOut: string[];
+  /** The properties that lead to a column, the most telling first. */
+  via: string[];
+}
 
 export interface WorkbenchSettings {
   /** Folders left out, besides the templates. */
@@ -27,6 +38,7 @@ export interface WorkbenchSettings {
   ignoreLinks: string[];
   /** Title endings left off when names are compared: "Overview". */
   nameSuffixes: string[];
+  coverage: CoverageSettings;
   errors: string[];
 }
 
@@ -36,12 +48,16 @@ const DEFAULTS = {
   text: ["TBD", "TBA", "TODO", "QUOTE", "IMAGE HERE"],
   images: ["placeholder.png"],
   suffixes: ["Overview"],
+  rows: ["city", "character", "faction", "event", "language", "lore"],
+  leaveOut: ["deity"],
+  via: ["region", "regions", "at", "place", "home", "seat", "base_of_operations", "faction", "house", "part-of"],
 };
 
 export function parseWorkbench(text: string | null): WorkbenchSettings {
   const s: WorkbenchSettings = {
     exclude: DEFAULTS.exclude, markers: { properties: DEFAULTS.properties, text: DEFAULTS.text, images: DEFAULTS.images },
-    ignoreLinks: [], nameSuffixes: DEFAULTS.suffixes, errors: [],
+    ignoreLinks: [], nameSuffixes: DEFAULTS.suffixes,
+    coverage: { rows: DEFAULTS.rows, leaveOut: DEFAULTS.leaveOut, via: DEFAULTS.via }, errors: [],
   };
   if (!text?.trim()) return s;
   let raw: any;
@@ -64,21 +80,51 @@ export function parseWorkbench(text: string | null): WorkbenchSettings {
   else if (m !== undefined && m !== null) s.errors.push("workbench.yaml: markers should have properties, text and images");
   s.ignoreLinks = list(raw["ignore-links"], "ignore-links", []);
   s.nameSuffixes = list(raw["name-suffixes"], "name-suffixes", s.nameSuffixes);
+  const c = raw.coverage;
+  if (c && typeof c === "object" && !Array.isArray(c)) {
+    if (typeof c.columns === "string" && c.columns.trim()) s.coverage.columns = c.columns.trim();
+    else if (c.columns !== undefined && c.columns !== null) s.errors.push("workbench.yaml: coverage.columns should be one type");
+    s.coverage.rows = list(c.rows, "coverage.rows", s.coverage.rows);
+    s.coverage.leaveOut = list(c["leave-out"], "coverage.leave-out", s.coverage.leaveOut);
+    s.coverage.via = list(c.via, "coverage.via", s.coverage.via);
+  } else if (c !== undefined && c !== null) s.errors.push("workbench.yaml: coverage should have columns, rows, leave-out and via");
   return s;
 }
 
-/** Put a wanted target on `ignore-links`, or take it off. Comments and other settings stay. */
-export function ignoreLinkMutations(vault: Vault, target: string, on: boolean): Mutation[] {
+/** Change workbench.yaml, or make it. Comments and other settings stay. */
+function editSettings(vault: Vault, change: (doc: Document) => void): Mutation[] {
   const prev = vault.fileText(WORKBENCH_PATH);
   if (vault.workbench.errors.length) return [];   // don't rewrite a file that couldn't be read
+  const doc = parseDocument(prev ?? "# What the Workbench leaves out and looks for (all keys are optional)\n");
+  if (!isMap(doc.contents)) { const c = doc.commentBefore; doc.contents = doc.createNode({}) as any; doc.commentBefore = c; }
+  change(doc);
+  const text = doc.toString({ lineWidth: 0 });
+  return text === prev ? [] : [{ kind: "setText", path: WORKBENCH_PATH, text, baseText: prev }];
+}
+
+/** Choose the columns and rows of the coverage grid. */
+export function coverageMutations(vault: Vault, c: { columns: string; rows: string[]; leaveOut: string[] }): Mutation[] {
+  return editSettings(vault, (doc) => {
+    if (doc.hasIn(["coverage"]) && !isMap(doc.getIn(["coverage"]))) doc.deleteIn(["coverage"]);
+    doc.setIn(["coverage", "columns"], c.columns);
+    doc.setIn(["coverage", "rows"], doc.createNode(c.rows, { flow: true }));
+    doc.setIn(["coverage", "leave-out"], doc.createNode(c.leaveOut, { flow: true }));
+  });
+}
+
+/** Put a wanted target on `ignore-links`, or take it off. */
+export function ignoreLinkMutations(vault: Vault, target: string, on: boolean): Mutation[] {
   const key = linkKey(target);
   const rest = vault.workbench.ignoreLinks.filter((x) => linkKey(x) !== key);
   const next = on ? [...rest, target] : rest;
   if (next.length === vault.workbench.ignoreLinks.length) return [];
-  const doc = parseDocument(prev ?? "# What the Workbench leaves out and looks for (all keys are optional)\n");
-  if (!isMap(doc.contents)) { const c = doc.commentBefore; doc.contents = doc.createNode({}) as any; doc.commentBefore = c; }
-  if (next.length) doc.setIn(["ignore-links"], doc.createNode(next)); else doc.deleteIn(["ignore-links"]);
-  return [{ kind: "setText", path: WORKBENCH_PATH, text: doc.toString({ lineWidth: 0 }), baseText: prev }];
+  return editSettings(vault, (doc) => { if (next.length) doc.setIn(["ignore-links"], doc.createNode(next)); else doc.deleteIn(["ignore-links"]); });
+}
+
+/** A title without its usual ending: "Saxum Sovereignty Overview" is "Saxum Sovereignty". */
+export function shortTitle(vault: Vault, title: string): string {
+  for (const x of vault.workbench.nameSuffixes) if (title.toLowerCase().endsWith(" " + x.toLowerCase())) return title.slice(0, -x.length - 1);
+  return title;
 }
 
 /** What a link target is compared by: the file name, without folder, `.md` or case. */
