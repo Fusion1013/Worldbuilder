@@ -244,6 +244,7 @@ function SearchTab({ vault, version, selected, onOpen, onFilterMap, inputRef }: 
           <div className="muted pad small">
             <p><b>Text</b> finds notes containing every word; use quotes for a phrase.</p>
             <p><b>Query</b> uses the filter language: <code>type in (city, town)</code>, <code>population &gt;= 10000</code>, <code>tag:port</code>, <code>region = [[Aldor]]</code>, <code>linksTo [[Varn]]</code>, <code>has ruler</code>, <code>secret</code>, joined with <code>and</code> / <code>or</code> / <code>not</code>.</p>
+            <p><b>Relations</b>: <code>descendant-of [[Rodion]]</code>, <code>ancestor-of</code>, <code>kin-of [[Vanya]] depth 2</code>, <code>allied-with [[House Aldor]]</code>, <code>related-to [[Aleks]] via parent, spouse depth 3</code>, <code>path [[A]] to [[B]]</code>. They hold at the time cursor: a family that isn't born yet has no relations.</p>
           </div>
         )}
       </div>

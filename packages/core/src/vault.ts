@@ -16,6 +16,7 @@ import type { Place } from "./types.ts";
 import { POPULATION_PATH, parsePopulationProfile, type PopulationProfile } from "./population/profile.ts";
 import { parseRelations, RELATIONS_PATH, type RelationRegistry } from "./relations/registry.ts";
 import { buildRelationGraph, type RelationGraph } from "./relations/graph.ts";
+import { queryRelations } from "./relations/relquery.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
 import { compileWhere, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, splitClause } from "./where.ts";
@@ -877,6 +878,7 @@ export class Vault {
     return {
       resolve: (t) => this.resolveLoose(t), isA: (a, b) => this.schemas.isA(a, b), isSecret: (n) => this.isSecret(n),
       geo: { within: (n, region) => this.within(n, region, cursor), hasShape: (region) => { const r = this.notes.get(region); return !!r && !!this.shapeAt(r, cursor ?? null); } },
+      rel: queryRelations(this, cursor),
       env: { here: (src) => herePredicate(this, src, cursor), inRange: (target) => inRangePredicate(this, target, cursor) },
       time: {
         cursor,

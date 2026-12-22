@@ -591,6 +591,10 @@ between 0900 and 1040                 -- span overlaps this range
 during [[The Salt War]]               -- span overlaps another note's span
 part-of [[The Salt War]]              -- history hierarchy
 participant [[Queen Isra]]
+descendant-of [[Rodion]] and alive    -- also ancestor-of, kin-of [[X]] depth 2
+allied-with [[House Aldor]]           -- any relation kind's own words
+related-to [[Aleks]] via parent, spouse depth 3
+path [[A]] to [[B]]                   -- the notes that connect them
 ```
 
 Property comparisons use the value **at the time cursor**: `ruler = [[Queen Isra]]` matches Varn in 1040 but not in 1020.
@@ -1374,6 +1378,7 @@ Dates are placeholders for sequencing, not commitments.
 - **Status: relations R2 built** (2026-12-21): boards and auto layout from [RELATIONS.md](RELATIONS.md). A board is a note of type `board`; its pins are in a `.board.json` sidecar. Network, layered and circle layouts are written in core and run in a worker; each is scored on crossings, edges under cards and overlaps, and auto keeps the best. Pins are kept and re-layout is stable. The board view (SVG cards, pan and zoom, kind filters) replaces the old graph in the Graph panel. The Preia noble houses canvas is rebuilt as a live board with 0 crossings. 237 core tests. See [PHASER2.md](PHASER2.md). The native window was not run.
 - **Status: relations R3 built** (2026-12-21): the family layout from [RELATIONS.md](RELATIONS.md). Parents and partners become union dots, generations become rows (or birth years), siblings stay in birth order, houses stay together and get frames, and lines are routed at right angles, with channels for long drops. Boards can keep the dead, show one bloodline and fold descendants. Select a person and type `+c Name ♀ 1375` to add a relative. In-laws show in the note panel. The Preia family tree canvas is rebuilt as 96 notes and a live board: 6 crossings, 0 lines under cards. 253 core tests. See [PHASER3.md](PHASER3.md). The native window was not run.
 - **Status: relations R4 built** (2026-12-22): relations on the map from [RELATIONS.md](RELATIONS.md). Types say where their notes stand (`anchor:`), so people and factions appear where they live or rule, at any date. Notes at one place stack, lines merge per kind and bundle when there are many, and territories can be tinted by how their rulers stand to the selected note. It is a Relations layer on maps and a Map mode on boards. Relations can be added by dragging between places, and unplaced notes dropped where they belong. 271 core tests. See [PHASER4.md](PHASER4.md). The native window was not run.
+- **Status: relations R5 built** (2026-12-22): Obsidian canvases become notes and relations through an import dialog with a full preview, in one undo step. Checks report families and relations that don't add up, and queries can follow relations (`descendant-of`, `kin-of`, `path`). 288 core tests. See [PHASER5.md](PHASER5.md). The native window was not run.
 
  Read-only player website export; fog of war; Obsidian plugin sharing the core packages; hex crawl tools; procedural map helpers; automatic spread simulation; Obsidian Leaflet import/export; video/GIF export of playbacks; name and content generators; family trees; opt-in AI assists.
 

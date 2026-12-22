@@ -7,5 +7,6 @@ faction: "[[House Gerasim]]"
 spouse: [ "[[Tonya Wassily]]" ]
 parents: [ "[[Vlad Gerasim]]", "[[Natalya Savva]]" ]
 lovers: [ "[[Syuzanna Katenka]]" ]
+birth-order: 1
 ---
 

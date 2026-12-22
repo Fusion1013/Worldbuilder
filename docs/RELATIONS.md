@@ -797,7 +797,7 @@ Phases sized like the existing PHASE docs. Each phase is usable on its own.
 | **R2. Boards and auto layout** *(built: [PHASER2.md](PHASER2.md))* | Board notes and `.board.json`, BoardView, elkjs worker, network, layered and circle layouts, scoring, pins, stable re-layout, cards, replace `GraphView` | The house connections canvas can be rebuilt as a live board |
 | **R3. Family layout** | Union nodes, generations and time axis, house clusters, birth order, orthogonal routing, linked copies, collapse, derived siblings and in-laws, quick actions and keyboard entry | The noble houses canvas can be rebuilt and kept up to date easily *(built: [PHASER3.md](PHASER3.md))* |
 | **R4. Map anchored mode** | Anchor rules, Unplaced tray, aggregation and stacks, arcs and bundling, choropleth, Relations layer on maps, editing on the map | Relations visible on the world map at any date *(built, without roll-up: [PHASER4.md](PHASER4.md))* |
-| **R5. Canvas import and checks** | Canvas import wizard, consistency checks, relation queries | The Erathis WIP canvases become notes; errors are caught |
+| **R5. Canvas import and checks** | Canvas import wizard, consistency checks, relation queries | The Erathis WIP canvases become notes; errors are caught *(built: [PHASER5.md](PHASER5.md))* |
 | **R6. Secrets and perspectives** | Secret relations, perspectives, player view boards, reveals | GM and player versions of the same chart |
 | **R7. Extras** | Roll-up levels, matrix and timeline modes, ego view, succession, kinship calculator, sentiment view, story hulls, GEDCOM, export | The suggested features, in any order |
 

@@ -51,7 +51,19 @@ export interface RelationRegistry {
   reasons: string[];
   /** Relationship note type → the kind its notes are when they don't say (`union` → spouse). */
   noteKinds: Map<string, string>;
+  /** Limits for the consistency checks (RELATIONS.md §10.8). */
+  checks: RelationLimits;
   errors: string[];
+}
+
+/** Ages in years. A species (a character's `species`) can have its own. */
+export interface AgeLimits { parentAge: [number, number]; motherAge: [number, number] }
+export interface RelationLimits extends AgeLimits {
+  /** Years after a father's death a child can still be born. */
+  posthumous: number;
+  species: Map<string, AgeLimits>;
+  /** Whose house a child should have: checked, never written. */
+  house: "none" | "father" | "mother";
 }
 
 /** The built-in kinds, as a world's relations.yaml would write them. */
@@ -90,6 +102,13 @@ note-kinds:
   alliance: ally
   rivalry: rival
   vassalage: vassal
+
+# what the consistency checks allow, in years. species: { elf: { parent-age: [ 60, 700 ] } }
+checks:
+  parent-age: [ 12, 75 ]
+  mother-age: [ 12, 55 ]
+  posthumous-birth: 1
+  house: none     # father or mother: report children whose house isn't that parent's
 `;
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -136,6 +155,23 @@ function readInto(reg: RelationRegistry, raw: any, file: string) {
     }
   }
   if (raw.reasons !== undefined) reg.reasons = strList(raw.reasons);
+  if (raw.checks && typeof raw.checks === "object") {
+    const c = raw.checks, bad = (what: string) => { reg.errors.push(`${file}: checks: ${what}`); };
+    const range = (v: unknown, prev: [number, number], what: string): [number, number] => {
+      if (v === undefined) return prev;
+      if (Array.isArray(v) && v.length === 2 && v.every((x) => num(x) !== undefined) && v[0] <= v[1]) return [v[0], v[1]];
+      bad(`${what} should be two ages, like [ 12, 75 ]`);
+      return prev;
+    };
+    reg.checks.parentAge = range(c["parent-age"], reg.checks.parentAge, "parent-age");
+    reg.checks.motherAge = range(c["mother-age"], reg.checks.motherAge, "mother-age");
+    if (c["posthumous-birth"] !== undefined) { const n = num(c["posthumous-birth"]); if (n === undefined || n < 0) bad("posthumous-birth should be a number of years"); else reg.checks.posthumous = n; }
+    if (c.house !== undefined) { if (c.house === "none" || c.house === "father" || c.house === "mother") reg.checks.house = c.house; else bad("house should be none, father or mother"); }
+    if (c.species && typeof c.species === "object") for (const [id, s] of Object.entries<any>(c.species)) {
+      const parentAge = range(s?.["parent-age"], reg.checks.parentAge, `${id} parent-age`);
+      reg.checks.species.set(id.toLowerCase(), { parentAge, motherAge: range(s?.["mother-age"], s?.["parent-age"] ? parentAge : reg.checks.motherAge, `${id} mother-age`) });
+    }
+  }
   if (raw["note-kinds"] && typeof raw["note-kinds"] === "object") {
     for (const [type, k] of Object.entries<any>(raw["note-kinds"])) { const s = str(k); if (s) reg.noteKinds.set(type, s); else reg.noteKinds.delete(type); }
   }
@@ -143,7 +179,7 @@ function readInto(reg: RelationRegistry, raw: any, file: string) {
 
 /** The registry: the built-in kinds, with the world's relations.yaml (if any) laid over them. */
 export function parseRelations(text: string | null): RelationRegistry {
-  const reg: RelationRegistry = { categories: new Map(), kinds: new Map(), reasons: [], noteKinds: new Map(), errors: [] };
+  const reg: RelationRegistry = { categories: new Map(), kinds: new Map(), reasons: [], noteKinds: new Map(), checks: { parentAge: [12, 75], motherAge: [12, 55], posthumous: 1, species: new Map(), house: "none" }, errors: [] };
   readInto(reg, parseYaml(STARTER_RELATIONS), "built-in relations");
   if (text !== null && text.trim()) {
     let raw: unknown;

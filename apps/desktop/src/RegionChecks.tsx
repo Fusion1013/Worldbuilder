@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from "react";
-import { type Cursor, type HistoryIssue, type Mutation, type Pt, type ShapeIssue, type Vault } from "@worldbuilder/core";
+import { useMemo, useState, type ReactNode } from "react";
+import { relationProblems, type Cursor, type HistoryIssue, type Mutation, type Pt, type ShapeIssue, type Vault } from "@worldbuilder/core";
 import { issueFixes, shapeIssueId } from "./editor/checks.ts";
 
 /** History warnings the user dismissed, per vault (they're hints, not errors). */
 export const dismissedKey = (root: string) => `wb.dismissed:${root}`;
-export const issueId = (i: HistoryIssue) => `${i.note.path}|${i.kind}|${i.text}`;
+export const issueId = (i: Pick<HistoryIssue, "note" | "text"> & { kind: string }) => `${i.note.path}|${i.kind}|${i.text}`;
 export function loadDismissed(root: string): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(dismissedKey(root)) ?? "[]")); } catch { return new Set(); }
 }
@@ -28,14 +28,17 @@ interface Props {
 }
 
 /** Places whose region property and the drawn region borders disagree, with one-click fixes (§7.6). */
-export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDismissed, space, shapes, onShow, panel }: Props) {
+export function RegionChecks({ vault, version, cursor, run, onOpen, onClose, root, onDismissed, space, shapes, onShow, panel }: Props) {
   const issues = vault.regionChecks(cursor);
   const [dismissed, setDismissed] = useState(() => loadDismissed(root));
   const [showDismissed, setShowDismissed] = useState(false);
   const history = vault.historyChecks();
+  const relations = useMemo(() => relationProblems(vault), [vault, version]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const shownRelations = relations.filter((i) => showDismissed || !dismissed.has(issueId(i)));
+  const left = (list: { note: HistoryIssue["note"]; kind: string; text: string }[]) => list.filter((i) => !dismissed.has(issueId(i))).length;
   const visible = history.filter((i) => showDismissed || !dismissed.has(issueId(i)));
-  const [tab, setTab] = useState<"regions" | "history" | "shapes">(shapes.length ? "shapes" : issues.length || !history.filter((i) => !dismissed.has(issueId(i))).length ? "regions" : "history");
-  const dismiss = (i: HistoryIssue, on: boolean) => {
+  const [tab, setTab] = useState<"regions" | "history" | "shapes" | "relations">(shapes.length ? "shapes" : issues.length || !history.filter((i) => !dismissed.has(issueId(i))).length ? "regions" : "history");
+  const dismiss = (i: Parameters<typeof issueId>[0], on: boolean) => {
     const next = new Set(dismissed);
     if (on) next.add(issueId(i)); else next.delete(issueId(i));
     setDismissed(next);
@@ -62,6 +65,7 @@ export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDism
             <button role="tab" className={tab === "regions" ? "on" : ""} onClick={() => setTab("regions")}>Regions ({issues.length})</button>
             <button role="tab" className={tab === "shapes" ? "on" : ""} onClick={() => setTab("shapes")} data-testid="checks-shapes-tab">Shapes ({shapes.length})</button>
             <button role="tab" className={tab === "history" ? "on" : ""} onClick={() => setTab("history")} data-testid="checks-history-tab">History ({history.filter((i) => !dismissed.has(issueId(i))).length})</button>
+            <button role="tab" className={tab === "relations" ? "on" : ""} onClick={() => setTab("relations")} data-testid="checks-relations-tab">Relations ({left(relations)})</button>
           </div>
           {(tab === "regions" || tab === "shapes") && <span className="muted">{when}</span>}<div className="spacer" />{!panel && <button className="icon" onClick={onClose} aria-label="Close">×</button>}</header>
         {tab === "shapes" && <>
@@ -79,6 +83,20 @@ export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDism
             </div>
           ))}
         </>}
+        {tab === "relations" && <>
+          <p className="muted">Families and relations that don't add up: children older than their parents or born after them, parents too young or too old, loops, links to notes that don't exist. A year counts as the whole year. They're hints: dismiss the ones that are intended. The ages allowed are set under <code>checks</code> in <code>_worldbuilder/relations.yaml</code>.</p>
+          {shownRelations.length === 0 && <div className="empty" data-testid="relations-ok">No problems found.</div>}
+          {shownRelations.map((i) => (
+            <div key={issueId(i)} className={"check-row" + (dismissed.has(issueId(i)) ? " dismissed" : "")} data-testid="relation-row">
+              <button className="link" onClick={() => onOpen(i.note.path)}>{i.note.title}</button>
+              <span>{i.text}{i.related && <> · <button className="linkish" onClick={() => onOpen(i.related!)}>{title(i.related)}</button></>}</span>
+              <div className="spacer" />
+              {i.fix && <button onClick={() => void run(`${i.fix!.label} (${i.note.title})`, i.fix!.mutations)}>{i.fix.label}</button>}
+              <button onClick={() => dismiss(i, !dismissed.has(issueId(i)))}>{dismissed.has(issueId(i)) ? "Restore" : "Dismiss"}</button>
+            </div>
+          ))}
+          {relations.length > left(relations) && <label className="chk"><input type="checkbox" checked={showDismissed} onChange={(e) => setShowDismissed(e.target.checked)} /> Show dismissed ({relations.length - left(relations)})</label>}
+        </>}
         {tab === "history" && <>
           <p className="muted">Contradictions in the world's history: people taking part after they died, events outside the war they belong to, someone in two places at once, armies late for their battles, broken links in scenarios. They're hints: dismiss the ones that are intended.</p>
           {visible.length === 0 && <div className="empty" data-testid="history-ok">No contradictions found.</div>}
@@ -91,7 +109,7 @@ export function RegionChecks({ vault, cursor, run, onOpen, onClose, root, onDism
               <button onClick={() => dismiss(i, !dismissed.has(issueId(i)))}>{dismissed.has(issueId(i)) ? "Restore" : "Dismiss"}</button>
             </div>
           ))}
-          {dismissed.size > 0 && <label className="chk"><input type="checkbox" checked={showDismissed} onChange={(e) => setShowDismissed(e.target.checked)} /> Show dismissed ({history.filter((i) => dismissed.has(issueId(i))).length})</label>}
+          {history.length > left(history) && <label className="chk"><input type="checkbox" checked={showDismissed} onChange={(e) => setShowDismissed(e.target.checked)} /> Show dismissed ({history.filter((i) => dismissed.has(issueId(i))).length})</label>}
         </>}
         {tab === "regions" && <>
         <p className="muted">Places whose <code>region</code> property disagrees with the region borders drawn on the map. A place's region at a date is the dated value in force then.</p>

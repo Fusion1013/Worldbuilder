@@ -43,6 +43,8 @@ export * from "./relations/kin.ts";
 export * from "./relations/anchor.ts";
 export * from "./relations/mapboard.ts";
 export * from "./relations/relate.ts";
+export * from "./relations/checks.ts";
+export * from "./relations/canvas.ts";
 export * from "./writing.ts";
 export * from "./population/profile.ts";
 export * from "./population/model.ts";

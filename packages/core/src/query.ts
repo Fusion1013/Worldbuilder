@@ -13,6 +13,12 @@
  * that name is set (`map-hidden`), or whose title, aliases, tags or text contain it.
  * With a time cursor, property comparisons use the value at the cursor (`ruler = [[Queen Isra]]`
  * matches Varn in 1040 but not in 1020), and `active` means "exists at the cursor".
+ *
+ *   ancestor-of [[Elmira]]   descendant-of [[Rodion]] and alive   kin-of [[Vanya]] depth 2
+ *   related-to [[Aleks]] via parent, spouse depth 3   allied-with [[House Dorofei]]   path [[A]] to [[B]]
+ *
+ * Relations are read at the time cursor, and any relation kind's words work with hyphens
+ * (`married-to`, `vassal-of`).
  * `within [[Aldor]]` is geometric: inside Aldor's border (its shape at the cursor).
  */
 import type { NoteRecord } from "./types.ts";
@@ -29,6 +35,23 @@ export interface QueryContext {
   geo?: QueryGeo;
   /** The environment (GEOGRAPHY.md §6.3): without it, `here(…)` and `in-range` are errors. */
   env?: QueryEnv;
+  /** Relations (RELATIONS.md §10.5): without it, relation terms are errors. */
+  rel?: QueryRelations;
+}
+
+/** Sets of note paths, read when the query is tested (never while it is compiled). */
+export interface QueryRelations {
+  /** The kind id a word names, or undefined. */
+  kind(word: string): string | undefined;
+  related(path: string, kinds: string[] | undefined, depth: number): Set<string>;
+  ancestors(path: string, depth: number): Set<string>;
+  descendants(path: string, depth: number): Set<string>;
+  /** Relatives by blood, within `depth` steps. */
+  kin(path: string, depth: number): Set<string>;
+  /** The notes on the shortest chain between two notes, both included; empty when there is none. */
+  path(a: string, b: string): Set<string>;
+  /** `allied-with`, `vassal-of`: who stands in that relation to a note, or undefined when no kind says it so. */
+  words(word: string): ((path: string) => Set<string>) | undefined;
 }
 
 export interface QueryEnv {
@@ -173,7 +196,8 @@ export function parseBoolean<T>(s: TokStream, term: () => T, ops: BoolOps<T>): T
 
 export const KEYWORDS = new Set(["and", "or", "not"]);
 const LATER: Record<string, string> = {};
-const TIME_WORDS = new Set(["active", "between", "during", "before", "after"]);
+const RELATION_WORDS = new Set(["related-to", "ancestor-of", "descendant-of", "kin-of", "path"]);
+const TIME_WORDS = new Set(["active", "alive", "between", "during", "before", "after"]);
 
 type Val = { k: "link" | "str" | "num" | "word"; v: string | number };
 
@@ -294,7 +318,7 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
         return r;
       };
       const overlaps = (n: NoteRecord, a: number, b: number) => { const [f, e] = tm.span(n); return f <= b && e >= a; };
-      if (lw === "active") return (n) => { const c = tm.cursor; if (c === null) return true; const [f, e] = tm.span(n); return c >= f && c <= e; };
+      if (lw === "active" || lw === "alive") return (n) => { const c = tm.cursor; if (c === null) return true; const [f, e] = tm.span(n); return c >= f && c <= e; };
       if (lw === "between") {
         const a = dateArg("between");
         if (!isWord(peek(), "and")) fail('between needs "and": between 0900 and 1040');
@@ -337,6 +361,46 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
       const r = ctx.env.inRange(v);
       return typeof r === "string" ? fail(r, t) : r;
     }
+    // relations: only with a note after them, so the words still work as text
+    const words = peek()?.k === "link" ? ctx.rel?.words(lw) : undefined;
+    if (peek()?.k === "link" && (RELATION_WORDS.has(lw) || words)) {
+      const rel = ctx.rel;
+      if (!rel) return fail(`"${w}" needs relations, which aren't available here`, t);
+      const note = (): string => { const at = peek(), v = linkArg(w); return ctx.resolve(v) ?? fail(`${w}: no note "${v}"`, at); };
+      const target = note();
+      const member = (get: () => Set<string>): Predicate => { let s: Set<string> | undefined; return (n) => (s ??= get()).has(n.path); };
+      if (lw === "path") {
+        if (!isWord(peek(), "to")) fail('path needs "to": path [[A]] to [[B]]');
+        ts.next();
+        const end = note();
+        return member(() => rel.path(target, end));
+      }
+      if (words && !RELATION_WORDS.has(lw)) return member(() => words(target));
+      let kinds: string[] | undefined;
+      if (isWord(peek(), "via")) {
+        if (lw !== "related-to") fail(`"via" only works with related-to`);
+        ts.next();
+        kinds = [];
+        do {
+          if (peek()?.k === ",") ts.next();
+          const k = ts.next();
+          if (k?.k !== "word" && k?.k !== "str") return fail("via needs relation kinds, like via parent, spouse", k);
+          kinds.push(rel.kind(k.v) ?? fail(`via: no relation kind "${k.v}"`, k));
+        } while (peek()?.k === ",");
+      }
+      let depth = lw === "related-to" ? 1 : lw === "kin-of" ? 4 : Infinity;
+      if (isWord(peek(), "depth")) {
+        ts.next();
+        const d = ts.next();
+        if (d?.k !== "num" || !Number.isInteger(d.v) || d.v < 1) return fail("depth needs a whole number from 1", d);
+        depth = d.v;
+      }
+      if (lw === "ancestor-of") return member(() => rel.ancestors(target, depth));
+      if (lw === "descendant-of") return member(() => rel.descendants(target, depth));
+      if (lw === "kin-of") return member(() => rel.kin(target, depth));
+      return member(() => rel.related(target, kinds, depth));
+    }
+    if (RELATION_WORDS.has(lw) && lw !== "path" && peek()?.k !== "op") return fail(`${w} needs a note, like ${w} [[Name]]`, t);
     if (lw === "linksto") { const v = linkArg("linksTo"); return (n) => linksTo(n, v); }
     if (lw === "part-of" && peek()?.k !== "op") { const v = linkArg("part-of"); return (n) => anyOf(n.data["part-of"], (x) => typeof x === "string" && sameTarget(linkName(x), v)); }
     if (lw === "participant") { const v = linkArg("participant"); return (n) => anyOf(n.data.participants, (x) => typeof x === "string" && sameTarget(linkName(x), v)); }

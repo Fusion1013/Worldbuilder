@@ -8,5 +8,6 @@ faction: "[[House Dorofei]]"
 lovers: [ "[[Natali Yevgeni]]" ]
 parents: [ "[[Lana Gerasim]]", "[[Erast Dorofei]]" ]
 spouse: [ "[[Kseniya Terenti]]" ]
+birth-order: 1
 ---
 

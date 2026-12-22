@@ -323,10 +323,24 @@ function deriveDescent(vault: Vault, g: RelationGraph, kinds: Map<string, Relati
     return { order: typeof bo === "number" ? bo : Infinity, from: n ? vault.time.noteTime(n).from : Infinity, title: g.nodes.get(id)?.title ?? id };
   };
   for (const list of childrenOf.values()) {
-    const sorted = [...list].sort((a, b) => {
-      const x = born(a.to), y = born(b.to);
-      return x.order - y.order || x.from - y.from || x.title.localeCompare(y.title);
-    });
+    // `birth-order` counts within one couple's children: order those first, then merge the couples by date
+    const couples = new Map<string, Relation[]>();
+    for (const e of list) {
+      const key = (parentsOf.get(e.to) ?? []).map((p) => p.from).sort().join("|");
+      (couples.get(key) ?? couples.set(key, []).get(key)!).push(e);
+    }
+    const queues = [...couples.values()].map((c) => c.map((e) => ({ e, b: born(e.to) })).sort((a, b) =>
+      (a.b.order === b.b.order ? 0 : a.b.order - b.b.order) || (a.b.from === b.b.from ? 0 : a.b.from - b.b.from) || a.b.title.localeCompare(b.b.title)));
+    const sorted: Relation[] = [];
+    // a couple's next child is due by the earliest birth it has left, whatever its order says
+    const head = (q: typeof queues[number]) => Math.min(...q.map((x) => (Number.isFinite(x.b.from) ? x.b.from : Infinity)));
+    while (queues.some((q) => q.length)) {
+      const best = queues.filter((q) => q.length).reduce((a, b) => {
+        const x = head(a), y = head(b);
+        return (x === y ? (a[0].b.order === b[0].b.order ? a[0].b.title.localeCompare(b[0].b.title) : a[0].b.order - b[0].b.order) : x - y) <= 0 ? a : b;
+      });
+      sorted.push(best.shift()!.e);
+    }
     sorted.forEach((e, i) => { e.order = i + 1; });
   }
   const sibling = kinds.get("sibling");

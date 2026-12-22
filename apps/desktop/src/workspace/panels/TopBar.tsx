@@ -20,7 +20,7 @@ const WORKSPACES: [string, string, string, string][] = [
 ];
 
 export const TopBar = memo(function TopBar() {
-  const { applyWorkspace, chosen, configErrors, currentView, drift, filter, gm, gmVersion, importLayout, info, layout, layoutModified, lensLbl, link, mapInfo, onOpenVault, placedHere, players, previewing, pv, queryError, redo, reveal, selected, setAssets, setCalendarEditor, setFilter, setPlayers, setSchemaEditor, setSentView, setStatus, setSwitcher, switcher, timeErrors, title, undo, vault, version, workspace } = useWs();
+  const { applyWorkspace, chosen, configErrors, currentView, drift, filter, gm, gmVersion, importLayout, info, layout, layoutModified, lensLbl, link, mapInfo, onOpenVault, placedHere, players, previewing, pv, queryError, redo, reveal, selected, setAssets, setCalendarEditor, setCanvasImport, setFilter, setPlayers, setSchemaEditor, setSentView, setStatus, setSwitcher, switcher, timeErrors, title, undo, vault, version, workspace } = useWs();
   const importRef = useRef<HTMLInputElement>(null);
   const snapshot = useWorkspaceStore().getState;
   return (
@@ -33,6 +33,7 @@ export const TopBar = memo(function TopBar() {
           { label: "Types…", testid: "world-types", title: "Type schemas", onClick: () => setSchemaEditor(selected ? vault.get(selected)?.type ?? "" : "") },
           { label: "Icons…", testid: "world-icons", title: "Marker icons for this world", onClick: () => setAssets(true) },
           { label: "Calendars…", testid: "world-calendars", title: "Calendars of this world", onClick: () => setCalendarEditor(true) },
+          { label: "Import a canvas…", testid: "world-canvas", title: previewing ? "Not while previewing as a player" : "Turn an Obsidian canvas of a family or of relations into notes", disabled: previewing, onClick: () => setCanvasImport(true) },
         ]} />
         <div className="seg" role="group" aria-label="Workspace">
           {WORKSPACES.map(([id, label, tip, testid]) => (
