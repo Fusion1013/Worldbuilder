@@ -21,7 +21,10 @@
  *   values and end dates.
  */
 import { CALENDARS_FOLDER } from "./calendar.ts";
-import { parseDocument } from "yaml";
+import { parseDocument, stringify } from "yaml";
+import { parseSky, SKY_PATH } from "./almanac/influences.ts";
+import { eclipseWord, placedSkies } from "./almanac/sky.ts";
+import { lex, type Tok } from "./query.ts";
 import { deleteProperty, setProperty, splitNote } from "./frontmatter.ts";
 import type { FileContent, FileEntry, FileService, NoteRecord, VaultPath, WriteResult } from "./types.ts";
 import { CALENDARIUM_PATHS, isNotePath, isSidecarPath, isWorldFile, Vault } from "./vault.ts";
@@ -310,7 +313,7 @@ export class Redactor {
     for (const [k, v] of Object.entries(n.data)) {
       if (this.secretKeys(n).has(k)) continue;
       // a condition about something players don't know goes as a whole
-      if (k === "occurs" && typeof v === "string" && this.redactLinks(v) !== v) { text = deleteProperty(text, k); continue; }
+      if (k === "occurs" && typeof v === "string" && this.tellsHidden(v)) { text = deleteProperty(text, k); continue; }
       const r = this.redactValue(this.hideTruths(n, k, v));
       if (r === undefined) text = deleteProperty(text, k);
       else if (JSON.stringify(r) !== JSON.stringify(v)) text = setProperty(text, k, r);
@@ -326,6 +329,32 @@ export class Redactor {
     const sp = splitNote(text);
     const body = this.redactBody(n, sp.body);
     return text.slice(0, text.length - sp.body.length) + body;
+  }
+
+  private hiddenWords: Set<string> | null = null;
+  /**
+   * Does a condition or filter name something players don't know: a hidden note (as a link, or by its
+   * name), an eclipse only a hidden note places, or a property they don't get? If it can't be read, yes.
+   */
+  tellsHidden(src: string): boolean {
+    if (this.redactLinks(src) !== src) return true;
+    if (!this.hiddenWords) {
+      const v = this.vault, words = this.hiddenWords = new Set(v.config.secretProperties.map((x) => x.toLowerCase()));
+      for (const t of v.schemas.types()) for (const f of v.schemas.resolve(t)?.fields ?? []) if (f.secret || f.claims || v.secretByKind(t, f.name)) words.add(f.name.toLowerCase());
+      for (const [name, a] of v.environment.attributes) if (a.secret) words.add(name.toLowerCase());
+      const known = new Set((v.calendars.default.def.doubleEclipses ?? []).map((d) => eclipseWord(d.name))), placed = placedSkies(v).filter((p) => p.kind === "named");
+      for (const p of placed) if (!this.isHidden(p.n)) known.add(eclipseWord(p.name));
+      for (const p of placed) if (!known.has(eclipseWord(p.name))) words.add(eclipseWord(p.name));
+    }
+    let toks: Tok[];
+    try { toks = lex(src); } catch { return true; }
+    return toks.some((t) => "v" in t && typeof t.v === "string" && t.k !== "op" && (this.hiddenWords!.has(t.v.toLowerCase()) || this.hiddenWords!.has(eclipseWord(t.v)) || this.hiddenTarget(t.v) !== null));
+  }
+
+  /** The influences marked `known: true`, written anew so that no comment or other key goes along. */
+  redactSky(text: string): string {
+    const known = parseSky(text).influences.filter((i) => i.known && !this.tellsHidden(i.when) && !(i.on && this.tellsHidden(i.on)));
+    return stringify({ influences: known.map(({ at: _, ...i }) => ({ ...i, name: this.redactLinks(i.name), effect: this.redactLinks(i.effect) })) }, { lineWidth: 0 });
   }
 
   /** A calendar without links to notes players don't know: on a moon, its note. */
@@ -453,6 +482,7 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
     if (path === CONFIG_PATH) { files.set(path, r.redactConfig(c.text)); continue; }
     if (path === ENVIRONMENT_PATH) { files.set(path, r.redactEnvironment(c.text)); continue; }
     if (path === WORKBENCH_PATH || path === PROSE_PATH) continue;   // they can name secrets
+    if (path === SKY_PATH) { files.set(path, r.redactSky(c.text)); continue; }
     if (path.startsWith(CALENDARS_FOLDER + "/")) { files.set(path, r.redactCalendar(c.text)); continue; }
     // what a type expects is a note to the GM: its questions can give things away
     if (isWorldFile(path)) { files.set(path, path.startsWith(TYPES_FOLDER + "/") ? withoutExpected(c.text) : c.text); continue; }

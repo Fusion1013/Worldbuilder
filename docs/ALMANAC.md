@@ -415,7 +415,7 @@ A1 and A2 don't depend on each other. Portals (feature 4) can start after A4.
 
 ### A4. Eclipses, conditions and search
 
-*Status: built* (2026-12-22, see [PHASEA4.md](PHASEA4.md)). Step 6 is proposed there and not added to the vault.
+*Status: built* (2026-12-22, see [PHASEA4.md](PHASEA4.md)). The settings of step 6 are in the vault; the day of the Shattered Eclipse is still to be chosen.
 
 1. `sky.ts`: rates, double eclipses, `start`, measured rates.
 2. Placed eclipses, and choosing among a year's new or full moons.
@@ -427,6 +427,8 @@ A1 and A2 don't depend on each other. Portals (feature 4) can start after A4.
 *Done when:* over 2,000 years Avasar's measured rates are within 5 % of the lore's in [§2.2](#22-can-eclipses-match-the-lore), the Taundor Cataclysm shows as a Shattered Eclipse on the day the user picks with no computed eclipse beside it, and "total lunar eclipse in winter" is answered in under 100 ms.
 
 ### A5. Influences
+
+*Status: built* (2026-12-22, see [PHASEA5.md](PHASEA5.md)). The influences of step 4 are in the vault.
 
 1. `sky.yaml`, its redaction and the leak test, in one change.
 2. Influences in the panel and on notes, and the `influenced` filter.

@@ -15,6 +15,7 @@ export * from "./almanac/seasons.ts";
 export * from "./almanac/recur.ts";
 export * from "./almanac/month.ts";
 export * from "./almanac/when.ts";
+export * from "./almanac/influences.ts";
 export * from "./time.ts";
 export * from "./dataview.ts";
 export * from "./geometry.ts";

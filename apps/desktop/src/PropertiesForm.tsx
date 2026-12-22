@@ -456,7 +456,10 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
       if (odd) extras.notes!.push(<span className="bad-text">{odd}</span>);
       if (p && !note.data["sky-moon"] && p.kind !== "double" && (vault.calendars.default.def.moons?.length ?? 0) > 1) extras.notes!.push(<>{p.name}: {p.moons[0]?.name}. For another moon, set <code>sky-moon</code>.</>);
       if (p && !nt.start) extras.notes!.push(<>Needs a date</>);
-      if (picks.length > 0) extras.notes!.push(<span data-testid="sky-choices">Pick its day ({picks[0].moon} {[...new Set(picks.map((x) => x.what))].join(" or ")}): {picks.slice(0, 40).map((x) => <button key={x.day} className="linkish sky-pick" disabled={disabled} title={`${x.moon} is ${x.what}`} onClick={() => onSet("fc-date", vault.calendars.fc(x.day, "day", nt.calendar))}>{vault.calendars.format(x.day, "day", nt.calendar)}</button>)}</span>);
+      for (const what of ["full", "new"] as const) {
+        const days = picks.filter((x) => x.what === what).slice(0, 40);
+        if (days.length) extras.notes!.push(<span data-testid={`sky-choices-${what}`}>{days[0].moon} {what} ({what === "full" ? "lunar" : "solar"} eclipse), pick its day: {days.map((x) => <button key={x.day} className="linkish sky-pick" disabled={disabled} onClick={() => onSet("fc-date", vault.calendars.fc(x.day, "day", nt.calendar))}>{vault.calendars.format(x.day, "day", nt.calendar)}</button>)}</span>);
+      }
     }
     if (k === "occurs" && nt.occurs && !hintsFor(k).length) {
       const next = nextLabel(vault, note, cursor);

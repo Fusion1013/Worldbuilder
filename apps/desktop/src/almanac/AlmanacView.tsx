@@ -8,13 +8,14 @@ import { Popover } from "../FilterBar.tsx";
 import { colorOf } from "../mapstyle.ts";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import { seasonColor } from "../timeui.ts";
+import { DayInfluences } from "./Influences.tsx";
 import { WhenSearch } from "./WhenSearch.tsx";
 import { MenuList } from "../workspace/Menu.tsx";
 
-type Layer = AlmanacKind | "moons" | "eclipse";
+type Layer = AlmanacKind | "moons" | "eclipse" | "influence";
 /** Kept with the layout. */
 export interface AlmanacPrefs { hide?: Layer[]; calendar?: string }
-const LAYERS: [Layer, string][] = [["moons", "Moons"], ["eclipse", "Eclipses"], ["festival", "Festivals and other repeating dates"], ["farming", "Planting and harvest"], ["event", "Dated notes"], ["session", "Sessions"]];
+const LAYERS: [Layer, string][] = [["moons", "Moons"], ["eclipse", "Eclipses"], ["festival", "Festivals and other repeating dates"], ["farming", "Planting and harvest"], ["event", "Dated notes"], ["session", "Sessions"], ["influence", "Influences"]];
 
 interface Props {
   vault: Vault;
@@ -187,6 +188,7 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
               {!hidden.has("moons") && moonsOn(vault, now).length > 0 && <ul>{moonsOn(vault, now).map((q) => <li key={q.moon.name}><MoonIcon on={q.on} color={q.moon.color} size={13} /> {moonNote(q.moon.note) ? <button className="linkish" onClick={() => onOpen(moonNote(q.moon.note)!)}>{q.moon.name}</button> : q.moon.name} <span className="muted">{q.on.name}</span></li>)}</ul>}
               {!hidden.has("eclipse") && eclipsesOn(vault, now).length > 0 && <ul data-testid="almanac-eclipses">{eclipsesOn(vault, now).map((e, i) => <li key={i}><b>{eclipseLabel(vault, e)}</b>{e.note && <span className="muted"> set by <button className="linkish" onClick={() => onOpen(e.note!)}>{vault.get(e.note)?.title}</button></span>}</li>)}</ul>}
               {today.entries.some(show) ? <ul>{today.entries.filter(show).map(row)}</ul> : (hidden.has("eclipse") || !eclipsesOn(vault, now).length) && <div className="muted">Nothing on this day.</div>}
+              {!hidden.has("influence") && <DayInfluences vault={vault} version={version} day={now} onOpen={onOpen} />}
               <div className="al-add">
                 <button onClick={() => add(now, false)}>+ Event</button>
                 <button onClick={() => add(now, true)}>+ Yearly event</button>

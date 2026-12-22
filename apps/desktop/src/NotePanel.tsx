@@ -8,6 +8,7 @@ import type { Tool } from "./MapEditor.tsx";
 import { newVersionMutations } from "./shapeedit.ts";
 import { ExpectedLine } from "./workbench/ExpectedLine.tsx";
 import { FoundLine } from "./workbench/Found.tsx";
+import { NoteInfluences } from "./almanac/Influences.tsx";
 import { NoteRelations } from "./NoteRelations.tsx";
 
 interface Props {
@@ -216,6 +217,7 @@ export function NotePanel(p: Props) {
           ))}
         </section>
       )}
+      {!only && <NoteInfluences vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} />}
       {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} onShowRings={p.onShowRings} onOpen={p.onOpen} />}
       {canShape && (
         <section className="note-shape" data-testid="note-shape">

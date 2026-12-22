@@ -1677,3 +1677,16 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .cal-every .num { width: 9ch; }
 .cal-fit { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .sky-pick { margin-right: 8px; }
+
+/* influences (ALMANAC.md §4.6) */
+.inf-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.inf-row { border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.inf-row > label { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 6px; align-items: center; color: var(--muted); }
+.inf-row textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; resize: vertical; }
+.inf-row .cal-row input[aria-label="Influence name"] { flex: 1 1 12em; font-weight: 600; }
+.inf-note { margin-left: calc(4em + 6px); font-size: 12px; min-height: 1.3em; }
+.inf-day h4 { margin: 8px 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.inf-day > div { margin-bottom: 6px; overflow-wrap: anywhere; }
+.inf-day summary { color: var(--muted); cursor: pointer; font-size: 12px; }
+.inf-now { color: var(--accent); }
+.al-side .dot, .al-vague .dot { margin-right: 5px; }

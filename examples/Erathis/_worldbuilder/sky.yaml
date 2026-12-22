@@ -1,0 +1,18 @@
+# What the sky does to the world. Players get only influences with known: true
+influences:
+  - name: Selune's tide
+    when: "phase Selune = full"
+    on: "type = water-body or type = island"
+    effect: The tides run high, and boats stay in harbour.
+    strength: 1
+    known: true
+  - name: Ruin over the ley
+    when: "phase Ruin = full"
+    on: "type = zone and env-magic > 0"
+    effect: "[[The Ember Ley]] stirs, and fires start by themselves."
+    strength: 3
+  - name: Twin Dark
+    when: 'eclipse = "Twin Dark"'
+    effect: Every shrine lamp in the world goes out until morning.
+    strength: 5
+    known: true

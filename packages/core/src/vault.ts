@@ -1,4 +1,5 @@
 import { placedSkyIssue } from "./almanac/sky.ts";
+import { influencedPredicate, parseSky, skyFileErrors, SKY_PATH, type SkySettings } from "./almanac/influences.ts";
 import { compileWhen, whenHolds } from "./almanac/when.ts";
 import { LinkResolver } from "./links.ts";
 import { applyMutation, MutationError, type Mutation } from "./mutations.ts";
@@ -131,6 +132,8 @@ export class Vault {
   relations: RelationRegistry = parseRelations(null);
   /** What the workbench looks for and leaves out (`_worldbuilder/workbench.yaml`, WORKBENCH.md §4.3). */
   workbench: WorkbenchSettings = parseWorkbench(null);
+  /** What the sky does to the world (`_worldbuilder/sky.yaml`, ALMANAC.md §4.6). */
+  sky: SkySettings = parseSky(null);
   /** What From text remembers (`_worldbuilder/prose.yaml`, PROSE-TO-STRUCTURE.md §4.2). */
   prose: ProseSettings = parseProse(null);
   private relationCache: { version: number; graphs: Map<string, RelationGraph> } = { version: -1, graphs: new Map() };
@@ -339,6 +342,7 @@ export class Vault {
     this.population = parsePopulationProfile(this.files.get(POPULATION_PATH)?.text ?? null, { days: cal.meanYear, months: cal.regularMonths });
     this.relations = parseRelations(this.files.get(RELATIONS_PATH)?.text ?? null);
     this.workbench = parseWorkbench(this.files.get(WORKBENCH_PATH)?.text ?? null);
+    this.sky = parseSky(this.files.get(SKY_PATH)?.text ?? null);
     this.prose = parseProse(this.files.get(PROSE_PATH)?.text ?? null);
     this.time = this.makeTime();
     if (reparse && prevDefault !== this.defaultSpace) for (const n of [...this.notes.values()]) this.setRecord(n.path, n);
@@ -356,7 +360,7 @@ export class Vault {
 
   /** Problems with calendars and the present date, for a banner. */
   timeErrors(): string[] {
-    const out = [...this.calendars.errors];
+    const out = [...this.calendars.errors, ...skyFileErrors(this)];
     if (this.config.present && this.present() === null) out.push(`present "${this.config.present}" isn't a date in ${this.calendars.default.name}`);
     for (const [k, v] of Object.entries(this.config.bookmarks)) if ("error" in this.calendars.parse(v)) out.push(`bookmark "${k}": "${v}" isn't a date`);
     return out;
@@ -904,6 +908,7 @@ export class Vault {
         cursor,
         recurring: (n) => time.noteTime(n).recurring,
         occurring: (n) => !!time.occurring(n, cursor),
+        influenced: () => influencedPredicate(this, cursor),
         dated: (src) => {
           const q = compileWhen(src, this);
           if (!q.ok) return q.error;

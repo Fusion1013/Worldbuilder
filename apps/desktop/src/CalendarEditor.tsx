@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { parseDocument } from "yaml";
 import { Calendar, CALENDARS_FOLDER, GREGORIAN, hasMonth, mergeCalendarium, monthLayout, nextFull, seasonAt, shiftForFull, slug, writeCalendarText, DEFAULT_NODES, measuredRates, skyErrors, startFor, type DoubleEclipseDef, type EclipseDef, type Rate, type CalendarDef, type MoonDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
 import { defaultSeasonColor, seasonColor } from "./timeui.ts";
+import { InfluenceEditor } from "./almanac/InfluenceEditor.tsx";
 import { useEscape } from "./util.ts";
 
 interface Props {
@@ -32,6 +33,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
   const [draftFor, setDraftFor] = useState(sel);
   if (draftFor !== sel) { setDraftFor(sel); setDraft(saved ? clone(saved) : null); }
   const [year, setYear] = useState(() => (vault.present() !== null ? vault.calendars.default.fromWorld(vault.present()!).year : 1));
+  const [influences, setInfluences] = useState(false);
   const imports = vault.calendariumCalendars();
   const drift = new Set(vault.calendarDrift().map((d) => d.id));
 
@@ -58,7 +60,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
     const d = { ...def, id };
     const ms: Mutation[] = [{ kind: "setText", path: pathOf(id), text: writeCalendarText(null, d), baseText: null }];
     if (!vault.calendars.list.some((c) => vault.fileText(pathOf(c.id)) !== null)) ms.push(setDefaultMutation(vault, id));   // the first calendar becomes the default
-    if (await run(label, ms)) { setSel(id); onStatus(`Created ${pathOf(id)}`); }
+    if (await run(label, ms)) { setSel(id); setInfluences(false); onStatus(`Created ${pathOf(id)}`); }
   };
   const reimport = async (id: string) => {
     const cur = list.find((c) => c.id === id)?.def;
@@ -84,7 +86,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
           {list.map((c) => {
             const file = vault.fileText(pathOf(c.id)) !== null;
             return (
-              <button key={c.id} className={"cal-item" + (c.id === sel ? " on" : "")} onClick={() => setSel(c.id)} disabled={!file} title={file ? pathOf(c.id) : "Built in (no calendar files yet)"}>
+              <button key={c.id} className={"cal-item" + (c.id === sel && !influences ? " on" : "")} onClick={() => { setSel(c.id); setInfluences(false); }} disabled={!file} title={file ? pathOf(c.id) : "Built in (no calendar files yet)"}>
                 {c.name}{c.id === defaultId && <span className="badge">default</span>}{drift.has(c.id) && <span className="badge warn">changed in Calendarium</span>}
               </button>
             );
@@ -93,6 +95,8 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
             <button onClick={() => void create({ ...clone(GREGORIAN), id: "gregorian", name: "Gregorian" }, "Add Gregorian calendar")}>+ Gregorian</button>
             <button onClick={() => void create({ id: "new-calendar", name: "New calendar", months: [{ name: "First month", length: 30 }, { name: "Second month", length: 30 }], weekdays: ["Oneday", "Twoday", "Threeday", "Fourday", "Fiveday"], epochName: "" }, "Add calendar")}>+ Blank</button>
           </div>
+          <h3>The sky</h3>
+          <button className={"cal-item" + (influences ? " on" : "")} onClick={() => setInfluences(true)}>Influences{vault.sky.influences.length > 0 && <span className="badge">{vault.sky.influences.length}</span>}</button>
           <h3>Calendarium</h3>
           {!vault.calendarium && <div className="muted">No Calendarium settings in this vault (.obsidian/plugins/calendarium).</div>}
           {imports.map(({ def, hash }) => {
@@ -108,7 +112,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
           })}
         </div>
 
-        <div className="cal-main">
+        {influences ? <div className="cal-main"><InfluenceEditor vault={vault} version={version} run={run} onClose={onClose} onStatus={onStatus} /></div> : <div className="cal-main">
           {!draft && <div className="empty">No calendar files yet. The world uses a built-in Gregorian calendar until you add or import one.</div>}
           {draft && (
             <>
@@ -260,7 +264,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
             <button onClick={onClose}>Close</button>
             {draft && <button className="primary" disabled={!dirty || !!check.error || !isFile} onClick={() => void save()}>Save</button>}
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

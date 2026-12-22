@@ -224,7 +224,7 @@ const FLAGS = ["land", "water", "sea", "lake", "coast", "island", "mainland", "r
 const LATER: Record<string, string> = {
   cell: "cell terms aren't supported yet; use within [[…]] or a zone",
 };
-const TIME_WORDS = new Set(["active", "between", "during", "before", "after", "recurring", "occurring"]);
+const TIME_WORDS = new Set(["active", "between", "during", "before", "after", "recurring", "occurring", "influenced"]);
 
 const compiledCache = new WeakMap<Vault, { version: number; map: Map<string, WhereQuery> }>();
 
@@ -510,7 +510,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
         const inner = ts.group("any");
         const check = compileQuery(inner, vault.queryContext(null));
         if (!check.ok) return fail(`any(…): ${check.error}`, tgt);
-        if (/\boccurring\b/.test(inner)) return fail("any(…) can't ask what is occurring: ranges don't follow single days", tgt);
+        if (/\b(occurring|influenced)\b/.test(inner)) return fail("any(…) can't ask what is occurring or influenced: ranges don't follow single days", tgt);
         if (/\b(here|in-range)\b/.test(inner)) timed.push(yearPointId);   // these can ask about the time of year too
         const matching = (space: string, at: Cursor): Pt[] => {
           const q = compileQuery(inner, vault.queryContext(at));

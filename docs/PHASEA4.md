@@ -57,7 +57,7 @@ They combine with `and`, `or`, `not` and brackets.
 - A search stops after 5,000 years.
 - Renaming a note outside the app doesn't change a link in a moon's `note`.
 
-## Proposed for Avasar (not added)
+## Added to Avasar
 
 In `_worldbuilder/calendars/avasar.yaml`:
 
@@ -69,7 +69,7 @@ double-eclipses:
   - { name: Sovereign Eclipse, moons: [ Junon, Brudash ], every: 30 }
 ```
 
-And on *Taundor Cataclysm*: `sky: Shattered Eclipse` and `sky-moon: Junon`. Its date is only a year, so the note will then list the full and new moons of 1167 to choose from.
+And on *Taundor Cataclysm*: `sky: Shattered Eclipse` and `sky-moon: Junon`. Both were added on 2026-12-22, with the author's agreement. The note's date is still only a year, so it lists the full and new moons of 1167 to choose from.
 
 ## Speed
 

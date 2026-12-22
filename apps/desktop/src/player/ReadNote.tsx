@@ -4,6 +4,7 @@
  * Markdown is turned into React elements by markdown/render.tsx (never HTML), so a note can't inject markup.
  */
 import { splitNote, type Cursor, type Vault } from "@worldbuilder/core";
+import { NoteInfluences } from "../almanac/Influences.tsx";
 import { colorOf } from "../mapstyle.ts";
 import { spanLabel } from "../timeui.ts";
 import { inline, Markdown, type MdContext } from "../markdown/render.tsx";
@@ -38,6 +39,7 @@ export function ReadNote({ vault, path, cursor, onOpen, onClose }: { vault: Vaul
         </dl>
       )}
       <div className="read-body"><Markdown text={body} ctx={ctx} /></div>
+      <NoteInfluences vault={vault} version={vault.version} note={note} cursor={cursor} onOpen={onOpen} />
     </aside>
   );
 }
