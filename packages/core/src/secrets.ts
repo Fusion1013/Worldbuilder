@@ -32,6 +32,7 @@ import { fnv1a } from "./memory-file-service.ts";
 import { ENVIRONMENT_PATH } from "./environment.ts";
 import { providedKeys } from "./locality.ts";
 import { claimsOf, endId, heldBy, noteKind } from "./relations/perspective.ts";
+import { NOT_NEEDED, WORKBENCH_PATH } from "./workbench/settings.ts";
 import { findKind } from "./relations/registry.ts";
 
 export interface Lens {
@@ -159,8 +160,8 @@ export class Redactor {
 
   /** Properties of this note players don't see. */
   secretKeys(n: NoteRecord): Set<string> {
-    // sketches (MAP-EDITOR.md §8.6) are GM-only
-    const out = new Set<string>(["secret", "revealed-in", "sketches"]);
+    // sketches (MAP-EDITOR.md §8.6) are GM-only, and so is what the workbench was told a note goes without
+    const out = new Set<string>(["secret", "revealed-in", "sketches", NOT_NEEDED]);
     const reveal = this.revealedBy(n.data["revealed-in"]);
     // values of secret environment attributes (magic) are GM-only everywhere, revealed or not
     const envSecret = new Set(providedKeys(this.vault, n).filter((p) => this.vault.environment.attributes.get(p.attr)?.secret).map((p) => p.key));
@@ -436,6 +437,7 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
     if (isNotePath(path)) continue;
     if (path === CONFIG_PATH) { files.set(path, r.redactConfig(c.text)); continue; }
     if (path === ENVIRONMENT_PATH) { files.set(path, r.redactEnvironment(c.text)); continue; }
+    if (path === WORKBENCH_PATH) continue;   // it can name secrets
     if (isWorldFile(path)) { files.set(path, c.text); continue; }
     if (isSidecarPath(path)) {
       if (!owners.has(path) || r.secretAsset(path) || /\.sketch\.geojson$/i.test(path)) continue;

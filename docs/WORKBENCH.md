@@ -391,6 +391,7 @@ W2 and W3 don't depend on each other. If only part gets built, W0 and W1 are the
 7. The link from Checks, then `PHASEW1.md`.
 
 *Done when:* in Avasar, Taundor, Siar Wilds and Akmé lead the wanted list; creating Taundor from its row removes the row and fixes its 11 links; linking `Raazhan Dominion` to its Overview is one undo step; and "Not needed" survives a restart and shows in the note's properties.
+*Status: built* (2026-12-22, see [PHASEW1.md](PHASEW1.md)).
 
 ### W2. Expected fields
 

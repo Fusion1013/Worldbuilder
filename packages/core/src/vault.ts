@@ -20,6 +20,7 @@ import { queryRelations } from "./relations/relquery.ts";
 import { claimsOf, isHiddenRelationship, TRUTH, type Perspective } from "./relations/perspective.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
+import { NOT_NEEDED, parseWorkbench, WORKBENCH_PATH, type WorkbenchSettings } from "./workbench/settings.ts";
 import { compileWhere, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, splitClause } from "./where.ts";
 
 /** Where Calendarium (and its predecessor, Fantasy Calendar) keep their settings. */
@@ -125,6 +126,8 @@ export class Vault {
   population: PopulationProfile = parsePopulationProfile(null);
   /** Relation kinds (`_worldbuilder/relations.yaml` over the built-in ones, RELATIONS.md §3.3). */
   relations: RelationRegistry = parseRelations(null);
+  /** What the workbench looks for and leaves out (`_worldbuilder/workbench.yaml`, WORKBENCH.md §4.3). */
+  workbench: WorkbenchSettings = parseWorkbench(null);
   private relationCache: { version: number; graphs: Map<string, RelationGraph> } = { version: -1, graphs: new Map() };
   time!: TimeEngine;
   /** Calendarium's settings file, read when the vault opens (dot-folders aren't watched). */
@@ -328,6 +331,7 @@ export class Vault {
     this.environment = parseEnvironment(this.files.get(ENVIRONMENT_PATH)?.text ?? null);
     this.population = parsePopulationProfile(this.files.get(POPULATION_PATH)?.text ?? null);
     this.relations = parseRelations(this.files.get(RELATIONS_PATH)?.text ?? null);
+    this.workbench = parseWorkbench(this.files.get(WORKBENCH_PATH)?.text ?? null);
     this.time = this.makeTime();
     if (reparse && prevDefault !== this.defaultSpace) for (const n of [...this.notes.values()]) this.setRecord(n.path, n);
   }
@@ -989,7 +993,7 @@ export class Vault {
   /** Is this property of a note GM-only: by its field, the config, its relation kind, or a claim that stands in for it? */
   isSecretProperty(n: NoteRecord, key: string): boolean {
     if (this.player) return false;
-    return this.schemas.field(n.type, key)?.secret === true || this.config.secretProperties.includes(key) || this.secretByKind(n.type, key) || claimsOf(this, n).some((c) => c.truth === key || c.field.name === key);
+    return key === NOT_NEEDED || this.schemas.field(n.type, key)?.secret === true || this.config.secretProperties.includes(key) || this.secretByKind(n.type, key) || claimsOf(this, n).some((c) => c.truth === key || c.field.name === key);
   }
 
   /** Is this property of a note GM-only because of the relation kind its schema field gives it? */

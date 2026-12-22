@@ -16,7 +16,10 @@ export const Dialogs = memo(function Dialogs() {
   return (
     <>
       {newNote && <NewNoteDialog key={newNoteKey} request={newNote} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
-        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} onCreate={create} onCancel={() => { const done = newNote.onDone; setNewNote(null); done?.(); }} />}
+        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} onCreate={(path, name, type, secret) => {
+          const { secret: _, ...props } = newNote.props ?? {};
+          void create(path, name, type, { ...newNote, props: secret ? { ...props, secret: true } : props });
+        }} onCancel={() => { const done = newNote.onDone; setNewNote(null); done?.(); }} />}
       {switcher && <QuickSwitcher vault={vault} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
       {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}
       {exportOpen && mapInfo && <ExportDialog vault={gm} version={gmVersion} map={mapInfo} cursor={mapCursor} lens={players.lens}

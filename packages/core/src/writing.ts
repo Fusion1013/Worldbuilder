@@ -33,7 +33,7 @@ export function sectionsOf(body: string): Section[] {
 }
 
 /** Start offsets of each line (1-based index → offset), plus the text's length at the end. */
-function lineStarts(text: string): number[] {
+export function lineStarts(text: string): number[] {
   const out = [0, 0];
   for (let i = 0; i < text.length; i++) if (text[i] === "\n") out.push(i + 1);
   out.push(text.length);
@@ -99,14 +99,14 @@ export function backlinkLines(vault: Vault, path: VaultPath): { path: VaultPath;
   return out;
 }
 
-function lineOf(starts: number[], at: number): number {
+export function lineOf(starts: number[], at: number): number {
   let lo = 1, hi = starts.length - 2;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= at) lo = mid; else hi = mid - 1; }
   return lo;
 }
 
 /** A line, cut to about 140 characters around a position. */
-function snippet(line: string, at: number): string {
+export function snippet(line: string, at: number): string {
   const t = line.replace(/^\s*(?:[-*+]\s+(?:\[.\]\s+)?|\d+[.)]\s+|>\s*|#{1,6}\s+)/, "");
   const shift = line.length - t.length;
   const pos = Math.max(0, at - shift);

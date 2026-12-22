@@ -65,6 +65,8 @@ export interface TypeSchema {
   calc?: Record<string, string>;
   /** Where notes with no place of their own go on a map: steps tried in order (RELATIONS.md §7.2). */
   anchor?: string[];
+  /** What a finished note of this type has (WORKBENCH.md §4.1): `words`, how much prose at least (0: its length doesn't matter). */
+  expected?: { words?: number };
   errors: string[];
 }
 
@@ -145,6 +147,11 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
     const steps = strList(raw.anchor).map((x) => x.trim()).filter(Boolean);
     if (steps.length) s.anchor = steps; else s.errors.push("anchor should be a list of properties (coords, home, seat)");
   }
+  const ex = raw.expected;
+  if (ex && typeof ex === "object" && !Array.isArray(ex)) {
+    if (ex.words !== undefined && !(typeof ex.words === "number" && ex.words >= 0)) s.errors.push("expected.words should be a number of words, or 0");
+    else if (ex.words !== undefined) s.expected = { words: ex.words };
+  } else if (ex !== undefined && ex !== null) s.errors.push("expected should have settings under it, like words: 50");
   const ed = raw.map?.edit;
   if (ed && typeof ed === "object") {
     const e: EditSpec = { layer: str(ed.layer) };
@@ -188,6 +195,7 @@ export class SchemaSet {
       if (s.dates) r.dates = { ...r.dates, ...defined(s.dates) };
       r.renderer = s.renderer ?? r.renderer;
       r.anchor = s.anchor ?? r.anchor;
+      if (s.expected) r.expected = { ...r.expected, ...defined(s.expected) };
       r.linger = s.linger ?? r.linger;
       if (s.area) r.area = { ...r.area, ...defined(s.area) };
       if (s.locality) r.locality = { ...r.locality, ...defined(s.locality) };

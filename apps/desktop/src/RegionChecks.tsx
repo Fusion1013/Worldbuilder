@@ -25,10 +25,12 @@ interface Props {
   onShow: (at: Pt, area?: Pt[][][]) => void;
   /** Shown as a docked panel (DOCKING.md §4.1), not a dialog: no backdrop, no close button. */
   panel?: boolean;
+  /** Open the Workbench, which lists what's missing rather than what's wrong. */
+  onWorkbench?: () => void;
 }
 
 /** Places whose region property and the drawn region borders disagree, with one-click fixes (§7.6). */
-export function RegionChecks({ vault, version, cursor, run, onOpen, onClose, root, onDismissed, space, shapes, onShow, panel }: Props) {
+export function RegionChecks({ vault, version, cursor, run, onOpen, onClose, root, onDismissed, space, shapes, onShow, panel, onWorkbench }: Props) {
   const issues = vault.regionChecks(cursor);
   const [dismissed, setDismissed] = useState(() => loadDismissed(root));
   const [showDismissed, setShowDismissed] = useState(false);
@@ -67,7 +69,7 @@ export function RegionChecks({ vault, version, cursor, run, onOpen, onClose, roo
             <button role="tab" className={tab === "history" ? "on" : ""} onClick={() => setTab("history")} data-testid="checks-history-tab">History ({history.filter((i) => !dismissed.has(issueId(i))).length})</button>
             <button role="tab" className={tab === "relations" ? "on" : ""} onClick={() => setTab("relations")} data-testid="checks-relations-tab">Relations ({left(relations)})</button>
           </div>
-          {(tab === "regions" || tab === "shapes") && <span className="muted">{when}</span>}<div className="spacer" />{!panel && <button className="icon" onClick={onClose} aria-label="Close">×</button>}</header>
+          {(tab === "regions" || tab === "shapes") && <span className="muted">{when}</span>}<div className="spacer" />{onWorkbench && <button className="linkish" onClick={onWorkbench} title="Missing and unfinished notes" data-testid="checks-workbench">Workbench</button>}{!panel && <button className="icon" onClick={onClose} aria-label="Close">×</button>}</header>
         {tab === "shapes" && <>
           <p className="muted">Map features on this map: overlaps in exclusive layers, thin gaps between neighbours, outlines that cross themselves, brush noise, rivers that stop just short of a coast, places in the water. Each fix is one undo step.</p>
           {shapes.length === 0 && <div className="empty" data-testid="shapes-ok">No problems with the shapes on this map.</div>}

@@ -13,6 +13,12 @@ export interface NewNoteRequest {
   name?: string;
   /** Keep the current note selected after creating (a note made from a link while writing). */
   stay?: boolean;
+  /** What it probably is, when that's only a guess: offered, not filled in. */
+  hint?: string;
+  /** The name links use: under another name, they won't lead to the note. */
+  linked?: string;
+  /** Where a note of this type would go. The folder follows the type until it's typed in. */
+  folderFor?: (type: string, secret: boolean) => string;
   /** Runs when the dialog closes, created or not. */
   onDone?: () => void;
 }
@@ -24,7 +30,7 @@ interface Props {
   templateFor: (type: string) => string | undefined;
   /** Is the type a map (or a subtype)? A map note gets its own space instead of a pin. */
   isMap?: (type: string) => boolean;
-  onCreate: (path: string, name: string, type: string) => void;
+  onCreate: (path: string, name: string, type: string, secret: boolean) => void;
   onCancel: () => void;
 }
 
@@ -35,25 +41,32 @@ export function NewNoteDialog({ request, types, exists, templateFor, isMap, onCr
   const [type, setType] = useState(request.type ?? (placed ? (types.includes("city") ? "city" : "place") : "note"));
   const template = templateFor(type.trim());
   const [folder, setFolder] = useState(request.folder ?? (placed ? "Places" : ""));
+  const [secret, setSecret] = useState(request.props?.secret === true);
+  const ownFolder = useRef(false);
+  const follow = (t: string, s: boolean) => { if (request.folderFor && !ownFolder.current) { const f = t && request.folderFor(t, s); if (f || types.includes(t)) setFolder(f); } };
+  const pickType = (t: string) => { setType(t); follow(t.trim(), secret); };
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => ref.current?.focus(), []);
 
   const clean = name.trim();
   const path = (folder.trim().replace(/^\/+|\/+$/g, "") ? folder.trim().replace(/^\/+|\/+$/g, "") + "/" : "") + clean + ".md";
   const error = !clean ? "" : BAD_NAME.test(clean) ? "Names can't contain \\ / : * ? \" < > | # ^ [ ]" : exists(path) ? "A note with this name is already in that folder" : "";
-  const submit = (e: React.FormEvent) => { e.preventDefault(); if (clean && !error) onCreate(path, clean, type.trim() || "note"); };
+  const submit = (e: React.FormEvent) => { e.preventDefault(); if (clean && !error) onCreate(path, clean, type.trim() || "note", secret); };
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
       <form className="modal" onSubmit={submit} aria-label="New note">
         <h3>New note{placed ? ` at ${request.x}, ${request.y}` : ""}{request.what ? ` ${request.what}` : ""}</h3>
         <label>Name<input ref={ref} value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label>Type<input value={type} onChange={(e) => setType(e.target.value)} list="wb-types" /></label>
+        <label>Type<input value={type} onChange={(e) => pickType(e.target.value)} placeholder="note" list="wb-types" /></label>
+        {request.hint && type.trim() !== request.hint && <div className="muted">Perhaps a <button type="button" className="linkish" onClick={() => pickType(request.hint!)} data-testid="new-note-hint">{request.hint}</button>, by the heading it's under</div>}
         <datalist id="wb-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
-        <label>Folder<input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="(vault root)" /></label>
+        <label>Folder<input value={folder} onChange={(e) => { ownFolder.current = true; setFolder(e.target.value); }} placeholder="(vault root)" /></label>
         {isMap?.(type.trim())
           ? <div className="muted">A map gets its own space and a frame (bounds) that takes the image's size when you pick its image</div>
           : placed && <div className="muted">Map space: {request.space}</div>}
+        <label className="chk"><input type="checkbox" checked={secret} onChange={(e) => { setSecret(e.target.checked); follow(type.trim(), e.target.checked); }} data-testid="new-note-secret" /> GM only: players don't see it</label>
+        {request.linked && clean && clean.toLowerCase() !== request.linked.toLowerCase() && <div className="muted">Links say “{request.linked}”: under another name they won't lead here.</div>}
         {template && <div className="muted">Uses the template {template}</div>}
         {error && <div className="banner error">{error}</div>}
         <div className="modal-buttons">

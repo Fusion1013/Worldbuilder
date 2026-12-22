@@ -15,6 +15,7 @@ import { OutlinePanel } from "./panels/OutlinePanel.tsx";
 import { TablePanel } from "./panels/TablePanel.tsx";
 import { TextPanel } from "./panels/TextPanel.tsx";
 import { TimelinePanel } from "./panels/TimelinePanel.tsx";
+import { WorkbenchPanel } from "./panels/WorkbenchPanel.tsx";
 
 export { kindOf } from "./layouts.ts";
 
@@ -58,6 +59,7 @@ export const PANELS: Record<string, PanelKind> = Object.fromEntries([
   k("table", "Table", "▦", { component: TablePanel, defaultPlacement: { tabWith: "map" }, multi: true }),
   k("graph", "Graph", "🕸", { component: GraphPanel, defaultPlacement: { tabWith: "map" }, multi: true }),
   k("calculators", "Calculators", "🧮", { component: CalculatorsPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true }),
+  k("workbench", "Workbench", "🛠", { component: WorkbenchPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true, minWidth: 300 }),
   k("text", "Text", "✎", { component: TextPanel, defaultPlacement: { tabWith: "map" }, keepAlive: true }),
   k("inspector", "Inspector", "ℹ", { component: InspectorPanel, defaultPlacement: { side: "right" }, multi: true, minWidth: 260 }),
   k("features", "Map features", "◆", { component: FeaturesPanelHost, defaultPlacement: { tabWith: "inspector" }, gmOnly: true, minWidth: 260 }),
