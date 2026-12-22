@@ -495,6 +495,7 @@ export class Vault {
 
   /** Resolve a link target, falling back to aliases (for queries and pickers; Obsidian links don't use aliases). */
   resolveLoose(name: string): VaultPath | undefined {
+    name = name.replace(/\\$/, "");   // what is left of a table's `\|`, as in LinkResolver
     const p = this.resolver.resolve(name);
     if (p) return p;
     if (!this.aliasIndex) {
@@ -951,7 +952,7 @@ export class Vault {
 
   /** Resolve an attachment reference such as "[[erathis.png]]" or "Assets/maps/erathis.png". */
   resolveAsset(ref: string): VaultPath | undefined {
-    const t = ref.replace(/^!?\[\[/, "").replace(/\]\]$/, "").split("|")[0].trim().replace(/^\/+/, "").toLowerCase();
+    const t = ref.replace(/^!?\[\[/, "").replace(/\]\]$/, "").split("|")[0].replace(/\\$/, "").trim().replace(/^\/+/, "").toLowerCase();
     return this.assets.get(t) ?? this.assets.get("name:" + t.split("/").pop());
   }
 

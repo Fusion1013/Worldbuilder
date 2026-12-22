@@ -8,7 +8,7 @@
  * and images, bold, italic, strikethrough, highlight, inline code, tags and block ids.
  */
 import { memo, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { splitNote, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { splitLink, splitNote, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { renderDataview } from "../DataviewView.ts";
 import { SettlementCard } from "../calc/SettlementCard.tsx";
 
@@ -281,7 +281,7 @@ export function sectionOf(body: string, heading: string): string | null {
 }
 
 function Embed({ target, ctx, k }: { target: string; ctx: MdContext; k: string }) {
-  const [tp, alias] = target.split("|");
+  const { alias, tp } = linkParts(target);
   const name = tp.split("#")[0].trim();
   const asset = ctx.vault.resolveAsset(name);
   if (asset && IMAGE.test(asset)) return <p>{imageEl(ctx, asset, alias, k)}</p>;
@@ -386,10 +386,14 @@ export function inline(src: string, ctx: MdContext, keyBase: string): ReactNode[
   return out;
 }
 
+/** A link's target with its heading, and its shown text. */
+function linkParts(inner: string): { tp: string; alias?: string } {
+  const l = splitLink(inner);
+  return { tp: l.target + (l.heading !== undefined ? "#" + l.heading : ""), alias: l.display };
+}
+
 function wikilink(inner: string, embed: boolean, ctx: MdContext, key: string): ReactNode {
-  const bar = inner.indexOf("|");
-  const tp = bar >= 0 ? inner.slice(0, bar) : inner;
-  const alias = bar >= 0 ? inner.slice(bar + 1) : undefined;
+  const { tp, alias } = linkParts(inner);
   const target = tp.split("#")[0].trim();
   if (embed) {
     const a = ctx.vault.resolveAsset(target);

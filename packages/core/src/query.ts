@@ -21,6 +21,7 @@
  * (`married-to`, `vassal-of`).
  * `within [[Aldor]]` is geometric: inside Aldor's border (its shape at the cursor).
  */
+import { splitLink } from "./links.ts";
 import type { NoteRecord } from "./types.ts";
 
 export interface QueryContext {
@@ -109,7 +110,7 @@ export function lex(src: string): Tok[] {
     if (src.startsWith("[[", i)) {
       const end = src.indexOf("]]", i);
       if (end < 0) throw new QueryError("a link is missing its closing ]]", i);
-      out.push({ k: "link", v: src.slice(i + 2, end).split("|")[0].split("#")[0].trim(), at: i });
+      out.push({ k: "link", v: splitLink(src.slice(i + 2, end)).target, at: i });
       i = end + 2; continue;
     }
     if (c === '"' || c === "'") {

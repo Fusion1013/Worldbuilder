@@ -156,7 +156,7 @@ export function proseMask(body: string): string {
   return out;
 }
 
-export interface Mention { path: VaultPath; from: number; to: number; line: number; text: string; matched: string }
+export interface Mention { path: VaultPath; from: number; to: number; line: number; text: string; matched: string; table?: boolean }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -191,17 +191,17 @@ export function unlinkedMentions(vault: Vault, path: VaultPath, limit = 200): Me
       const lineText = body.slice(starts[ln], starts[ln + 1]).replace(/\r?\n$/, "");
       const h = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(lineText);
       if (h && h[1].trim().toLowerCase() === n.title.toLowerCase()) continue;
-      out.push({ path: n.path, from, to, line: ln, matched: body.slice(from, to), text: snippet(body.slice(starts[ln], starts[ln + 1]).replace(/\n$/, ""), from - starts[ln]) });
+      out.push({ path: n.path, from, to, line: ln, matched: body.slice(from, to), ...(/^\s*(?:>\s*)*\|/.test(lineText) ? { table: true } : {}), text: snippet(body.slice(starts[ln], starts[ln + 1]).replace(/\n$/, ""), from - starts[ln]) });
       if (out.length >= limit) return out;
     }
   }
   return out.sort((a, b) => a.path.localeCompare(b.path) || a.from - b.from);
 }
 
-/** The change that turns one mention into a link: `[[Title]]`, or `[[Title|as written]]`. */
-export function linkMention(vault: Vault, m: Pick<Mention, "from" | "to" | "matched">, path: VaultPath): TextChange {
+/** The change that turns one mention into a link: `[[Title]]`, or `[[Title|as written]]` (with `\|` in a table row). */
+export function linkMention(vault: Vault, m: Pick<Mention, "from" | "to" | "matched" | "table">, path: VaultPath): TextChange {
   const t = linkTarget(vault, path);
-  return { from: m.from, to: m.to, insert: m.matched === t ? `[[${t}]]` : `[[${t}|${m.matched}]]` };
+  return { from: m.from, to: m.to, insert: m.matched === t ? `[[${t}]]` : `[[${t}${m.table ? "\\|" : "|"}${m.matched}]]` };
 }
 
 // ---------------------------------------------------------------- player preview (§8.5)

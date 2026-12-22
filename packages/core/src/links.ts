@@ -2,10 +2,14 @@ import type { LinkRef } from "./types.ts";
 
 const WIKILINK = /(!?)\[\[([^\]\n]+?)\]\]/g;
 
-function parseInner(inner: string): { target: string; heading?: string; display?: string } {
+/**
+ * The parts of a wikilink's inside: `Note#Heading|shown`. In a table the bar is written `\|`, or it
+ * would end the cell, so a backslash before it belongs to the bar and not to the note's name.
+ */
+export function splitLink(inner: string): { target: string; heading?: string; display?: string } {
   let display: string | undefined;
   const bar = inner.indexOf("|");
-  if (bar >= 0) { display = inner.slice(bar + 1).trim(); inner = inner.slice(0, bar); }
+  if (bar >= 0) { display = inner.slice(bar + 1).trim(); inner = inner.slice(0, bar).replace(/\\$/, ""); }
   let heading: string | undefined;
   const hash = inner.indexOf("#");
   if (hash >= 0) { heading = inner.slice(hash + 1).trim(); inner = inner.slice(0, hash); }
@@ -47,7 +51,7 @@ export function bodyLinks(body: string): LinkRef[] {
       text += line[i]; i++;
     }
     for (const m of text.matchAll(WIKILINK)) {
-      const p = parseInner(m[2]);
+      const p = splitLink(m[2]);
       if (p.target === "" && !p.heading) continue;
       out.push({ ...p, embed: m[1] === "!", source: "body", line: lineNo });
     }
@@ -60,7 +64,7 @@ export function propertyLinks(data: Record<string, unknown>): LinkRef[] {
   const out: LinkRef[] = [];
   const visit = (v: unknown, key: string) => {
     if (typeof v === "string") {
-      for (const m of v.matchAll(WIKILINK)) out.push({ ...parseInner(m[2]), embed: m[1] === "!", source: `property:${key}` });
+      for (const m of v.matchAll(WIKILINK)) out.push({ ...splitLink(m[2]), embed: m[1] === "!", source: `property:${key}` });
     } else if (Array.isArray(v)) v.forEach((x) => visit(x, key));
   };
   for (const [k, v] of Object.entries(data)) visit(v, k);
@@ -71,6 +75,8 @@ export function propertyLinks(data: Record<string, unknown>): LinkRef[] {
  * Resolve a link target the way Obsidian does for the common cases:
  * an exact vault path (with or without .md) wins; otherwise a case-insensitive file-name match,
  * preferring the shortest path when several notes share a name.
+ * A trailing backslash is what is left of a table's `\|` when a caller cut the link at the bar; no
+ * file name ends in one, so it is ignored.
  */
 export class LinkResolver {
   private byName = new Map<string, string[]>();   // lower-case basename -> paths
@@ -97,7 +103,7 @@ export class LinkResolver {
   }
 
   resolve(target: string): string | undefined {
-    const t = target.replace(/\.md$/i, "").replace(/^\/+/, "").toLowerCase();
+    const t = target.replace(/\\$/, "").replace(/\.md$/i, "").replace(/^\/+/, "").toLowerCase();
     if (!t) return undefined;
     const exact = this.byPath.get(t);
     if (exact) return exact;

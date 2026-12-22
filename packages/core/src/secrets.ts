@@ -25,6 +25,7 @@ import { deleteProperty, setProperty, splitNote } from "./frontmatter.ts";
 import type { FileContent, FileEntry, FileService, NoteRecord, VaultPath, WriteResult } from "./types.ts";
 import { CALENDARIUM_PATHS, isNotePath, isSidecarPath, isWorldFile, Vault } from "./vault.ts";
 import { CONFIG_PATH, WB_FOLDER } from "./world.ts";
+import { splitLink } from "./links.ts";
 import { parseArt, writeArt } from "./art.ts";
 import { compileScenario, parseScenario, unitAt, writeScenario, type Keyframe } from "./scenario.ts";
 import { fnv1a } from "./memory-file-service.ts";
@@ -110,7 +111,7 @@ export class Redactor {
     }
     if (!h && this.vault.schemas.isA(n.type, "relationship")) h = this.tellsTooMuch(n);
     // a board drawn around someone players don't know would name them
-    if (!h && n.type === "board") h = ["scope", "bloodline", "center"].some((k) => typeof n.data[k] === "string" && [...(n.data[k] as string).matchAll(WIKILINK)].some((m) => this.hiddenTarget(m[2].split("|")[0].split("#")[0].trim()) !== null));
+    if (!h && n.type === "board") h = ["scope", "bloodline", "center"].some((k) => typeof n.data[k] === "string" && [...(n.data[k] as string).matchAll(WIKILINK)].some((m) => this.hiddenTarget(splitLink(m[2]).target) !== null));
     this.hidden.set(n.path, h);
     return h;
   }
@@ -233,13 +234,13 @@ export class Redactor {
   /** Text with links to hidden notes replaced; embeds of them removed. */
   redactLinks(text: string): string {
     return text.replace(WIKILINK, (all, bang: string, inner: string) => {
-      const [targetPart, alias] = inner.split("|");
-      const target = targetPart.split("#")[0].split("^")[0].trim();
+      const link = splitLink(inner);
+      const target = link.target.split("^")[0].trim();
       if (!target) return all;
       const hidden = this.hiddenTarget(target);
       if (hidden === null) return all;
       if (bang) return "";
-      return alias?.trim() || this.placeholder(hidden);
+      return link.display || this.placeholder(hidden);
     }).replace(/\[([^\]\n]*)\]\(([^)\s]+)\)/g, (all, label: string, href: string) => {
       if (/^[a-z]+:/i.test(href)) return all;
       const target = decodeURIComponent(href.split("#")[0]).replace(/\.md$/i, "");
@@ -417,7 +418,7 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
   const r = new Redactor(vault, lens);
   const files = new Map<VaultPath, string>();
   const refs = new Set<string>();
-  const addRefs = (text: string) => { for (const m of text.matchAll(WIKILINK)) refs.add(m[2].split("|")[0].split("#")[0].trim()); };
+  const addRefs = (text: string) => { for (const m of text.matchAll(WIKILINK)) refs.add(splitLink(m[2]).target); };
   for (const n of vault.notes.values()) {
     const t = r.redactNote(n);
     if (t === null) continue;
@@ -429,7 +430,7 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
   const owners = new Map<VaultPath, NoteRecord>();
   for (const p of files.keys()) {
     const n = vault.get(p)!;
-    for (const m of files.get(p)!.matchAll(WIKILINK)) { const a = vault.resolveAsset(m[2].split("|")[0].trim()); if (a && !owners.has(a)) owners.set(a, n); }
+    for (const m of files.get(p)!.matchAll(WIKILINK)) { const a = vault.resolveAsset(splitLink(m[2]).target); if (a && !owners.has(a)) owners.set(a, n); }
   }
   for (const [path, c] of vault.files) {
     if (isNotePath(path)) continue;

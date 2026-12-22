@@ -16,6 +16,7 @@
  */
 import type { NoteRecord, VaultPath } from "./types.ts";
 import { splitNote } from "./frontmatter.ts";
+import { splitLink } from "./links.ts";
 
 export interface DvLink { kind: "link"; path?: VaultPath; target: string; display?: string }
 export type DvValue = null | boolean | number | string | DvLink | DvValue[] | { [k: string]: DvValue };
@@ -247,9 +248,7 @@ function parseQuery(src: string): Query {
 // ---------- values ----------
 
 const mkLink = (inner: string): DvLink => {
-  const bar = inner.indexOf("|");
-  const display = bar >= 0 ? inner.slice(bar + 1).trim() : undefined;
-  const target = (bar >= 0 ? inner.slice(0, bar) : inner).split("#")[0].trim();
+  const { target, display } = splitLink(inner);
   return { kind: "link", target, display };
 };
 const isLink = (v: unknown): v is DvLink => !!v && typeof v === "object" && (v as DvLink).kind === "link";

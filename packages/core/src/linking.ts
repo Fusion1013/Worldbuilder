@@ -4,6 +4,7 @@
  * heading, and links from player-visible notes to GM-only ones).
  */
 import { splitNote } from "./frontmatter.ts";
+import { splitLink } from "./links.ts";
 import { fuzzyScore } from "./search.ts";
 import type { NoteRecord, VaultPath } from "./types.ts";
 import type { Cursor } from "./time.ts";
@@ -166,12 +167,7 @@ export function wikilinkSpans(body: string): LinkSpan[] {
       clean += ln[i]; i++;
     }
     for (const m of clean.matchAll(/(!?)\[\[([^\]\n]+?)\]\]/g)) {
-      let inner = m[2], display: string | undefined, heading: string | undefined;
-      const bar = inner.indexOf("|");
-      if (bar >= 0) { display = inner.slice(bar + 1).trim(); inner = inner.slice(0, bar); }
-      const hash = inner.indexOf("#");
-      if (hash >= 0) { heading = inner.slice(hash + 1).trim(); inner = inner.slice(0, hash); }
-      out.push({ from: start + m.index!, to: start + m.index! + m[0].length, target: inner.trim(), heading, display, embed: m[1] === "!", secret });
+      out.push({ from: start + m.index!, to: start + m.index! + m[0].length, ...splitLink(m[2]), embed: m[1] === "!", secret });
     }
   }
   return out;
