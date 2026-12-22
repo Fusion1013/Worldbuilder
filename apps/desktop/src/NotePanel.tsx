@@ -7,6 +7,7 @@ import { renderDataview } from "./DataviewView.ts";
 import type { Tool } from "./MapEditor.tsx";
 import { newVersionMutations } from "./shapeedit.ts";
 import { ExpectedLine } from "./workbench/ExpectedLine.tsx";
+import { FoundLine } from "./workbench/Found.tsx";
 import { NoteRelations } from "./NoteRelations.tsx";
 
 interface Props {
@@ -51,6 +52,8 @@ interface Props {
   onOpenCalc?: (path: string) => void;
   /** Show the settlement's hinterland rings on the map. */
   onShowRings?: (path: string) => void;
+  /** Open the Workbench at what the text says. */
+  onFromText?: () => void;
 }
 
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -171,6 +174,7 @@ export function NotePanel(p: Props) {
         </section>
       )}
       {!only && <ExpectedLine key={note.path} vault={vault} note={note} run={p.run} />}
+      {!only && <FoundLine key={"found " + note.path} vault={vault} version={p.version} note={note} run={p.run} onLook={p.onFromText} />}
       {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen}
         onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />}
       {!only && <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}

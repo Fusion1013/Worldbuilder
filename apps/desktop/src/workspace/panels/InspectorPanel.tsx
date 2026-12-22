@@ -46,7 +46,8 @@ export const InspectorPanel = memo(function InspectorPanel({ id, params, setPara
         onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
         onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
         onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
-        onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} onShowRings={showRings} />
+        onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} onShowRings={showRings}
+        onFromText={() => { reveal("workbench", { focus: true }); const w = dockApi.current?.getPanel("workbench"); if (w) w.api.updateParameters({ ...w.params, workbench: { ...(w.params?.workbench as object | undefined), tab: "text", textList: "facts", notNeeded: false, scoped: false } }); }} />
     : <aside className="note-panel"><div className="empty">{gone ? "Unlock this Inspector to follow the selection again." : "Pick a note in the list or on the map."}</div></aside>;
   return <div className="inspector-col">{(path || lockedTo) && bar}{body}</div>;
 });

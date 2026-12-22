@@ -2,6 +2,7 @@
 import { Vault } from "../packages/core/src/vault.ts";
 import { unfinishedNotes } from "../packages/core/src/workbench/unfinished.ts";
 import { wantedNotes } from "../packages/core/src/workbench/wanted.ts";
+import { suggestions } from "../packages/core/src/prose/suggest.ts";
 import { NodeFileService } from "../packages/core/src/node-file-service.ts";
 const root = process.argv[2];
 for (let run = 0; run < 3; run++) {
@@ -18,4 +19,8 @@ for (let run = 0; run < 3; run++) {
   const t4 = performance.now();
   wantedNotes(v); unfinishedNotes(v);
   console.log(`  workbench: first ${(t4 - t3).toFixed(1)} ms, again ${(performance.now() - t4).toFixed(1)} ms`);
+  const t5 = performance.now();
+  const facts = suggestions(v).length;
+  const t6 = performance.now();
+  console.log(`  from text: ${facts} facts, first ${(t6 - t5).toFixed(1)} ms`);
 }

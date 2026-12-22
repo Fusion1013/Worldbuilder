@@ -220,6 +220,9 @@ export function planSet(p: ParsedNote, key: string, value: unknown): Edit {
     const text = r.inline ? (r.text === "" ? "" : " " + r.text) : "\n" + r.text;
     return { start: span.afterColon, end: span.end, text };
   }
+  // a new dated value goes beside the others of its property
+  const at = key.indexOf("@");
+  if (at > 0) return planSetDated(p, key.slice(0, at), key.slice(at + 1), value);
   return planInsert(p, key, value, undefined);
 }
 

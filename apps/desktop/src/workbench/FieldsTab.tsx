@@ -6,6 +6,7 @@ import {
 } from "@worldbuilder/core";
 import { kindOf, PropertyInput } from "../PropertiesForm.tsx";
 import { colorOf } from "../mapstyle.ts";
+import { FoundValues } from "./Found.tsx";
 import { More, PAGE, type WorkbenchPrefs, type WorkbenchProps } from "./WorkbenchView.tsx";
 
 type Props = WorkbenchProps & { list: TypeFields[]; scope?: (n: NoteRecord) => boolean; set: (x: Partial<WorkbenchPrefs>) => void };
@@ -98,7 +99,7 @@ function Chooser({ vault, run, type, onClose }: Pick<Props, "vault" | "run"> & {
  * The notes without one field, each with its input. A note stays in the list once it's filled in, so a slip
  * can be put right; the list starts over when the field is opened again.
  */
-function FillIn({ vault, run, onOpen, prefs, scope, selected, type, field, onBack }: Props & { type: string; field: ExpectedField; onBack: () => void }) {
+function FillIn({ vault, run, onOpen, prefs, set, scope, selected, type, field, onBack }: Props & { type: string; field: ExpectedField; onBack: () => void }) {
   const back = !!prefs.notNeeded;
   const [limit, setLimit] = useState(PAGE);
   const listed = useRef<string[]>([]);
@@ -147,6 +148,7 @@ function FillIn({ vault, run, onOpen, prefs, scope, selected, type, field, onBac
             <button className="linkish wk-fill-title" onClick={() => onOpen(n.path)} title={`Show ${n.path}`}>{!todo && !back && <span aria-label={waved ? "Not needed" : "Filled in"}>{waved ? "– " : "✓ "}</span>}{n.title}</button>
             {back || waved ? <span className="muted wk-input">{back && !todo ? "listed again" : "not needed"}</span>
               : <FieldInput vault={vault} note={n} names={field.names} onOpen={onOpen} onSet={(v, el) => { setValue(n, key, v); if (typeof v === "boolean") void next(el!.closest(".wk-fill")!); }} />}
+            {todo && !back && <FoundValues vault={vault} note={n} names={field.names} onAccept={(plan, el) => { const row = el.closest(".wk-fill")!; saving.current = saving.current.then(() => run(plan.label, plan.mutations)); void next(row); }} onLook={() => set({ tab: "text", textList: "facts", notNeeded: false })} />}
             {(todo || waved) && <div className="wk-actions"><button onClick={() => void run(back || waved ? `${n.title} should have ${orWords(field.names)}` : `${n.title} goes without ${orWords(field.names)}`, notNeededMutations(n, back || waved ? [...field.names, ...(hasAll(n) ? ["all"] : [])] : [field.names[0]], !(back || waved)))}>{back || waved ? "Restore" : "Not needed"}</button></div>}
           </div>
         );

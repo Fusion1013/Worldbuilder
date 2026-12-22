@@ -7,9 +7,10 @@ import {
 import { colorOf } from "../mapstyle.ts";
 import { memberRequest } from "./CoverageTab.tsx";
 import { FieldInput, inputFor, setMutations } from "./FieldsTab.tsx";
+import { FoundValues } from "./Found.tsx";
 import { RelinkDialog } from "./RelinkDialog.tsx";
 import { wantedRequest } from "./WantedTab.tsx";
-import type { WorkbenchProps } from "./WorkbenchView.tsx";
+import type { WorkbenchPrefs, WorkbenchProps } from "./WorkbenchView.tsx";
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -22,7 +23,7 @@ const askedOf = (vault: Vault): Asked => {
   return a;
 };
 
-export function NextTab(p: WorkbenchProps & { gaps: Gap[] }) {
+export function NextTab(p: WorkbenchProps & { gaps: Gap[]; set: (x: Partial<WorkbenchPrefs>) => void }) {
   const { gaps, vault, prefs } = p;
   const [, redraw] = useState(0);
   const [relink, setRelink] = useState<Wanted | null>(null);
@@ -41,7 +42,7 @@ export function NextTab(p: WorkbenchProps & { gaps: Gap[] }) {
     if (!g || picked[g.at]?.id === g.id) return;
     go.current = null;
     const card = box.current?.querySelectorAll<HTMLElement>(".wk-card")[Math.min(g.at, picked.length - 1)];
-    (card?.querySelector<HTMLElement>(".wk-input input, .wk-input textarea, .wk-input select, .wk-actions button") ?? card)?.focus();
+    (card?.querySelector<HTMLElement>(".wk-found button.primary, .wk-input input, .wk-input textarea, .wk-input select, .wk-actions button") ?? card)?.focus();
   });
   const another = (g: Gap) => {
     memory.skip.add(g.id);
@@ -61,9 +62,9 @@ export function NextTab(p: WorkbenchProps & { gaps: Gap[] }) {
   );
 }
 
-type CardProps = WorkbenchProps & { gap: Gap; onAnother: () => void; onRelink: (w: Wanted) => void; onAnswered: () => void; onHold: (on: boolean) => void };
+type CardProps = WorkbenchProps & { gap: Gap; set: (x: Partial<WorkbenchPrefs>) => void; onAnother: () => void; onRelink: (w: Wanted) => void; onAnswered: () => void; onHold: (on: boolean) => void };
 
-function Card({ gap: g, vault, version, run, onOpen, onWrite, onNewNote, onAnother, onRelink, onAnswered, onHold }: CardProps) {
+function Card({ gap: g, set: setPrefs, vault, version, run, onOpen, onWrite, onNewNote, onAnother, onRelink, onAnswered, onHold }: CardProps) {
   const note = g.about ? vault.get(g.about) : undefined;
   const text = useMemo(() => { const y = g.wanted ? guessNote(vault, g.wanted) : undefined; return askGap(vault, g, y?.sure ? y.type : undefined); }, [vault, version, g]);   // eslint-disable-line react-hooks/exhaustive-deps
   const input = note && g.field ? inputFor(vault, note, g.field.names) : null;
@@ -100,6 +101,7 @@ function Card({ gap: g, vault, version, run, onOpen, onWrite, onNewNote, onAnoth
         ? <button className="linkish small" onClick={() => onOpen(note.path)} title={`Show ${note.path}`}><span className="dot" style={{ background: colorOf(vault, note.type) }} />{note.title}</button>
         : first && <button className="linkish small" onClick={() => (first.line ? onWrite(first.path, first.line) : onOpen(first.path))} title="Show where it's mentioned">In {vault.get(first.path)?.title}</button>}
       <span className="muted small">{note && g.kind !== "thin" && ` ${g.links === 0 ? "nothing links here" : g.links === 1 ? "1 note links here" : `${g.links} notes link here`}`}{g.wanted?.secretOnly && " · only in GM-only text"}</span>
+      {note && g.field && <FoundValues vault={vault} note={note} names={g.field.names} onAccept={(plan) => { onAnswered(); void run(plan.label, plan.mutations); }} onLook={() => setPrefs({ tab: "text", textList: "facts", notNeeded: false })} />}
       {note && g.field && <FieldInput vault={vault} note={note} names={g.field.names} onOpen={onOpen} onSet={(v) => set(note, v)} />}
       {holding.current && <p className="muted small">Add more, or press Enter on the empty box to go on.</p>}
       <div className="wk-actions">

@@ -20,6 +20,7 @@ import { queryRelations } from "./relations/relquery.ts";
 import { claimsOf, isHiddenRelationship, TRUTH, type Perspective } from "./relations/perspective.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { providedKeys, resolveLocality, type Locality } from "./locality.ts";
+import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
 import { NOT_NEEDED, parseWorkbench, WORKBENCH_PATH, type WorkbenchSettings } from "./workbench/settings.ts";
 import { compileWhere, FOUND_IN, herePredicate, inRangePredicate, NOT_FOUND_IN, splitClause } from "./where.ts";
 
@@ -128,6 +129,8 @@ export class Vault {
   relations: RelationRegistry = parseRelations(null);
   /** What the workbench looks for and leaves out (`_worldbuilder/workbench.yaml`, WORKBENCH.md §4.3). */
   workbench: WorkbenchSettings = parseWorkbench(null);
+  /** What From text remembers (`_worldbuilder/prose.yaml`, PROSE-TO-STRUCTURE.md §4.2). */
+  prose: ProseSettings = parseProse(null);
   private relationCache: { version: number; graphs: Map<string, RelationGraph> } = { version: -1, graphs: new Map() };
   time!: TimeEngine;
   /** Calendarium's settings file, read when the vault opens (dot-folders aren't watched). */
@@ -333,6 +336,7 @@ export class Vault {
     this.population = parsePopulationProfile(this.files.get(POPULATION_PATH)?.text ?? null, { days: cal.meanYear, months: cal.regularMonths });
     this.relations = parseRelations(this.files.get(RELATIONS_PATH)?.text ?? null);
     this.workbench = parseWorkbench(this.files.get(WORKBENCH_PATH)?.text ?? null);
+    this.prose = parseProse(this.files.get(PROSE_PATH)?.text ?? null);
     this.time = this.makeTime();
     if (reparse && prevDefault !== this.defaultSpace) for (const n of [...this.notes.values()]) this.setRecord(n.path, n);
   }

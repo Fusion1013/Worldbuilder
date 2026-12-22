@@ -33,6 +33,7 @@ import { fnv1a } from "./memory-file-service.ts";
 import { ENVIRONMENT_PATH } from "./environment.ts";
 import { providedKeys } from "./locality.ts";
 import { claimsOf, endId, heldBy, noteKind } from "./relations/perspective.ts";
+import { PROSE_PATH } from "./prose/settings.ts";
 import { NOT_NEEDED, WORKBENCH_PATH } from "./workbench/settings.ts";
 import { findKind } from "./relations/registry.ts";
 
@@ -438,7 +439,7 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
     if (isNotePath(path)) continue;
     if (path === CONFIG_PATH) { files.set(path, r.redactConfig(c.text)); continue; }
     if (path === ENVIRONMENT_PATH) { files.set(path, r.redactEnvironment(c.text)); continue; }
-    if (path === WORKBENCH_PATH) continue;   // it can name secrets
+    if (path === WORKBENCH_PATH || path === PROSE_PATH) continue;   // they can name secrets
     // what a type expects is a note to the GM: its questions can give things away
     if (isWorldFile(path)) { files.set(path, path.startsWith(TYPES_FOLDER + "/") ? withoutExpected(c.text) : c.text); continue; }
     if (isSidecarPath(path)) {
