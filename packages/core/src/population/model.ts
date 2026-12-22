@@ -11,7 +11,7 @@ import type { Vault } from "../vault.ts";
 import type { Cursor } from "../time.ts";
 import { resolveLocality } from "../locality.ts";
 import { compileWhere, testWhere } from "../where.ts";
-import { HINTERLAND_MODES, POPULATION_PATH, type HinterlandMode, type ModOp, type PopulationProfile } from "./profile.ts";
+import { HINTERLAND_MODES, POPULATION_PATH, type HinterlandMode, type ModOp, type PopulationProfile, type YearLength } from "./profile.ts";
 
 // ---------- coefficients ----------
 
@@ -74,6 +74,8 @@ export interface Coefficient { key: string; value: number; base: number; source:
 export interface CropShare { id: string; label: string; share: number; gross: Coefficient; seed: Coefficient; losses: Coefficient; kcalPerKg: Coefficient }
 
 export interface Coefficients {
+  /** The calendar's year (the profile's `year`). */
+  year: YearLength;
   values: Map<string, Coefficient>;
   tech?: { id: string; label: string; source: Source };
   diet?: { id: string; label: string; source: Source };
@@ -343,7 +345,7 @@ export function resolveCoefficients(profile: PopulationProfile, note: NoteInputs
   for (const cr of crops) for (const c of [cr.gross, cr.seed, cr.losses, cr.kcalPerKg]) applyMods(c);
 
   return {
-    values, tech, diet, rotation, crops, cropsSource: cropsC?.source ?? { kind: "built-in", label: "built-in default" },
+    year: profile.year, values, tech, diet, rotation, crops, cropsSource: cropsC?.source ?? { kind: "built-in", label: "built-in default" },
     hinterland: { mode: hMode, source: hC?.source ?? { kind: "built-in", label: "built-in default" } },
     modifiers: mods, size: note?.size, hints,
   };
@@ -426,8 +428,8 @@ function supply(c: Coefficients) {
   const v = (k: string) => c.values.get(k)!;
   const kcal = v("kcal"), share = v("grain-share"), milling = v("milling"), yieldM = v("yield"), cropped = v("cropped"), harvests = v("harvests");
   const needKcal: Explained = {
-    label: "Grain need per person", value: kcal.value * 365 * share.value, unit: "kcal/yr",
-    formula: "food energy × 365 × grain share", inputs: [coeffNode(kcal), coeffNode(share)],
+    label: "Grain need per person", value: kcal.value * c.year.days * share.value, unit: "kcal/yr",
+    formula: `food energy × ${round(c.year.days, 2)} days a year × grain share`, inputs: [coeffNode(kcal), coeffNode(share)],
   };
   let netKcal = 0, netKg = 0, kcalPerKg = 0;
   const cropNodes: Explained[] = [];

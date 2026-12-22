@@ -1581,6 +1581,13 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .wk-cell li .wk-main { flex: 0 1 auto; }
 .wk-cell li .muted { white-space: nowrap; }
 .wk-rows li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wk-card { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 10px 12px; margin: 8px 0; }
+.wk-card:focus { outline: none; }
+.wk-card h4 { margin: 0 0 2px; font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.wk-card .wk-input { margin: 8px 0 0; max-width: 420px; }
+.wk-card .wk-actions { margin-top: 8px; }
+.wk-card .wk-actions .spacer { flex: 1; }
+.wk-card .dot { margin-right: 4px; }
 .expected-line { padding: 2px 0 4px; }
 .expected-line ul { list-style: none; margin: 2px 0; padding: 0 0 0 14px; display: flex; flex-wrap: wrap; gap: 0 10px; }
 .expected-line li { display: inline-flex; align-items: center; }

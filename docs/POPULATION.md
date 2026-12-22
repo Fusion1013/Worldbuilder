@@ -168,7 +168,7 @@ Both run the same stages; the second solves for the population that exactly uses
 
 ### 4.2 Demand
 
-Demand is computed per **food group** from a **diet**:
+Demand is computed per **food group** from a **diet**. Diets are per day, and a year has as many days as the world's **default calendar** says (its average, leap days included), so a 653-day year needs 653 days of grain from the same harvests. Months of `storage` are the calendar's months too. Harvests, yields and growth rates are per calendar year: worlds with a very long or short year may want to change `harvests`, `gross` and `growth.rate`.
 
 ```yaml
 diets:
@@ -671,6 +671,8 @@ gantt
 ---
 
 ## Appendix A: Greyford, worked through
+
+> This example uses a 365-day year. The sample world's Imperial Reckoning has 335 days, so the app shows less: about 220 kg of grain per person and 338 km² of arable.
 
 Greyford has `population: 17000` in 1040 in the sample world. *High medieval* preset: 2,300 kcal a day, 80 % from grain, so **240 kg of grain per person per year**; wheat at 650 kg/ha gross, 160 kg/ha seed, 10 % losses, three-field rotation (two thirds cropped); farm families of 5 working 6 ha of arable each; pasture and meadow 0.5× arable; woodland 0.4 ha per person; built-up density 150 per ha; gardens 0.02 ha per town dweller.
 

@@ -27,7 +27,7 @@ export function BoardExport(p: Props) {
       const s: BoardSettings = players ? { ...(own ? boardSettings(own) : p.settings), perspective: undefined, claims: false } : p.settings;
       const have = (id: string) => !players || !!v.get(id);
       const data = boardData(v, s, p.cursor, p.expanded.filter(have), p.match, p.collapsed.filter(have));
-      const r = await layoutAsync(layoutGraphOf(data), { layout: s.layout, pins: p.pins, valencePull: s.valencePull, axis: s.axis, copies: s.copies, center: data.center, seed: 1 });
+      const r = await layoutAsync(layoutGraphOf(data), { layout: s.layout, pins: p.pins, valencePull: s.valencePull, yearDays: v.calendars.default.meanYear, axis: s.axis, copies: s.copies, center: data.center, seed: 1 });
       if (!dead) setMade({ svg: boardSvg(v, data, r, { title: name, labels: s.labels, legend, colors: s.colors, nodeColor: (t) => colorOf(v, t ?? "note") }), data, vault: v });
     })().catch((e) => { if (!dead) setNote(String(e?.message ?? e)); });
     return () => { dead = true; };

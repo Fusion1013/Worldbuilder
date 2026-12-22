@@ -33,10 +33,10 @@ export interface FoodSecurity {
 
 /**
  * Food security for P people when the land feeds K0 of them and imports bring K − K0 more: the
- * harvest swings with a coefficient of variation cv; storage covers that many months of a shortfall.
+ * harvest swings with a coefficient of variation cv; storage covers that many months of a shortfall, in a year of `months` months.
  */
-export function foodSecurity(P: number, K: number, K0: number, cv: number, storage: number): FoodSecurity {
-  const buffer = Math.min(1, storage / 12);
+export function foodSecurity(P: number, K: number, K0: number, cv: number, storage: number, months = 12): FoodSecurity {
+  const buffer = Math.min(1, storage / months);
   const at = (x: number) => (K0 > 0 ? ((1 - x - buffer) * P - (K - K0)) / K0 : Infinity);
   const chance = (y: number) => (cv > 0 ? normalCdf((y - 1) / cv) : y > 1 ? 1 : 0);
   const at10 = at(0.1), at30 = at(0.3);

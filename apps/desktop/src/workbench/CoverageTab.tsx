@@ -1,9 +1,10 @@
 /** What has been written about each nation, by type and by century (WORKBENCH.md §5.4). */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
-  coverageMutations, inWorkbench, newMember, placeMutations, placings, shortTitle,
-  type Cell, type Coverage, type CoverageRow, type NoteRecord, type VaultPath,
+  coverageMutations, inWorkbench, meantEmpty, newMember, placeMutations, placings, shortTitle,
+  type Cell, type Coverage, type CoverageRow, type NoteRecord, type Vault, type VaultPath,
 } from "@worldbuilder/core";
+import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import { colorOf } from "../mapstyle.ts";
 import { useEscape } from "../util.ts";
 import { More, PAGE, type WorkbenchPrefs, type WorkbenchProps } from "./WorkbenchView.tsx";
@@ -33,10 +34,7 @@ export function CoverageTab(p: Props) {
   const row = at && (at.grid === "history" ? grid.history.find((r) => String(r.key) === at.row) : grid.rows.find((r) => r.key === at.row));
   const cell = at && row?.cells.get(at.column);
   const open = (g: "types" | "history", key: string, column: string) => set({ cell: at && at.grid === g && at.row === key && at.column === column ? undefined : { grid: g, row: key, column } });
-  const create = (type: string, column: VaultPath) => {
-    const m = newMember(vault, type, column);
-    onNewNote({ name: "", type, folder: m.folder, props: m.props, what: `in ${nameOf(column)}`, folderFor: (t) => newMember(vault, t, column).folder });
-  };
+  const create = (type: string, column: VaultPath) => onNewNote(memberRequest(vault, type, column));
   if (!grid.columns.length) return (
     <>
       <div className="empty" data-testid="wk-empty">No note is a {one} yet. The columns of this grid can be another type. <button onClick={() => setSettings(true)}>Choose…</button></div>
@@ -53,7 +51,8 @@ export function CoverageTab(p: Props) {
         <div className="wk-actions"><button onClick={() => setSettings(true)} data-testid="coverage-settings">Columns and rows…</button></div>
       </div>
       <Grid label={`Notes by ${one}`} testid="coverage-grid" columns={columns} rows={grid.rows} rowName={(k) => typeName(k)} dot={(k) => colorOf(vault, k)}
-        on={at?.grid === "types" ? at : undefined} onOpen={(k, c) => open("types", k, c)} onEmpty={filtered ? undefined : create} emptyTitle={(k, c) => `New ${typeName(k).toLowerCase()} in ${nameOf(c)}…`} />
+        on={at?.grid === "types" ? at : undefined} onOpen={(k, c) => open("types", k, c)} onEmpty={filtered ? undefined : create} meant={(k, c) => meantEmpty(vault.get(c)!, k)}
+        emptyTitle={(k, c) => `${meantEmpty(vault.get(c)!, k) ? "Meant to be empty, says not-needed in its note. " : ""}New ${typeName(k).toLowerCase()} in ${nameOf(c)}…`} />
       {guessed.length > 0 && <p className="muted small">Dotted underline: some are counted there only because of the folder they're in, {guessed.length} in all. <button className="linkish" onClick={() => setPlacing(guessed)} data-testid="place-all">Write these as properties…</button></p>}
       {at?.grid === "types" && list}
       <h4 className="wk-section">History</h4>
@@ -70,6 +69,12 @@ export function CoverageTab(p: Props) {
   );
 }
 
+/** What the New note dialog starts with for a note of a nation. */
+export function memberRequest(vault: Vault, type: string, column: VaultPath): NewNoteRequest {
+  const m = newMember(vault, type, column);
+  return { name: "", type, folder: m.folder, props: m.props, what: `in ${shortTitle(vault, vault.get(column)!.title)}`, folderFor: (t) => newMember(vault, t, column).folder };
+}
+
 interface GridProps<K> {
   label: string; testid: string;
   columns: { path: VaultPath; name: string }[];
@@ -82,9 +87,11 @@ interface GridProps<K> {
   onOpen: (k: K, column: VaultPath) => void;
   onEmpty?: (k: K, column: VaultPath) => void;
   emptyTitle?: (k: K, column: VaultPath) => string;
+  /** Is an empty cell meant to be? */
+  meant?: (k: K, column: VaultPath) => boolean;
 }
 
-function Grid<K extends string | number>({ label, testid, columns, rows, rowName, dot, gap, on, onOpen, onEmpty, emptyTitle }: GridProps<K>) {
+function Grid<K extends string | number>({ label, testid, columns, rows, rowName, dot, gap, on, onOpen, onEmpty, emptyTitle, meant }: GridProps<K>) {
   const most = Math.max(1, ...rows.flatMap((r) => [...r.cells.values()].map((c) => c.notes.length)));
   /** Arrow keys go from cell to cell. */
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
@@ -114,7 +121,7 @@ function Grid<K extends string | number>({ label, testid, columns, rows, rowName
             {columns.map((c) => {
               const x = r.cells.get(c.path), k = x?.notes.length ?? 0;
               const where = `${rowName(r.key)}, ${c.name}`;
-              if (!x) return <td key={c.path}>{onEmpty && c.path ? <button className="wk-empty" onClick={() => onEmpty(r.key, c.path)} title={emptyTitle?.(r.key, c.path)} aria-label={emptyTitle?.(r.key, c.path)}>+</button> : <span className="muted" aria-label="none">·</span>}</td>;
+              if (!x) return <td key={c.path}>{onEmpty && c.path ? <button className="wk-empty" onClick={() => onEmpty(r.key, c.path)} title={emptyTitle?.(r.key, c.path)} aria-label={emptyTitle?.(r.key, c.path)}>{meant?.(r.key, c.path) ? "–" : "+"}</button> : <span className="muted" aria-label="none">·</span>}</td>;
               const said = `${where}: ${plural(k, "note")}${x.byFolder ? `, ${x.byFolder} by folder` : ""}`;
               return <td key={c.path}><button className={(on?.row === String(r.key) && on.column === c.path ? "on" : "") + (x.byFolder ? " guess" : "")} aria-expanded={on?.row === String(r.key) && on.column === c.path}
                 style={{ background: `color-mix(in srgb, var(--accent) ${Math.round(8 + 34 * Math.sqrt(k / most))}%, transparent)` }} onClick={() => onOpen(r.key, c.path)} title={said} aria-label={said}>{k}</button></td>;

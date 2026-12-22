@@ -1,13 +1,14 @@
 /** The Workbench (WORKBENCH.md §6): what the world still needs. GM only, and never built from the player vault. */
 import { useDeferredValue, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { coverage, fieldsByType, unfinishedNotes, wantedNotes, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { coverage, fieldsByType, gaps, unfinishedNotes, wantedNotes, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import { CoverageTab } from "./CoverageTab.tsx";
 import { FieldsTab } from "./FieldsTab.tsx";
+import { NextTab } from "./NextTab.tsx";
 import { UnfinishedTab } from "./UnfinishedTab.tsx";
 import { WantedTab } from "./WantedTab.tsx";
 
-export type WorkbenchTab = "wanted" | "unfinished" | "fields" | "coverage";
+export type WorkbenchTab = "next" | "wanted" | "unfinished" | "fields" | "coverage";
 /** The panel's own state, saved with the layout. */
 export interface WorkbenchPrefs {
   tab?: WorkbenchTab;
@@ -45,7 +46,7 @@ const scrolls = new Map<string, number>();
 
 export function WorkbenchView(p: WorkbenchProps) {
   const { vault, prefs, onPrefs } = p;
-  const tab = prefs.tab ?? "wanted";
+  const tab = prefs.tab ?? "next";
   const set = (x: Partial<WorkbenchPrefs>) => onPrefs({ ...prefs, ...x });
   // saving in the Text view never waits for these lists
   const version = useDeferredValue(p.version), match = useDeferredValue(p.match);
@@ -56,6 +57,7 @@ export function WorkbenchView(p: WorkbenchProps) {
 
   const fields = useMemo(() => (tab === "fields" ? fieldsByType(vault, scope) : []), [vault, version, scope, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const open = useMemo(() => (tab === "next" ? gaps(vault, scope) : null), [vault, version, scope, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
   const grid = useMemo(() => (tab === "coverage" ? coverage(vault, scope) : null), [vault, version, scope, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const body = useRef<HTMLDivElement>(null);
@@ -77,6 +79,7 @@ export function WorkbenchView(p: WorkbenchProps) {
     <div className="workbench" role="region" aria-label="Workbench" data-testid="workbench">
       <header>
         <div className="seg" role="tablist">
+          {count("next", "Next")}
           {count("wanted", "Wanted", wanted.length)}
           {count("unfinished", "Unfinished", unfinished.length)}
           {count("fields", "Fields")}
@@ -84,11 +87,11 @@ export function WorkbenchView(p: WorkbenchProps) {
         </div>
         <label className="chk" title={p.match ? undefined : "No filter is set: everything is listed"}>
           <input type="checkbox" checked={!!prefs.scoped} onChange={(e) => set({ scoped: e.target.checked })} data-testid="wk-scoped" /> Only notes matching the filter</label>
-        {tab !== "coverage" && <label className="chk"><input type="checkbox" checked={notNeeded} onChange={(e) => set({ notNeeded: e.target.checked })} data-testid="wk-not-needed" /> Show what's not needed</label>}
+        {tab !== "coverage" && tab !== "next" && <label className="chk"><input type="checkbox" checked={notNeeded} onChange={(e) => set({ notNeeded: e.target.checked })} data-testid="wk-not-needed" /> Show what's not needed</label>}
       </header>
       {vault.workbench.errors.map((e) => <div key={e} className="banner error" role="alert">{e}</div>)}
       <div className="wk-body" ref={body} onKeyDown={onKeyDown} onScroll={(e) => scrolls.set(key, e.currentTarget.scrollTop)}>
-        {tab === "wanted" ? <WantedTab {...p} list={wanted} /> : grid ? <CoverageTab {...p} grid={grid} set={set} /> : tab === "fields" ? <FieldsTab {...p} list={fields} scope={scope} set={set} /> : <UnfinishedTab {...p} list={unfinished} set={set} />}
+        {open ? <NextTab {...p} gaps={open} /> : tab === "wanted" ? <WantedTab {...p} list={wanted} /> : grid ? <CoverageTab {...p} grid={grid} set={set} /> : tab === "fields" ? <FieldsTab {...p} list={fields} scope={scope} set={set} /> : <UnfinishedTab {...p} list={unfinished} set={set} />}
       </div>
     </div>
   );

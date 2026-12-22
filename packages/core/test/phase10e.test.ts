@@ -223,7 +223,8 @@ test("the sample world: Aldor's capacity, the blockade of Port Salen starves Hol
   for (const name of ["Hollin", "Tarrow"]) {
     const s = simulate(v, v.get(`Places/${name}.md`)!);
     const p0 = populationOn(s, before)!, p1 = populationOn(s, dayOf(v, "1038-10"))!;
-    assert.ok(p1 < p0 * 0.88, `${name}: ${p0} → ${p1}`);
+    // Greyford, below, stays within 3 %. (In a 365-day year these two would lose over 12 %; Erathis has 335 days.)
+    assert.ok(p1 < p0 * 0.95, `${name}: ${p0} → ${p1}`);
     assert.ok(s.points.some((p) => p.day > before && p.day < during && p.K < p.P), `${name}: K falls below the people`);
   }
   const g = simulate(v, v.get("Places/Greyford.md")!);
@@ -232,4 +233,29 @@ test("the sample world: Aldor's capacity, the blockade of Port Salen starves Hol
   const h = v.get("Places/Hollin.md")!;
   const w = (s: ReturnType<typeof simulate>) => { const p = s.band!.find((x) => x.day >= dayOf(v, "1060"))!; return p.p90 - p.p10; };
   assert.ok(w(simulate(v, h, { runs: 80, over: { modifiers: ["weather-magic"] } })) < w(simulate(v, h, { runs: 80 })) * 0.7);
+});
+
+test("the year comes from the calendar: a longer year needs more food and land, and stretches the granaries less", async () => {
+  const months = (n: number, days: number) => Array.from({ length: n }, (_, i) => `  - { name: M${i + 1}, days: ${days} }`).join("\n");
+  const world = (n: number, days: number) => load({
+    ...TYPES,
+    "_worldbuilder/config.yaml": "default-calendar: own\n",
+    "_worldbuilder/calendars/own.yaml": `name: Own\nmonths:\n${months(n, days)}\n`,
+    "T.md": town(0, 0, "population: 5000\n"),
+  });
+  const short = await world(12, 30), long = await world(16, 45);   // 360 and 720 days
+  assert.deepEqual([short.population.year, long.population.year], [{ days: 360, months: 12 }, { days: 720, months: 16 }]);
+  const coeffs = (v: Vault) => resolveCoefficients(v.population, noteInputs(v, v.get("T.md")!, null));
+  const land = (v: Vault) => landNeeded(coeffs(v), 5000, "farming").uses.arable.value;
+  assert.ok(Math.abs(land(long) / land(short) - 2) < 1e-9, "twice the days, twice the land");
+  const need = JSON.stringify(landNeeded(coeffs(long), 5000));
+  assert.ok(need.includes("720 days a year"), "the explanation says which year it used");
+  // two months of grain are a smaller part of a 16-month year
+  assert.ok(foodSecurity(1000, 1000, 1000, 0.25, 2, 16).worse10 > foodSecurity(1000, 1000, 1000, 0.25, 2, 12).worse10);
+
+  // changing the calendar changes the figures without touching population.yaml
+  const path = "_worldbuilder/calendars/own.yaml";
+  await long.apply("Shorter year", [{ kind: "setText", path, text: short.fileText(path)!, baseText: long.fileText(path) }]);
+  assert.deepEqual(long.population.year, { days: 360, months: 12 });
+  assert.ok(Math.abs(land(long) - land(short)) < 1e-9);
 });

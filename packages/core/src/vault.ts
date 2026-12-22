@@ -329,7 +329,8 @@ export class Vault {
     defs.sort((a, b) => a.id.localeCompare(b.id));
     this.calendars = new CalendarSet(defs, this.config.defaultCalendar, calErrors);
     this.environment = parseEnvironment(this.files.get(ENVIRONMENT_PATH)?.text ?? null);
-    this.population = parsePopulationProfile(this.files.get(POPULATION_PATH)?.text ?? null);
+    const cal = this.calendars.default;
+    this.population = parsePopulationProfile(this.files.get(POPULATION_PATH)?.text ?? null, { days: cal.meanYear, months: cal.regularMonths });
     this.relations = parseRelations(this.files.get(RELATIONS_PATH)?.text ?? null);
     this.workbench = parseWorkbench(this.files.get(WORKBENCH_PATH)?.text ?? null);
     this.time = this.makeTime();

@@ -211,7 +211,10 @@ test("the sample world: Greyford reads its inputs from its note at the time curs
   assert.ok(populationNotes(v).some((n) => n.path === "Places/Greyford.md"));
   const r = populationFor(v, g, null);
   assert.equal(r.population, 17000);
-  near(r.uses.arable.value / 100, 434, 0.01);
+  // Erathis has 11 months of 30 days and a 5-day festival: a 335-day year, so less grain than Appendix A's 365 days
+  assert.deepEqual(v.population.year, { days: 335.24, months: 11 });
+  near(r.needKg.value, 240 * 335.24 / 365);
+  near(r.uses.arable.value / 100, 337.5, 0.01);
   const day1036 = v.calendars.parse("1036")!;
   const at1036 = populationFor(v, g, "error" in day1036 ? null : day1036.from);
   near(at1036.population, 24000, 0.001);

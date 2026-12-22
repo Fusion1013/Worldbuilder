@@ -224,7 +224,7 @@ function settingsFor(vault: Vault, n: NoteRecord, opts: SimOptions) {
 export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Simulation {
   const t0 = performance.now();
   const cal = vault.calendars.default;
-  const Y = cal.meanYear;
+  const Y = cal.meanYear, months = vault.population.year.months;
   const { g, model, fit, rate: baseRate, flat, migShare } = settingsFor(vault, n, opts);
   const nt = vault.time.noteTime(n);
   const hints: string[] = [];
@@ -335,8 +335,8 @@ export function simulate(vault: Vault, n: NoteRecord, opts: SimOptions = {}): Si
         }
         // hunger: a shortfall the granaries can't cover kills or drives off part of it each year
         let short = P > 0 ? 1 - K / P : 0;
-        if (short > 0) { const take = Math.min(store, short * 12 * h); store -= take; short = Math.max(0, short - take / (12 * h)); }
-        else store = Math.min(ki.storage, store - short * 12 * h);
+        if (short > 0) { const take = Math.min(store, short * months * h); store -= take; short = Math.max(0, short - take / (months * h)); }
+        else store = Math.min(ki.storage, store - short * months * h);
         const hunger = g.famine * Math.max(0, short);
         let births = 0, deaths = 0, migration = 0;
         const next = sub.slice();

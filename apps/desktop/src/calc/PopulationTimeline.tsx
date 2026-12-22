@@ -248,7 +248,7 @@ function AtCursor({ vault, note, over, sim, cursor }: { vault: Vault; note: Note
   const pt = t === null ? undefined : sim.points.find((p) => p.day >= t) ?? sim.points.at(-1);
   if (!pt || t === null) return null;
   const c = resolveCoefficients(vault.population, noteInputs(vault, note, t), over);
-  const fs = foodSecurity(pt.P, pt.K, pt.K0 ?? pt.K, c.values.get("variance")!.value, c.values.get("storage")!.value);
+  const fs = foodSecurity(pt.P, pt.K, pt.K0 ?? pt.K, c.values.get("variance")!.value, c.values.get("storage")!.value, c.year.months);
   // a stable population: the age structure of the span's natural increase, not of one famine year
   const span = sim.spans.find((sp) => t >= sp.from.day && t <= sp.to.day);
   const base = span && span.fitted !== "migration" ? span.rate : vault.population.growth.rate;

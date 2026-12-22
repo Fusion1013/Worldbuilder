@@ -77,7 +77,8 @@ export function boardTimeline(vault: Vault, data: BoardData, max = 200): BoardTi
     return { id, a: l.a, b: l.b, title: `${title.get(l.a)} – ${title.get(l.b)}`, rows, first: starts.length ? Math.min(...starts) : Infinity };
   });
   list.sort((x, y) => (x.first === y.first ? 0 : x.first - y.first) || x.title.localeCompare(y.title));
-  if (lo > hi) { const p = vault.present() ?? 0; lo = p - 3650; hi = p + 3650; }
-  const pad = Math.max(365, (hi - lo) * 0.04);
+  const year = vault.calendars.default.meanYear;
+  if (lo > hi) { const p = vault.present() ?? 0; lo = p - 10 * year; hi = p + 10 * year; }
+  const pad = Math.max(year, (hi - lo) * 0.04);
   return { lanes: list.slice(0, max).map(({ first: _, ...l }) => l), from: lo - pad, to: hi + pad, hidden: Math.max(0, list.length - max) };
 }

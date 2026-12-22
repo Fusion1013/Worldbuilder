@@ -1,20 +1,21 @@
 import { useRef } from "react";
-import { timeLabel, type Compiled } from "@worldbuilder/core";
+import { timeLabel, type Calendar, type Compiled } from "@worldbuilder/core";
 
 export const PHASE_COLORS = ["#3d5a80", "#7b4b94", "#2a6f4f", "#8d5524", "#5c677d", "#9c2c3a"];
 
-/** Speeds in scenario minutes per real second. */
-export function speedsFor(c: Compiled): { label: string; v: number }[] {
+/** Speeds in scenario minutes per real second. Weeks, months and years are the calendar's. */
+export function speedsFor(c: Compiled, cal: Calendar): { label: string; v: number }[] {
   if (c.clock.scale === "skirmish") {
     const turn = c.clock.roundLength / 60 / c.clock.turns;
     return [{ label: "1 turn = 2 s", v: turn / 2 }, { label: "1 turn = 1 s", v: turn }, { label: "1 round = 1 s", v: turn * c.clock.turns }];
   }
-  if (c.clock.scale === "world") return [{ label: "1 day = 1 s", v: 1440 }, { label: "1 week = 1 s", v: 1440 * 7 }, { label: "1 month = 1 s", v: 1440 * 30 }, { label: "1 year = 1 s", v: 1440 * 365 }];
+  if (c.clock.scale === "world") return [{ label: "1 day = 1 s", v: 1440 }, { label: "1 week = 1 s", v: 1440 * (cal.def.weekdays?.length || 7) }, { label: "1 month = 1 s", v: 1440 * Math.round(cal.meanYear / cal.regularMonths) }, { label: "1 year = 1 s", v: 1440 * cal.meanYear }];
   return [{ label: "1 min = 1 s", v: 1 }, { label: "5 min = 1 s", v: 5 }, { label: "10 min = 1 s", v: 10 }, { label: "30 min = 1 s", v: 30 }];
 }
 
 interface Props {
   c: Compiled;
+  calendar: Calendar;
   T: number;
   setT: (T: number) => void;
   playing: boolean;
@@ -57,7 +58,7 @@ export function BattleBar(p: Props) {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
   };
-  const speeds = speedsFor(c);
+  const speeds = speedsFor(c, p.calendar);
   return (
     <div className="battle-bar">
       <div className="bb-row">

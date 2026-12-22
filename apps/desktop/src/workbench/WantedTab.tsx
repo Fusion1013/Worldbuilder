@@ -1,6 +1,7 @@
 /** Notes that are linked but don't exist (WORKBENCH.md §5.1). */
 import { useState } from "react";
-import { folderFor, guessNote, ignoreLinkMutations, splitLink, type Wanted, type WantedMention } from "@worldbuilder/core";
+import { folderFor, guessNote, ignoreLinkMutations, splitLink, type Vault, type Wanted, type WantedMention } from "@worldbuilder/core";
+import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import { RelinkDialog } from "./RelinkDialog.tsx";
 import { More, PAGE, type WorkbenchProps } from "./WorkbenchView.tsx";
 
@@ -28,19 +29,22 @@ export function WantedTab(p: WorkbenchProps & { list: Wanted[] }) {
   );
 }
 
+/** What the New note dialog starts with for a missing note. */
+export function wantedRequest(vault: Vault, w: Wanted): NewNoteRequest {
+  const g = guessNote(vault, w), near = w.mentions.map((m) => m.path);
+  return {
+    name: w.name, linked: w.name, type: g.sure && g.type ? g.type : "", hint: g.sure ? undefined : g.type, folder: g.folder, props: g.props,
+    // a folder in the link itself is where the note has to be
+    folderFor: w.target.includes("/") ? undefined : (type, secret) => folderFor(vault, type, near, secret),
+  };
+}
+
 function WantedRow({ w, vault, run, onWrite, onOpen, onNewNote, onRelink, prefs }: WorkbenchProps & { w: Wanted; onRelink: () => void }) {
   const [open, setOpen] = useState(opened.has(w.key));
   const toggle = () => { if (open) opened.delete(w.key); else opened.add(w.key); setOpen(!open); };
   const title = (path: string) => vault.get(path)?.title ?? path;
   const near = w.near ? title(w.near) : null;
-  const create = () => {
-    const g = guessNote(vault, w), near = w.mentions.map((m) => m.path);
-    onNewNote({
-      name: w.name, linked: w.name, type: g.sure && g.type ? g.type : "", hint: g.sure ? undefined : g.type, folder: g.folder, props: g.props,
-      // a folder in the link itself is where the note has to be
-      folderFor: w.target.includes("/") ? undefined : (type, secret) => folderFor(vault, type, near, secret),
-    });
-  };
+  const create = () => onNewNote(wantedRequest(vault, w));
   const go = (m: WantedMention) => { if (m.line) onWrite(m.path, m.line); else onOpen(m.path); };
   const mention = (m: WantedMention) => <><b>{title(m.path)}</b>{m.property && <span className="muted"> {m.property}</span>} <span className="wk-text">{asRead(m.text)}</span>{m.secret && <span className="wk-gm" title="Players don't see this mention"> GM only</span>}</>;
   return (

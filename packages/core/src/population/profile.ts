@@ -153,7 +153,14 @@ export interface MapSettings {
   land: Map<string, LandEntry>;
 }
 
+/** How long a year is: it sets how much food a person needs in one, and how far a month of grain goes. */
+export interface YearLength { days: number; months: number }
+/** The year when there is no vault to ask. A vault passes its default calendar's. */
+export const EARTH_YEAR: YearLength = { days: 365, months: 12 };
+
 export interface PopulationProfile {
+  /** From the world's default calendar, not from population.yaml. */
+  year: YearLength;
   map: MapSettings;
   diets: Map<string, DietDef>;
   crops: Map<string, CropDef>;
@@ -450,9 +457,9 @@ function readValues(d: any, where: string, errors: string[]): Record<string, num
   return out;
 }
 
-export function parsePopulationProfile(text: string | null | undefined): PopulationProfile {
+export function parsePopulationProfile(text: string | null | undefined, year: YearLength = EARTH_YEAR): PopulationProfile {
   const starter = text === null || text === undefined;
-  const p: PopulationProfile = { map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), services: { rangeKm: 30, table: new Map() }, growth: defaultGrowth(), trade: defaultTrade(), species: new Map(), regions: defaultRegions(), events: new Map(), defaults: {}, starter, errors: [] };
+  const p: PopulationProfile = { year, map: defaultMap(), diets: new Map(), crops: new Map(), rotations: new Map(), techs: new Map(), modifiers: new Map(), services: { rangeKm: 30, table: new Map() }, growth: defaultGrowth(), trade: defaultTrade(), species: new Map(), regions: defaultRegions(), events: new Map(), defaults: {}, starter, errors: [] };
   let raw: any;
   try { raw = parseYaml(starter ? STARTER_POPULATION : text) ?? {}; } catch (e) { p.errors.push("population.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return p; }
   if (!raw || typeof raw !== "object") return p;

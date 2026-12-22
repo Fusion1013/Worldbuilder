@@ -62,6 +62,8 @@ export interface LayoutOptions {
   gap?: number;
   /** Family: rows by generation, or by birth year. */
   axis?: "generations" | "time";
+  /** Family, time axis: days in the calendar's year. */
+  yearDays?: number;
   /** Family: linked copies of people drawn far from their own parents. */
   copies?: boolean;
   /** Radial: the note in the middle. Auto uses radial when there is one. */

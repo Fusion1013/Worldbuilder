@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   expectedFields, expectedFieldsMutations, expectedOf, fieldUse, filledShare, fillKey, notesMissing, notNeededMutations,
-  type ExpectedField, type NoteRecord, type TypeFields,
+  type ExpectedField, type Mutation, type NoteRecord, type TypeFields, type Vault,
 } from "@worldbuilder/core";
 import { kindOf, PropertyInput } from "../PropertiesForm.tsx";
 import { colorOf } from "../mapstyle.ts";
@@ -130,9 +130,8 @@ function FillIn({ vault, run, onOpen, prefs, scope, selected, type, field, onBac
   };
   const setValue = (n: NoteRecord, key: string, v: unknown) => {
     if (JSON.stringify(vault.get(n.path)?.data[key]) === JSON.stringify(v)) return;
-    const empty = v === null || v === "" || (Array.isArray(v) && !v.length);
-    if (empty && !(key in n.data)) return;
-    saving.current = saving.current.then(() => run(`Set ${key} of ${n.title}`, [empty ? { kind: "deleteProperty", path: n.path, key } : { kind: "setProperty", path: n.path, key, value: v }]));
+    const ms = setMutations(n, key, v);
+    if (ms.length) saving.current = saving.current.then(() => run(`Set ${key} of ${n.title}`, ms));
   };
   const name = vault.schemas.resolve(type)?.name ?? type;
   return (
@@ -141,22 +140,13 @@ function FillIn({ vault, run, onOpen, prefs, scope, selected, type, field, onBac
       {!back && rows.length > 0 && <p className="muted">Enter saves and goes to the next note. Each value is its own undo step.</p>}
       {!rows.length && <div className="empty" data-testid="wk-empty">{back ? "No note goes without it on purpose." : "Every note has it."}</div>}
       {rows.slice(0, limit).map((n) => {
-        const key = fillKey(vault, n, field.names), def = vault.schemas.field(type, key), todo = open.has(n.path);
-        const kind = kindOf(key, def, n.data[key]);
-        const onMap = kind === "coords" || def?.type === "shape";
+        const { key, many } = inputFor(vault, n, field.names), todo = open.has(n.path);
         const waved = !todo && !back && expectedOf(vault, n).notNeeded.some((f) => f.key === field.key);
         return (
-          <div key={n.path} data-path={n.path} className={"wk-row wk-fill" + (todo ? " open" : " done") + (selected === n.path ? " on" : "")} data-testid="fill-row" onKeyDown={(e) => onKeyDown(e, kind === "links" || kind === "chips" || kind === "tags")}>
+          <div key={n.path} data-path={n.path} className={"wk-row wk-fill" + (todo ? " open" : " done") + (selected === n.path ? " on" : "")} data-testid="fill-row" onKeyDown={(e) => onKeyDown(e, many)}>
             <button className="linkish wk-fill-title" onClick={() => onOpen(n.path)} title={`Show ${n.path}`}>{!todo && !back && <span aria-label={waved ? "Not needed" : "Filled in"}>{waved ? "– " : "✓ "}</span>}{n.title}</button>
             {back || waved ? <span className="muted wk-input">{back && !todo ? "listed again" : "not needed"}</span>
-              : onMap ? <span className="muted wk-input">{kind === "coords" ? "Drag the note from the Explorer onto the map" : "Draw it on the map, from the note's panel"}</span>
-              : <div className="wk-input prop-input">{def?.type === "bool"
-                  ? [true, false].map((b) => <button key={String(b)} className={"wk-yesno" + (n.data[key] === b ? " on" : "")} onClick={(e) => { const row = e.currentTarget.closest(".wk-fill")!; setValue(n, key, b); void next(row); }}>{b ? "Yes" : "No"}</button>)
-                  : kind === "enum"
-                    ? <EnumInput label={`${key} of ${n.title}`} values={def?.values ?? []} value={n.data[key]} onSet={(v) => setValue(n, key, v)} />
-                    : <PropertyInput vault={vault} note={n} k={key} field={def} value={n.data[key]} ghost={!(key in n.data)} cursor={null} disabled={false} onSet={(k, v) => setValue(n, k, v)} onDelete={(k) => setValue(n, k, null)} onOpen={onOpen} />}
-                {field.names.length > 1 && <span className="muted small">{key}</span>}
-              </div>}
+              : <FieldInput vault={vault} note={n} names={field.names} onOpen={onOpen} onSet={(v, el) => { setValue(n, key, v); if (typeof v === "boolean") void next(el!.closest(".wk-fill")!); }} />}
             {(todo || waved) && <div className="wk-actions"><button onClick={() => void run(back || waved ? `${n.title} should have ${orWords(field.names)}` : `${n.title} goes without ${orWords(field.names)}`, notNeededMutations(n, back || waved ? [...field.names, ...(hasAll(n) ? ["all"] : [])] : [field.names[0]], !(back || waved)))}>{back || waved ? "Restore" : "Not needed"}</button></div>}
           </div>
         );
@@ -166,6 +156,33 @@ function FillIn({ vault, run, onOpen, prefs, scope, selected, type, field, onBac
   );
 }
 const hasAll = (n: NoteRecord) => [n.data["not-needed"]].flat().some((x) => typeof x === "string" && x.trim().toLowerCase() === "all");
+
+export function setMutations(n: NoteRecord, key: string, v: unknown): Mutation[] {
+  const empty = v === null || v === "" || (Array.isArray(v) && !v.length);
+  if (empty) return key in n.data ? [{ kind: "deleteProperty", path: n.path, key }] : [];
+  return [{ kind: "setProperty", path: n.path, key, value: v }];
+}
+
+/** The property to write for a field, and whether it takes several values. */
+export function inputFor(vault: Vault, n: NoteRecord, names: string[]) {
+  const key = fillKey(vault, n, names), def = vault.schemas.field(n.type, key), kind = kindOf(key, def, n.data[key]);
+  return { key, def, kind, many: kind === "links" || kind === "chips" || kind === "tags" };
+}
+
+/** The right input for a missing field; where it can't be typed, how to set it. */
+export function FieldInput({ vault, note, names, onOpen, onSet }: { vault: Vault; note: NoteRecord; names: string[]; onOpen: (path: string) => void; onSet: (v: unknown, el?: HTMLElement) => void }) {
+  const { key, def, kind } = inputFor(vault, note, names);
+  if (kind === "coords" || def?.type === "shape") return <span className="muted wk-input">{kind === "coords" ? "Drag the note from the Explorer onto the map" : "Draw it on the map, from the note's panel"}</span>;
+  return (
+    <div className="wk-input prop-input">{def?.type === "bool"
+        ? [true, false].map((b) => <button key={String(b)} className={"wk-yesno" + (note.data[key] === b ? " on" : "")} onClick={(e) => onSet(b, e.currentTarget)}>{b ? "Yes" : "No"}</button>)
+        : kind === "enum"
+          ? <EnumInput label={`${key} of ${note.title}`} values={def?.values ?? []} value={note.data[key]} onSet={(v) => onSet(v)} />
+          : <PropertyInput vault={vault} note={note} k={key} field={def} value={note.data[key]} ghost={!(key in note.data)} cursor={null} disabled={false} onSet={(_, v) => onSet(v)} onDelete={() => onSet(null)} onOpen={onOpen} />}
+      {names.length > 1 && <span className="muted small">{key}</span>}
+    </div>
+  );
+}
 
 /** A choice that is saved on Enter or on leaving it: arrows go through the values without saving each. */
 function EnumInput({ label, values, value, onSet }: { label: string; values: string[]; value: unknown; onSet: (v: string | null) => void }) {

@@ -81,7 +81,8 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
   const [T, setTRaw] = useState(() => (p.atWorld !== undefined ? Math.max(0, Math.min(p.compiled.end, p.compiled.clock.fromWorld(p.atWorld))) : 0));
   const setT = useCallback((t: number) => setTRaw(Math.max(0, Math.min(t, cRef.current.end))), []);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(() => speedsFor(p.compiled)[skirmish ? 1 : 0].v);
+  const calendar = vault.calendars.get(s.calendar) ?? vault.time.noteTime(note).calendar;
+  const [speed, setSpeed] = useState(() => speedsFor(p.compiled, calendar)[skirmish ? 1 : 0].v);
   const [loop, setLoop] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [keys, setKeys] = useState<KeySel[]>([]);
@@ -548,7 +549,7 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
           )}
           {void imgTick}
         </div>
-        {!p.viewer && <BattleBar c={c} T={T} setT={setT} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed} loop={loop} setLoop={setLoop} dateLabel={dateLabel} player={player} fmt={fmt} />}
+        {!p.viewer && <BattleBar c={c} calendar={calendar} T={T} setT={setT} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed} loop={loop} setLoop={setLoop} dateLabel={dateLabel} player={player} fmt={fmt} />}
         {edit && <DopeSheet c={c} T={T} setT={setT} fmt={fmt} selected={selected} keys={keys} setKeys={setKeys} player={player}
           onSelect={(id, add) => setSelected((cur) => { const n = new Set(add ? cur : []); if (add && n.has(id)) n.delete(id); else n.add(id); return n; })}
           onSelectGroup={(ids) => setSelected(new Set(ids))} onRetime={retimeKeys} onDelete={deleteKeys} sideColor={colors} sideName={names} />}

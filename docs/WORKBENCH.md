@@ -135,7 +135,7 @@ expected: { words: 0 }                     # never thin
 not-needed: [ ruler, words ]     # this nation has no ruler, and is meant to be short
 ```
 
-Names of expected fields, or `words`, `image` or a marker. `not-needed: all` keeps the note off the workbench.
+Names of expected fields, or `words`, `image` or a marker. `not-needed: all` keeps the note off the workbench. On a nation, `lore notes` means it's meant to have no lore, and `history` that gaps in its history are fine.
 
 It lives in the note, so it survives renames, syncs to the other editors, can be undone, and can be read in Obsidian. Checks keeps its dismissals in local storage, where they stay on one computer. That suits hints about possible mistakes, but "Drufali has no ruler" is a decision about the world.
 
@@ -260,7 +260,7 @@ The first tab once it exists. It shows five questions, and **More** adds five.
 
 **Names.** "Who rules Ohkyr Dominion Overview?" reads badly. A question uses `fc-display-name`, else an alias the title starts with, else the title without a `name-suffixes` ending.
 
-**Choice.** Questions are ranked by how many notes link to the subject, then mixed so that no kind of gap and no single note takes more than two of the five. The date breaks ties, so the list stays the same all day and changes tomorrow.
+**Choice.** Questions are ranked by how many notes link to the subject, then mixed so that no kind of gap and no single note takes more than two of the five. The day adds some luck to the ranking, so the list stays the same all day and changes tomorrow.
 
 **Answering** happens on the card: an input for a field, **Create…** for a note, **Write…** for text. **Not needed** is always there, and **Another** swaps the question until the panel closes.
 
@@ -423,6 +423,7 @@ W2 and W3 don't depend on each other. If only part gets built, W0 and W1 are the
 3. Next becomes the tab a new layout opens on.
 
 *Done when:* five questions about Avasar read as natural English with no "Overview" in them, cover at least three kinds of gap, stay the same when the panel is reopened, and answering one replaces it.
+*Status: built* (2026-12-22, see [PHASEW4.md](PHASEW4.md)).
 
 ---
 

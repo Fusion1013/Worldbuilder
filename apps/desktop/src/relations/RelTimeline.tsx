@@ -17,7 +17,7 @@ export function RelTimeline({ vault, version, settings, expanded, match, cursor,
   const [from, to] = zoom ?? [t.from, t.to];
   const x = (d: number) => NAME + ((Math.max(from, Math.min(to, d)) - from) / (to - from)) * (w - NAME - 14);
   const year = (d: number) => vault.calendars.format(d, "year");
-  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => (s * 365 * (w - NAME)) / (to - from) > 60) ?? 2000;
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => (s * vault.calendars.default.meanYear * (w - NAME)) / (to - from) > 60) ?? 2000;
   const ticks: { d: number; y: number }[] = [];
   const first = Number(/-?\d+/.exec(year(from))?.[0] ?? 0);
   for (let y = Math.ceil(first / step) * step, i = 0; i < 60; y += step, i++) { const r = vault.calendars.parse(y < 0 ? `-${String(-y).padStart(4, "0")}` : String(y).padStart(4, "0")); if ("error" in r) continue; if (r.from > to) break; if (r.from >= from) ticks.push({ d: r.from, y }); }

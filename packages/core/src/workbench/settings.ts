@@ -39,6 +39,8 @@ export interface WorkbenchSettings {
   /** Title endings left off when names are compared: "Overview". */
   nameSuffixes: string[];
   coverage: CoverageSettings;
+  /** How long nothing may be dated in a nation's history before it's worth a question: "100y". "0y" never asks. */
+  historyGap: string;
   errors: string[];
 }
 
@@ -57,7 +59,7 @@ export function parseWorkbench(text: string | null): WorkbenchSettings {
   const s: WorkbenchSettings = {
     exclude: DEFAULTS.exclude, markers: { properties: DEFAULTS.properties, text: DEFAULTS.text, images: DEFAULTS.images },
     ignoreLinks: [], nameSuffixes: DEFAULTS.suffixes,
-    coverage: { rows: DEFAULTS.rows, leaveOut: DEFAULTS.leaveOut, via: DEFAULTS.via }, errors: [],
+    coverage: { rows: DEFAULTS.rows, leaveOut: DEFAULTS.leaveOut, via: DEFAULTS.via }, historyGap: "100y", errors: [],
   };
   if (!text?.trim()) return s;
   let raw: any;
@@ -80,6 +82,9 @@ export function parseWorkbench(text: string | null): WorkbenchSettings {
   else if (m !== undefined && m !== null) s.errors.push("workbench.yaml: markers should have properties, text and images");
   s.ignoreLinks = list(raw["ignore-links"], "ignore-links", []);
   s.nameSuffixes = list(raw["name-suffixes"], "name-suffixes", s.nameSuffixes);
+  const gap = raw["history-gap"];
+  if (typeof gap === "string" && /^\s*\d+(\.\d+)?\s*[ymwd]\s*$/i.test(gap)) s.historyGap = gap.trim();
+  else if (gap !== undefined && gap !== null) s.errors.push("workbench.yaml: history-gap should be a length of time, like 100y");
   const c = raw.coverage;
   if (c && typeof c === "object" && !Array.isArray(c)) {
     if (typeof c.columns === "string" && c.columns.trim()) s.coverage.columns = c.columns.trim();

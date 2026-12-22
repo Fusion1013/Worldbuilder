@@ -41,12 +41,11 @@ export interface FamilyInfo {
   /** Time axis: y = (day - t0) * pxPerDay. */
   time?: { t0: number; pxPerDay: number };
 }
-export interface FamilyOptions { pins?: Positions; gap?: number; axis?: "generations" | "time"; copies?: boolean }
+export interface FamilyOptions { pins?: Positions; gap?: number; axis?: "generations" | "time"; copies?: boolean; /** Days in the calendar's year, for guessing missing birth dates. */ yearDays?: number }
 export interface FamilyResult { positions: Positions; routes: Record<string, XY[]>; family: FamilyInfo; score: LayoutScore }
 
 const UW = 12;          // a union's width in its row
 const PG = 12;          // space between a partner and the union
-const YEAR = 365.2425;
 
 interface Kid { id: string; order: number; edges: string[] }
 interface U { id: string; partners: string[]; kids: Kid[]; edges: string[]; affair: boolean; single: boolean }
@@ -442,6 +441,7 @@ function arrange(f: Fam, gen: Map<string, number>, o: FamilyOptions): Arranged {
   let yOf: (id: string) => number = (id) => (rowOf.get(id) ?? 0) * rowH;
   let time: Arranged["time"];
   if (o.axis === "time") {
+    const year = o.yearDays ?? 365.2425;
     const est = new Map<string, number>();
     for (const p of f.people) { const t = node.get(p)!.t; if (t !== undefined && Number.isFinite(t)) est.set(p, t); }
     const gaps: number[] = [];
@@ -451,7 +451,7 @@ function arrange(f: Fam, gen: Map<string, number>, o: FamilyOptions): Arranged {
       if (pt.length && kt !== undefined) gaps.push(kt - mean(pt));
     }
     gaps.sort((a, b) => a - b);
-    const genGap = gaps.length && gaps[gaps.length >> 1] > YEAR * 5 ? gaps[gaps.length >> 1] : 25 * YEAR;
+    const genGap = gaps.length && gaps[gaps.length >> 1] > year * 5 ? gaps[gaps.length >> 1] : 25 * year;
     for (let pass = 0; pass < 4; pass++) for (const p of f.people) {
       if (est.has(p)) continue;
       const u = f.parentUnion.get(p);

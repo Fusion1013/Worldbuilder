@@ -106,7 +106,8 @@ export function BoardView(p: Props) {
   const req = useRef(0);
   const anim = useRef(0);
   const graph = useMemo(() => layoutGraphOf(data), [data]);
-  const shape = useMemo(() => JSON.stringify([graph, settings.layout, settings.valencePull, settings.axis, settings.copies, data.center, pins]), [graph, settings.layout, settings.valencePull, settings.axis, settings.copies, data.center, pins]);
+  const yearDays = vault.calendars.default.meanYear;
+  const shape = useMemo(() => JSON.stringify([graph, yearDays, settings.layout, settings.valencePull, settings.axis, settings.copies, data.center, pins]), [graph, yearDays, settings.layout, settings.valencePull, settings.axis, settings.copies, data.center, pins]);
   const about = [data.center, settings.level, settings.scope].join("\n"), around = useRef(about);
   if (around.current !== about) { around.current = about; fresh.current = true; chosen.current = null; }   // another picture: lay out and fit from scratch
   useEffect(() => {
@@ -114,7 +115,7 @@ export function BoardView(p: Props) {
     const id = ++req.current;
     const prev = fresh.current ? undefined : posRef.current;
     const layout = settings.layout === "auto" && !fresh.current && chosen.current ? chosen.current as BoardSettings["layout"] : settings.layout;
-    void layoutAsync(graph, { layout, pins, previous: prev && Object.keys(prev).length ? prev : undefined, valencePull: settings.valencePull, axis: settings.axis, copies: settings.copies, center: data.center, seed: 1 }).then((r) => {
+    void layoutAsync(graph, { layout, pins, previous: prev && Object.keys(prev).length ? prev : undefined, valencePull: settings.valencePull, yearDays, axis: settings.axis, copies: settings.copies, center: data.center, seed: 1 }).then((r) => {
       if (id !== req.current) return;   // a newer layout is on its way
       chosen.current = r.layout;
       const { positions, ...rest } = r;
@@ -339,7 +340,7 @@ export function BoardView(p: Props) {
     const yearNo = (day: number) => Number(/-?\d+/.exec(vault.calendars.format(day, "year"))?.[0] ?? NaN);
     const first = yearNo(t.t0 + (Math.min(...ys) - 60) / t.pxPerDay), last = yearNo(t.t0 + (Math.max(...ys) + 60) / t.pxPerDay);
     if (!Number.isFinite(first) || !Number.isFinite(last)) return [];
-    const step = t.pxPerDay * 365 * 10 > 60 ? 10 : 25;
+    const step = t.pxPerDay * vault.calendars.default.meanYear * 10 > 60 ? 10 : 25;
     const out: { y: number; label: string }[] = [];
     for (let Y = Math.ceil(first / step) * step; Y <= last && out.length < 200; Y += step) {
       const d = vault.calendars.parse(String(Y));
