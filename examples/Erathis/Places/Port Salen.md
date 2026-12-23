@@ -34,6 +34,9 @@ languages@1039-08-20:
   - "[[Lampblack]] secret"
 tags:
   - port
+names:
+  - "[[Thessan]] Riva Saléna"
+  - "[[Salen Cant]] Salen"
 ---
 # Port Salen
 

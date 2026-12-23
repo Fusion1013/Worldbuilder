@@ -1,12 +1,13 @@
 // Map: the map's own bar (map picker, breadcrumb, Panes, Layers, Ranges, Links, Export), its panes,
 // the editor overlays and the map's time bar. A second Map panel shows one of the map's extra panes
 // (side by side, stacked, grid are docking now: DOCKING.md §9); overlay and inset stay inside the first.
-import { spaceGroups } from "@worldbuilder/core";
+import { placeLabel, spaceGroups, type Cursor, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { memo, useEffect, useMemo, useRef } from "react";
 import { AlignMenu, LAYOUTS, MAIN, OverlayBlend, PaneHeader, type PaneInfo, type PaneLayout, type PaneState, compareDates, othersOf, parentPaneOf, withLayout } from "../../MapPanes.tsx";
 import { LayersPanel, LinksPanel, RangesPanel } from "../../LayersPanel.tsx";
 import { RelationsLayer, RelationsPanel } from "../../relations/RelationsLayer.tsx";
 import { LanguagesControl, LanguagesLayer } from "../../language/LanguagesLayer.tsx";
+import { labelNames, LANGUAGES_LAYER, type LanguagesLayerState } from "../../language/layerState.ts";
 import { HinterlandOverlay } from "../../calc/HinterlandOverlay.tsx";
 import { InlinePlayback } from "../../battle/InlinePlayback.tsx";
 import { type LayerState, type MapTarget, MapView } from "../../MapView.tsx";
@@ -21,6 +22,12 @@ import { loadLayers } from "../prefs.ts";
 import { useWs } from "../store.ts";
 
 /** One of the map's extra panes: in its own Map panel (`docked`), or drawn over the main map (overlay, inset). */
+/** Place names in the language the Languages options ask for; undefined: the notes' titles. */
+function useLabels(vault: Vault, version: number, s: LanguagesLayerState): ((n: NoteRecord, t: Cursor) => string) | undefined {
+  const { names, fit } = s;
+  return useMemo(() => (names === "title" ? undefined : (n: NoteRecord, t: Cursor) => placeLabel(vault, n, t, labelNames({ ...LANGUAGES_LAYER, names, fit }))), [vault, version, names, fit]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docked?: boolean }) {
   const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, langLayer, setLangLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
   const alignFor = (me: PaneInfo) => {
@@ -48,6 +55,7 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
   };
   const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
   // the Relations layer draws typed links itself, so the Links layer leaves them out
+  const labelOf = useLabels(vault, version, langLayer);
   const plainLinks = useMemo(() => (relLayer.on ? { ...links, properties: false } : links), [links, relLayer.on]);
     const x = paneInfos.find((y) => y.id === ps.id);
     if (!x) return null;
@@ -71,7 +79,7 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
           </PaneHeader>
         )}
         <div className="map-pane">
-          <MapView vault={vault} version={version} target={targetOf(x)} selected={selected} match={match} filterMode={filter.mode} layers={lyr} links={plainLinks} focus={null}
+          <MapView labelOf={labelOf} vault={vault} version={version} target={targetOf(x)} selected={selected} match={match} filterMode={filter.mode} layers={lyr} links={plainLinks} focus={null}
             cursor={x.cursor} windowDays={windowDays} onSelect={openNote} onMove={onMove} onCreateAt={(sp, cx, cy) => setNewNote({ space: sp, x: cx, y: cy })}
             onDrill={(sp) => updatePane({ ...ps, space: sp, mapPath: firstMapOf(sp) })} onPlace={onPlace}
             onReady={(h) => setPaneHandle(ps.id, h)} toolActive={toolP.kind !== "none"} markersInert={toolP.kind === "inspect"} />
@@ -159,7 +167,7 @@ const MapBar = memo(function MapBar() {
       <RangesPanel vault={vault} version={version} ranges={ranges} onChange={setRanges} />
       <LinksPanel links={links} onChange={setLinks} />
       <RelationsPanel vault={vault} version={version} cursor={mapCursor} state={relLayer} onChange={setRelLayer} />
-      <LanguagesControl vault={vault} version={version} state={langLayer} onChange={setLangLayer} />
+      <LanguagesControl vault={vault} version={version} cursor={mapCursor} state={langLayer} onChange={setLangLayer} />
       {mapInfo && !battle && <button className="chip" onClick={() => setExportOpen(true)} title="Save this map as SVG or PNG, for the GM or for players" data-testid="export-map">Export map</button>}
     </div>
   );
@@ -198,6 +206,7 @@ const MainMap = memo(function MainMap() {
   };
   const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
   // the Relations layer draws typed links itself, so the Links layer leaves them out
+  const labelOf = useLabels(vault, version, langLayer);
   const plainLinks = useMemo(() => (relLayer.on ? { ...links, properties: false } : links), [links, relLayer.on]);
   return (
     <div className="map-col with-bar">
@@ -218,7 +227,7 @@ const MainMap = memo(function MainMap() {
         </div>
       )}
       <div className="map-pane">
-        <MapView vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={plainLinks} focus={focus}
+        <MapView labelOf={labelOf} vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={plainLinks} focus={focus}
           cursor={mapCursor} windowDays={windowDays}
           onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace}
           onReady={setMapHandle} toolActive={!panes.mainLocked && tool.kind !== "none"} markersInert={!panes.mainLocked && tool.kind === "inspect"} />

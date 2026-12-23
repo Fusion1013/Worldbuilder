@@ -1,7 +1,7 @@
 /** Overview: pick a sound to start from, nudge it, and hear what comes out. All a casual user needs. */
 import { useMemo, useState } from "react";
 import {
-  compileSounds, compileSpelling, describeGrammar, describeSounds, languagePresets, mainSpelling, makeNames, namingLanguages, nudge, NUDGES, presetMutations, sampleWords, spell, stylesOf, takenNames, canMake,
+  compileSounds, compileSpelling, describeGrammar, describeSounds, languagePresets, mainSpelling, makeNames, speakerCounts, namingLanguages, nudge, NUDGES, presetMutations, sampleWords, spell, stylesOf, takenNames, canMake,
   type LanguageData, type Nudge,
 } from "@worldbuilder/core";
 import { TextField } from "../fields.tsx";
@@ -57,10 +57,27 @@ export function OverviewTab(p: TabProps) {
         </section>
       </>}
       {describeGrammar(sounds.grammar).length > 0 && <section><h4>How its sentences go <button className="linkish" onClick={() => p.onTab("grammar")}>Grammar</button></h4><ul className="le-plain" data-testid="le-describe-grammar">{describeGrammar(sounds.grammar).map((x) => <li key={x}>{x}</li>)}</ul></section>}
+      <Speakers p={p} />
       <section>
         <h4>Its own name</h4>
         <TextField label="What its speakers call it" placeholder="what its speakers call it" value={typeof n.data["native-name"] === "string" ? n.data["native-name"] : ""} onSave={(v) => void p.run(`Set native-name of ${title}`, [v.trim() ? { kind: "setProperty", path, key: "native-name", value: v.trim() } : { kind: "deleteProperty", path, key: "native-name" }])} />
       </section>
     </div>
+  );
+}
+
+/** How many speak it, counted from the populations of the places where it is spoken. */
+function Speakers({ p }: { p: TabProps }) {
+  const { vault, version, path, title } = p, n = vault.get(path)!, t = p.cursor === null ? null : Math.floor(p.cursor);
+  const c = useMemo(() => speakerCounts(vault, t).by.get(path), [vault, version, path, t]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!c || c.towns + c.country < 1) return null;
+  const said = vault.time.valueAt(n, "speakers", t), show = (x: number) => Math.round(x).toLocaleString("en"), all = Number((c.towns + c.country).toPrecision(2)), dated = Object.keys(n.data).some((k) => k.startsWith("speakers@"));
+  return (
+    <section data-testid="le-speakers">
+      <h4>Speakers</h4>
+      <p>About {show(all)}, counted from this world's populations: {show(c.towns)} in towns{c.country >= 1 && ` and ${show(c.country)} in the country`}. Most are in {c.places.slice(0, 3).map((x) => vault.get(x.note)?.title).join(", ")}.</p>
+      {typeof said === "number" && said !== all && <p className="muted">Its note says {show(said)}. The count leaves out places without a population.</p>}
+      {!dated && said !== all && <button onClick={() => void p.run(`Set speakers of ${title}`, [{ kind: "setProperty", path, key: "speakers", value: all }])} data-testid="le-speakers-use">Write {show(all)} in its note</button>}
+    </section>
   );
 }

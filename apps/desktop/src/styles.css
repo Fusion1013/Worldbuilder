@@ -1893,3 +1893,14 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .fc-now { stroke: var(--accent); stroke-width: 1.5; pointer-events: none; }
 .wk-grid td button.al-cell { background: none; }
 .wk-grid td button.guess-it { font-style: italic; }
+.lg-arrow span { position: absolute; font-size: 18px; line-height: 1; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.lg-arc span { font-size: 11.5px; transform: translate(-50%, -50%); }
+.lg-line-key { display: inline-block; width: 16px; height: 4px; margin-right: 6px; vertical-align: middle; box-shadow: 0 0 0 1px #000; }
+.lg-strip { display: flex; gap: 1px; height: 30px; }
+.lg-strip button { position: relative; flex: 1 1 0; min-width: 3px; padding: 0; border: 0; border-radius: 0; background: var(--panel-2); overflow: hidden; }
+.lg-strip button.on { outline: 2px solid #ffd166; outline-offset: -1px; }
+.lg-strip span { position: absolute; left: 0; right: 0; }
+.lg-strip-ends { display: flex; justify-content: space-between; }
+.lg-entry .lg-name { flex: 1; min-width: 80px; }
+.links-ctl .popover hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.links-ctl .popover .pick-row select, .links-ctl .popover .pick-row input[list] { min-width: 0; flex: 1; }

@@ -12,7 +12,8 @@
     { "id": "01MAJ1H1ZABMR3C115KEH0MX5D", "form": "and", "pos": "conj", "senses": [{ "gloss": "and" }], "attested": "0450" },
     { "id": "01MAJ1H1ZA0F8A3DX0SNRC9366", "form": "swer", "pos": "v", "senses": [{ "gloss": "to swear", "fields": ["speech"] }], "class": "strong", "attested": "0450" },
     { "id": "01MAJ1H1ZAM1J8SKHB09572NV2", "form": "hald", "pos": "v", "senses": [{ "gloss": "to hold, keep", "fields": ["action"] }], "attested": "0450" },
-    { "id": "01MAHCC1407ZJEXZXJGEBRF0SV", "over": true, "class": "strong" }
+    { "id": "01MAHCC1407ZJEXZXJGEBRF0SV", "over": true, "class": "strong" },
+    { "id": "01MAJ3BH33170PKTW0DESNJQZ3", "form": "grau", "pos": "adj", "senses": [{ "gloss": "grey" }] }
   ],
   "evolution": {
     "changes": ["[0430] z > 0 / _#", "[0500] a > 0 / _#", "[0560] b > f / V_#", "[0620] u > i / _#    // the sound the priests still draw out"]

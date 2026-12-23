@@ -68,6 +68,8 @@ interface Props {
   pulse?: string | null;
   /** Only these places (and the selected one) get labels; null or absent: all. */
   labelsOnly?: Set<string> | null;
+  /** What a place is called on the map, when that isn't its note's title. */
+  labelOf?: (n: NoteRecord, t: Cursor) => string;
   /** A press on a marker goes here instead: markers don't drag, and the handler decides what a click or drag does. */
   onMarkerDown?: (path: string, e: MouseEvent) => void;
 }
@@ -439,6 +441,7 @@ export function MapView(p: Props) {
     const s = st.current;
     if (!s) return;
     const { vault, target, selected, match, filterMode, layers, links, cursor, windowDays } = p;
+    const label = (n: NoteRecord) => p.labelOf?.(n, cursor) ?? n.title, named = (n: NoteRecord) => (label(n) === n.title ? n.title : `${label(n)} (${n.title})`);
     const time = vault.time;
     const space = target.space, info = target.info;
     const mapKey = (info?.path ?? "space:") + "|" + space;
@@ -559,7 +562,7 @@ export function MapView(p: Props) {
         else if (m.isTooltipOpen()) m.getTooltip()!.update();
         continue;
       }
-      const tip = n.title + when + (anchors ? " · double-click to open its map" : place.echo ? ` · shows through from ${vault.maps(place.echo)[0]?.title ?? place.echo}` : "");
+      const tip = named(n) + when + (anchors ? " · double-click to open its map" : place.echo ? ` · shows through from ${vault.maps(place.echo)[0]?.title ?? place.echo}` : "");
       if (m.getTooltip()?.getContent() !== tip) { m.unbindTooltip(); m.bindTooltip(tip, { direction: "top", offset: [0, -8], className: "wb-tip" }); }
     }
     for (const [path, m] of s.markers) {
@@ -614,7 +617,7 @@ export function MapView(p: Props) {
     // ---- labels
     const only = p.labelsOnly;
     const items: LabelItem[] = shown.filter(({ n }) => !only || only.has(n.path) || n.path === selected).map(({ n, place, dim, r, st: ts, alpha }) => ({
-      ll: toLL(place.x, place.y), text: n.title, radius: n.path === selected ? r + 3 : r, dim: dim || alpha < 0.9,
+      ll: toLL(place.x, place.y), text: label(n), radius: n.path === selected ? r + 3 : r, dim: dim || alpha < 0.9,
       priority: (n.path === selected ? 1e9 : 0) + (dim ? 0 : 1e6) + r * 1000 - n.title.length,
       minZoom: ts.labelZoom, selected: n.path === selected,
       hiddenAt: ts.minZoom !== undefined || ts.maxZoom !== undefined ? (z: number) => (ts.minZoom !== undefined && z < ts.minZoom) || (ts.maxZoom !== undefined && z > ts.maxZoom) : undefined,
@@ -664,7 +667,7 @@ export function MapView(p: Props) {
       });
       m.on("contextmenu", (e: L.LeafletMouseEvent) => { L.DomEvent.stop(e); props.current.onSelect(path); });
       m.addTo(s.ends);
-      if (own) items.push({ ll, text: n.title, radius: r, dim: !ok, priority: (sel ? 1e9 : 0) + r * 1000, minZoom: ts.labelZoom, selected: sel }); else m.bringToBack();
+      if (own) items.push({ ll, text: label(n), radius: r, dim: !ok, priority: (sel ? 1e9 : 0) + r * 1000, minZoom: ts.labelZoom, selected: sel }); else m.bringToBack();
     }
     items.sort((a, b) => b.priority - a.priority);
     s.labels.setItems(items, layers.labels);
@@ -676,7 +679,7 @@ export function MapView(p: Props) {
     const visible = new Map(shown.map((x) => [x.n.path, x.place]));
     s.redrawLinks = () => drawLinks(s, vault, visible, selected, links, cursor, (path) => props.current.onSelect(path));
     s.redrawLinks();
-  }, [p.version, p.target, p.selected, p.match, p.filterMode, p.layers, p.links, p.vault, p.cursor, p.windowDays, p.mentions, p.pulse, p.labelsOnly]);
+  }, [p.version, p.target, p.selected, p.match, p.filterMode, p.layers, p.links, p.vault, p.cursor, p.windowDays, p.mentions, p.pulse, p.labelsOnly, p.labelOf]);
 
   // pan to a note on request
   useEffect(() => {

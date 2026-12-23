@@ -5,3 +5,7 @@ fields:
   region: { type: link, target: [ region ], relation: "located in", temporal: step }
   shape: { type: shape, temporal: step }
   languages: { type: links, target: [ language ], relation: "speaks", temporal: step }
+  names: { type: links, target: [ language ], relation: named in, temporal: step }
+  name-lang: { type: link, target: [ language ], relation: named in }
+  name-words: { type: text }
+  name-meaning: { type: text }

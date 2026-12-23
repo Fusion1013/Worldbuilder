@@ -3,6 +3,7 @@ import {
   cellLabel, formatArea, formatLength, gridCell, historyHere, localityQueryParts, matchHere, nearbyNotes, typicalWeather, nearestPlace, isPortal, portalState, valuePath,
   languageIndex, languageProfile, type AttrSource, type AttrValue, type Cursor, type DistMatch, type GridKind, type Pt, type Vault,
 } from "@worldbuilder/core";
+import { PlaceLanguages } from "./language/PlaceLanguages.tsx";
 import { SpokenHere } from "./language/Spoken.tsx";
 import { colorOf } from "./mapstyle.ts";
 import { bleedText, portalLeads, portalText, StateMark } from "./planes/Portals.tsx";
@@ -196,7 +197,7 @@ export function LocalityPanel(p: Props) {
         {voc.errors.length > 0 && <div className="hint">environment.yaml: {voc.errors.join("; ")}</div>}
       </>)}
 
-      {spoken && section("languages", "Languages", undefined, <SpokenHere vault={vault} profile={spoken} link={link} onHighlight={p.onHighlight} onOpen={p.onOpen} />)}
+      {spoken && section("languages", "Languages", undefined, <><SpokenHere vault={vault} profile={spoken} link={link} onHighlight={p.onHighlight} onOpen={p.onOpen} /><PlaceLanguages vault={vault} version={p.version} space={p.space} at={p.at} note={p.note} cursor={cursor} profile={spoken} onCursor={p.onCursor} /></>)}
 
       {FOUND_SECTIONS.map(({ id, label }) => {
         const mine = found.filter((m) => sectionOf(vault, m) === id);

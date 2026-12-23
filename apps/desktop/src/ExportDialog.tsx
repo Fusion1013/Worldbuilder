@@ -1,6 +1,6 @@
 /** Export the map as SVG or PNG: for the GM, or for players (built from a vault with the secrets removed). */
 import { useEffect, useMemo, useState } from "react";
-import { playerVault, type Box, type Cursor, type Lens, type MapInfo, type Vault } from "@worldbuilder/core";
+import { playerVault, type Box, type Cursor, type LabelNames, type Lens, type MapInfo, type Vault } from "@worldbuilder/core";
 import { exportImagePaths, inlineImages, mapSvg } from "./mapexport.ts";
 import { svgToPng } from "./battle/summary.ts";
 import { download } from "./battle/common.ts";
@@ -15,6 +15,8 @@ interface Props {
   /** What the map shows now, in space units. */
   view: Box | null;
   lens: Lens;
+  /** The place names the map shows. */
+  names: LabelNames;
   onClose: () => void;
   onStatus: (text: string, kind?: "info" | "error") => void;
 }
@@ -38,7 +40,7 @@ export function ExportDialog(p: Props) {
       const info = v.maps().find((m) => m.path === p.map.path);
       if (!info) { if (!dead) { setSvg(null); setNote("Players don't know about this map: it's secret, or in a secret folder."); setBusy(false); } return; }
       const { images, missing } = await inlineImages(v, exportImagePaths(v, info, p.cursor));
-      const s = mapSvg({ vault: v, map: info, cursor: p.cursor, box: area === "view" && p.view ? p.view : undefined, width, labels, legend, images });
+      const s = mapSvg({ vault: v, map: info, cursor: p.cursor, box: area === "view" && p.view ? p.view : undefined, width, labels, legend, images, names: p.names });
       if (dead) return;
       setSvg(s);
       setNote(missing.length ? `Couldn't read ${missing.join(", ")}; the map is drawn without it.` : "");

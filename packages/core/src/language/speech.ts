@@ -13,6 +13,7 @@
  * (`languages@1036`) and entries players don't get can't then shift shares to the wrong language.
  */
 import { difference, inShape, intersection, shapeArea, union, type MultiPoly, type Pt } from "../geometry.ts";
+import { areaAt } from "../scenario.ts";
 import type { Locality } from "../locality.ts";
 import type { Cursor } from "../time.ts";
 import type { NoteRecord, VaultPath } from "../types.ts";
@@ -56,7 +57,7 @@ const ENTRY = /^\s*(\[\[[^\]]+\]\])\s*(.*)$/;
 /** One entry of `languages`: its link, and the words after it. */
 export const splitEntry = (v: unknown): { link: string; words: string } | undefined => { const m = typeof v === "string" ? ENTRY.exec(v) : null; return m ? { link: m[1], words: m[2].trim() } : undefined; };
 
-export interface SpeechSource { kind: "query" | "shape" | "official" | "place"; note: VaultPath; key: string; /** The clause that holds. */ clause?: string }
+export interface SpeechSource { kind: "query" | "shape" | "official" | "place" | "spread"; note: VaultPath; key: string; /** The clause that holds. */ clause?: string }
 export interface Spoken {
   lang: VaultPath;
   role: SpeechRole;
@@ -89,8 +90,32 @@ export function placeLanguages(vault: Vault, n: NoteRecord, t: Cursor): Spoken[]
   return out;
 }
 
-interface Clause { lang: VaultPath; role: SpeechRole; share?: number; q?: WhereQuery; source: SpeechSource }
+interface Clause { lang: VaultPath; role: SpeechRole; share?: number; q?: WhereQuery; /** An area of its own, on one map. */ on?: { space: string; polys: MultiPoly }; source: SpeechSource }
 interface Speech { clauses: Clause[]; exclude: WhereQuery[] }
+
+interface Spreading { note: NoteRecord; lang: VaultPath }
+/** Spread notes that carry a language (`language: "[[Aldic]]"`). */
+function spreadsOf(vault: Vault): Spreading[] {
+  const c = cacheOf(vault);
+  return (c.spreads ??= [...vault.notes.values()].flatMap((note) => { const l = "language" in note.data && vault.schemas.isA(note.type, "spread") ? linkedNote(vault, note.data.language) : undefined; return l && isLanguage(vault, vault.get(l)!) ? [{ note, lang: l }] : []; }));
+}
+/** How far along a spread is: areas move in this many steps, so that playing it doesn't work out every frame. */
+const SPREAD_STEPS = 60;
+function spreadDay(vault: Vault, s: Spreading, t: Cursor): number | undefined {
+  const c = vault.scenarioFor(s.note)?.compiled;
+  if (t === null || !c) return undefined;
+  const from = c.clock.world(0), to = c.clock.world(c.end);
+  // it stays where it got to
+  return t < from ? undefined : t >= to || to <= from ? to : from + (Math.floor(((t - from) / (to - from)) * SPREAD_STEPS) / SPREAD_STEPS) * (to - from);
+}
+/** The ground a spread note has carried its language to at t. */
+function spreadClause(vault: Vault, s: Spreading, t: Cursor): Clause | undefined {
+  const info = vault.scenarioFor(s.note), c = info?.compiled, at = spreadDay(vault, s, t);
+  if (at === undefined || !c || !info.space) return undefined;
+  const polys = c.areas.flatMap((a) => areaAt(a, c.clock.fromWorld(at))?.polys ?? []);
+  return polys.length ? { lang: s.lang, role: "native", share: parseSpeech(vault, String(s.note.data.share ?? "")).share, on: { space: info.space, polys: c.areas.length > 1 ? union([polys]) : polys }, source: { kind: "spread", note: s.note.path, key: "scenario" } } : undefined;
+}
+const spreadKey = (vault: Vault, t: Cursor) => spreadsOf(vault).map((s) => spreadDay(vault, s, t) ?? "").join();
 
 /** What a language's own note says about where it is spoken at t. */
 function speechOf(vault: Vault, n: NoteRecord, t: Cursor): Speech {
@@ -107,6 +132,7 @@ function speechOf(vault: Vault, n: NoteRecord, t: Cursor): Speech {
     if (q.ok) out.clauses.push({ lang: n.path, role: "official", q, source: { kind: "official", note: n.path, key: OFFICIAL_IN, clause: src } });
   }
   if (holds(vault, n, "native", t)) out.clauses.push({ lang: n.path, role: "native", source: { kind: "shape", note: n.path, key: "shape" } });   // counts only if it has an area
+  if (holds(vault, n, "native", t)) for (const s of spreadsOf(vault)) if (s.lang === n.path) { const c = spreadClause(vault, s, t); if (c) out.clauses.push(c); }
   for (const src of strings(vault.time.valueAt(n, NOT_SPOKEN_IN, t))) { const q = compileWhere(src, vault); if (q.ok) out.exclude.push(q); }
   return out;
 }
@@ -171,7 +197,7 @@ export function languageProfile(vault: Vault, l: Locality, note?: VaultPath): La
   for (const { note: n } of languageIndex(vault).byPath.values()) {
     const s = speechOf(vault, n, l.time);
     if (!s.clauses.length || s.exclude.some((q) => testWhere(q, l))) continue;
-    for (const c of s.clauses) if (c.q ? testWhere(c.q, l) : inOwnArea(vault, n, l)) queries.push({ lang: c.lang, role: c.role, share: c.share, weight: 0, source: c.source });
+    for (const c of s.clauses) if (c.on ? inOn(c.on, l) : c.q ? testWhere(c.q, l) : inOwnArea(vault, n, l)) queries.push({ lang: c.lang, role: c.role, share: c.share, weight: 0, source: c.source });
   }
   const inGroup = (xs: Spoken[], g: SpeechRole) => xs.filter((x) => roleGroup(x.role) === g);
   const of = (g: SpeechRole): Spoken[] => {
@@ -186,6 +212,7 @@ export function languageProfile(vault: Vault, l: Locality, note?: VaultPath): La
   };
 }
 
+function inOn(on: { space: string; polys: MultiPoly }, l: Locality): boolean { for (let c: Locality | undefined = l; c; c = c.parent) if (c.space === on.space) return inShape(c.at, { kind: "area", polys: on.polys }); return false; }
 function inOwnArea(vault: Vault, n: NoteRecord, l: Locality): boolean {
   for (let cur: Locality | undefined = l; cur; cur = cur.parent) { const s = vault.shapeOn(n, cur.space, cur.time); if (s) return inShape(cur.at, s.shape); }
   return false;
@@ -196,7 +223,7 @@ function inOwnArea(vault: Vault, n: NoteRecord, l: Locality): boolean {
 const size = (p: MultiPoly) => shapeArea({ kind: "area", polys: p });
 interface PlaceArea { n: NoteRecord; polys: MultiPoly; spoken: Spoken[] }
 
-interface Cache { version: number; places: Map<string, PlaceArea[]>; cells: Map<string, SpeechCell[]>; points: Map<string, SpeechPoint[]> }
+interface Cache { version: number; places: Map<string, PlaceArea[]>; cells: Map<string, SpeechCell[]>; points: Map<string, SpeechPoint[]>; spreads?: Spreading[] }
 const caches = new WeakMap<Vault, Cache>();
 function cacheOf(vault: Vault): Cache {
   let c = caches.get(vault);
@@ -206,7 +233,7 @@ function cacheOf(vault: Vault): Cache {
 const keep = <T>(m: Map<string, T>, k: string, make: () => T): T => { let v = m.get(k); if (v === undefined) { if (m.size > 200) m.clear(); m.set(k, v = make()); } return v; };
 /** Nothing here changes between two dated changes. */
 const span = (vault: Vault, space: string, t: Cursor) => `${space}\u0000${whereKey(vault, [], t)}`;
-const mayList = (n: NoteRecord) => LANGUAGES in n.data || Object.keys(n.data).some((k) => k.startsWith(LANGUAGES + "@"));
+export const mayList = (n: NoteRecord) => LANGUAGES in n.data || Object.keys(n.data).some((k) => k.startsWith(LANGUAGES + "@"));
 
 /** Places with an area on this map that say what is spoken there, smallest first. */
 function placeAreas(vault: Vault, space: string, t: Cursor): PlaceArea[] {
@@ -257,7 +284,7 @@ const joined = (parts: MultiPoly[]) => (parts.length === 1 ? parts[0] : union(pa
 export function speechCells(vault: Vault, space: string, t: Cursor, role: SpeechRole = "native"): SpeechCell[] {
   const speech = [...languageIndex(vault).byPath.values()].map((l) => ({ n: l.note, s: speechOf(vault, l.note, t) }));
   const queries = speech.flatMap(({ s }) => [...s.clauses.flatMap((c) => (c.q ? [c.q] : [])), ...s.exclude]);
-  return keep(cacheOf(vault).cells, `${space}\u0000${role}\u0000${whereKey(vault, queries, t)}`, () => {
+  return keep(cacheOf(vault).cells, `${space}\u0000${role}\u0000${whereKey(vault, queries, t)}\u0000${spreadKey(vault, t)}`, () => {
     const mine = (xs: Spoken[]) => xs.filter((x) => roleGroup(x.role) === role), all = spaceArea(vault, space, t), least = (all.length ? size(all) : 1) * 1e-7;
     const region = (q: WhereQuery) => whereRegion(q, vault, space, t).polys;
 
@@ -284,7 +311,7 @@ export function speechCells(vault: Vault, space: string, t: Cursor, role: Speech
       const cs = s.clauses.filter((c) => roleGroup(c.role) === role);
       if (!cs.length) continue;
       const own = (): MultiPoly => { const x = vault.shapeOn(n, space, t); return x?.shape.kind === "area" ? (all.length ? intersection(x.shape.polys, all) : x.shape.polys) : []; };
-      const found = cs.map((c) => ({ share: c.share, polys: c.q ? region(c.q) : own() })).filter((x) => x.polys.length);
+      const found = cs.map((c) => ({ share: c.share, polys: c.on ? (c.on.space !== space ? [] : all.length ? intersection(c.on.polys, all) : c.on.polys) : c.q ? region(c.q) : own() })).filter((x) => x.polys.length);
       if (!found.length) continue;
       const out = [...s.exclude.map(region), ...(role === "native" ? [covered] : [])].filter((x) => x.length);
       // one language's own clauses can overlap: the largest share is drawn

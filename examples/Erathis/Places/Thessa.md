@@ -17,6 +17,8 @@ ruler@1021: "[[Doge Merrow]]"
 tags:
   - major
   - port
+names:
+  - "[[Aldic]] Thes"
 ---
 # Thessa
 

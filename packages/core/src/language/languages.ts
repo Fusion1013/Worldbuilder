@@ -128,7 +128,7 @@ export function spokenNatively(vault: Vault, n: NoteRecord, t: number | null): b
 /** What a world still needs for languages: its missing types, and missing fields on the types it has. Nothing already there is changed. */
 export function languageSetup(vault: Vault): Mutation[] {
   const out: Mutation[] = [];
-  const need: [type: string, fields?: string[]][] = [["language"], ["language-group"], ["script"], ["place", [LANGUAGES_FIELD]]];
+  const need: [type: string, fields?: string[]][] = [["language"], ["language-group"], ["script"], ["place", [LANGUAGES_FIELD, "names", "name-lang", "name-words", "name-meaning"]], ["spread", ["language", "share"]]];
   for (const [type, only] of need) {
     if (!vault.schemas.has(type)) { if (!only) out.push({ kind: "create", path: `${TYPES_FOLDER}/${type}.yaml`, text: STARTER_SCHEMAS[type] }); continue; }
     const path = `${TYPES_FOLDER}/${type}.yaml`, prev = vault.fileText(path);

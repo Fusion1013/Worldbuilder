@@ -20,6 +20,8 @@ ruler@1012-01-20: "[[Queen Isra]]"
 tags:
   - major
   - port
+names:
+  - "[[Thessan]] Varana"
 ---
 # Varn
 

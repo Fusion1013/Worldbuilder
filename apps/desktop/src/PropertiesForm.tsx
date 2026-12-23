@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
 import { SeasonTable, seasonTableKey } from "./SeasonTable.tsx";
 import { nextLabel, useFastPlay } from "./timeui.ts";
-import { LANGUAGES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause } from "@worldbuilder/core";
+import { LANGUAGES, NAMES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import { OpensPicker, portalText } from "./planes/Portals.tsx";
+import { NamesInput } from "./language/PlaceLanguages.tsx";
 import { SpokenInput } from "./language/Spoken.tsx";
 import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
 
@@ -172,7 +173,7 @@ export function PropertyInput({ vault, note, k, value, field, cursor, disabled, 
       break;
     case "number": input = <NumberInput k={k} value={value} disabled={disabled} placeholder={placeholder} onSet={set} />; break;
     case "link": input = <LinkInput vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} placeholder={placeholder} onSet={set} onOpen={onOpen} />; break;
-    case "links": input = base === LANGUAGES && field?.target?.includes("language") ? <SpokenInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : <LinkChips vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} />; break;
+    case "links": input = base === NAMES && field?.target?.includes("language") ? <NamesInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : base === LANGUAGES && field?.target?.includes("language") ? <SpokenInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : <LinkChips vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} />; break;
     case "date": input = <DateInput vault={vault} k={k} value={valueToText(value)} cal={vault.time.noteTime(note).calendar} cursor={cursor} disabled={disabled} placeholder={ghost ? "date" : undefined} onCommit={commitText} />; break;
     case "coords": input = <CoordsInput k={k} value={value} disabled={disabled} onSet={set} />; break;
     case "image": input = <ImageInput vault={vault} k={k} value={value} disabled={disabled} onSet={set} />; break;

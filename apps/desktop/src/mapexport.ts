@@ -4,7 +4,7 @@
  * and routes, a war's control areas, and the places with their names. PNG is the same SVG drawn
  * onto a canvas. Built from a player vault, it has nothing in it players shouldn't see.
  */
-import { bleedZones, isPlane, labelPoint, portalEndsOn, stateAt, type Box, type Cursor, type Line, type MapInfo, type MultiPoly, type Pt, type Vault } from "@worldbuilder/core";
+import { bleedZones, isPlane, labelPoint, placeLabel, portalEndsOn, stateAt, type Box, type Cursor, type LabelNames, type Line, type MapInfo, type MultiPoly, type Pt, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { sideColor } from "./battle/common.ts";
 
@@ -20,6 +20,8 @@ export interface MapExportOpts {
   labels?: boolean;
   /** A key of the types shown. */
   legend?: boolean;
+  /** Whose place names; default: the notes' titles. */
+  names?: LabelNames;
   /** Images inlined as data URLs, by vault path (an SVG file can't load anything else). */
   images: Map<string, string>;
 }
@@ -168,7 +170,7 @@ export function mapSvg(o: MapExportOpts): string {
     const x = X(place.x), y = Y(place.y);
     marks.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${esc(c)}" stroke="#2b2418" stroke-width="1.2"/>`);
     if (vault.schemas.isA(n.type, "capital")) marks.push(`<circle cx="${x}" cy="${y}" r="${r + 3}" fill="none" stroke="#2b2418" stroke-width="1"/>`);
-    if (o.labels !== false) names.push(`<text x="${f1(+x + r + 3)}" y="${f1(+y + 4)}" font-size="${big ? 15 : 12.5}" ${big ? `font-weight="bold" ` : ""}fill="#2b2418" filter="url(#halo)">${esc(n.title)}</text>`);
+    if (o.labels !== false) names.push(`<text x="${f1(+x + r + 3)}" y="${f1(+y + 4)}" font-size="${big ? 15 : 12.5}" ${big ? `font-weight="bold" ` : ""}fill="#2b2418" filter="url(#halo)">${esc(o.names ? placeLabel(vault, n, cursor, o.names) : n.title)}</text>`);
   }
   out.push(...marks, ...names);
   out.push(`</g>`);

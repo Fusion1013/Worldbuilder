@@ -29,6 +29,7 @@ import { journeyIssues } from "./planes/journeys.ts";
 import { echoAt, echoErrors, echoIssues, type EchoView } from "./planes/echo.ts";
 import { languageDataIssues } from "./language/data.ts";
 import { languageIssues, SPOKEN_IN } from "./language/speech.ts";
+import { placeNameIssues } from "./language/placenames.ts";
 import { understandsIssues } from "./language/family.ts";
 import { providedKeys, resolveLocality, seasonalBlocks, seasonalIssues, type Locality } from "./locality.ts";
 import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
@@ -974,7 +975,7 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...(this.schemas.isA(n.type, "language") ? understandsIssues(this, n) : []), ...languageDataIssues(this, n)];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...(this.schemas.isA(n.type, "language") ? understandsIssues(this, n) : []), ...languageDataIssues(this, n), ...placeNameIssues(this, n)];
   }
 
   private occursHints(n: NoteRecord): Hint[] {

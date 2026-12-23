@@ -335,6 +335,43 @@ export function wordHistory(vault: Vault, lang: VaultPath, id: string, until: nu
   return out;
 }
 
+// ---------------------------------------------------------------- names
+
+/** The stages from a language down to one that grew out of it; undefined when it didn't. */
+export function lineBetween(vault: Vault, from: VaultPath, to: VaultPath): Stage[] | undefined {
+  const st = state(vault).stages, out: Stage[] = [];
+  for (let l: VaultPath | undefined = to; l; ) {
+    const s = st.get(l);
+    if (!s || out.includes(s)) return undefined;
+    out.unshift(s);
+    if (l === from) return out;
+    l = s.up ?? parentsOf(vault, vault.get(l)!)[0];
+  }
+  return undefined;
+}
+/** A name put together from words of `from` on the day it was given, as it is in `to` at a date (or in what `to` was then). */
+export function nameThrough(vault: Vault, from: VaultPath, words: string[], born: number | null, to: VaultPath, t: number | null): FormThen | undefined {
+  const line = lineBetween(vault, from, to), here = listOf(vault, from), key = (x: string) => fold(x.replace(/^\*/, ""));
+  if (!line) return undefined;
+  const parts = words.map((x) => { const w = here.words.find((y) => key(y.entry.form) === key(x)); return (w && formAtDate(vault, from, w.entry.id, born)) ?? readWord(line[0].sounds, { form: x }); }), pieces = [parts.flatMap((f, i) => f.pieces.flat().map((y, j): Seg => ({ s: y.s, ...(y.stress && i === 0 && { stress: true }), ...(i > 0 && j === 0 && { cut: true }) })))];
+  if (!pieces[0].length) return undefined;
+  const e: Entry = { id: "", form: words.join(""), senses: [] };
+  let f: Form = { pieces: parts.length > 1 ? pieces.map((x) => fuse(vault, from, x, false)) : pieces, open: [false, false], capital: true, ...(parts.every((x) => x.letters) && { letters: true }) }, held = line[0];
+  for (let i = 0; i < line.length; i++) {
+    const s = line[i], next = line[i + 1];
+    if (i) { if (!s.dialect && s.start !== null && t !== null && t < s.start) break; f = enter(s, f); held = s; }
+    const cut = next && !next.dialect && next.start !== null ? (t === null ? next.start : Math.min(t, next.start)) : t;
+    f = upTo(s, f, run(s, f, e, born), cut);
+  }
+  return { lang: held.lang, form: writeForm(held.sounds, f), ipa: sayForm(held.sounds, f) };
+}
+/** A name of one language in another's mouth: each sound it lacks becomes the nearest it has. */
+export function adaptName(vault: Vault, from: VaultPath, to: VaultPath, name: string): string | undefined {
+  const a = stageOf(vault, from), b = stageOf(vault, to);
+  if (!a || !b?.sounds.phonology?.inventory.length) return undefined;
+  return name.split(" ").map((w) => { const f = readWord(a.sounds, { form: w }); return f.pieces.flat().length ? writeForm(b.sounds, adapt(b, f, { id: "", form: w, senses: [] })) : w; }).join(" ");
+}
+
 // ---------------------------------------------------------------- saving
 
 const sameValue = (a: unknown, b: unknown): boolean => { const norm = (v: unknown): unknown => (Array.isArray(v) ? v.map(norm) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => [k, norm(x)])) : v); return JSON.stringify(norm(a)) === JSON.stringify(norm(b)); };

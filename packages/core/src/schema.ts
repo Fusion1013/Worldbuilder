@@ -406,6 +406,12 @@ fields:
   region: { type: link, target: [ region ], relation: "located in", temporal: step }
   shape: { type: shape, temporal: step }
   languages: { type: links, target: [ language ], relation: "speaks", temporal: step }
+  # what others call it: "[[Thessan]] Stanfra"
+  names: { type: links, target: [ language ], relation: "named in", temporal: step }
+  # the language its name was made in, the words it was made from, and what they mean
+  name-lang: { type: link, target: [ language ], relation: "named in" }
+  name-words: { type: text }
+  name-meaning: { type: text }
 `,
   zone: `name: Zone
 extends: place
@@ -607,6 +613,8 @@ fields:
   # its sounds, spelling and names: made by the language editor
   lang-data: { type: text }
   shape: { type: shape, temporal: step }
+  # where its line starts on the map, when that isn't the middle of where it is spoken
+  homeland: { type: link, target: [ place ], relation: "began in" }
   color: { type: text }
 map:
   area: { hidden: true }
@@ -852,6 +860,10 @@ map:
 extends: event
 icon: wave
 color: "#6a4c93"
+fields:
+  # a language that spreads with it, and how many there speak it (60%)
+  language: { type: link, target: [ language ], relation: "spreads" }
+  share: { type: text }
 `,
   reign: `name: Reign
 extends: event

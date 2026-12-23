@@ -2,3 +2,6 @@ name: Spread
 extends: event
 icon: wave
 color: "#6a4c93"
+fields:
+  language: { type: link, target: [ language ], relation: spreads }
+  share: { type: text }

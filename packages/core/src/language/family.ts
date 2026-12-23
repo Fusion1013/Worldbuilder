@@ -11,7 +11,7 @@ import { Vault } from "../vault.ts";
 import { soundDistance } from "./change.ts";
 import { CONCEPT_LISTS, conceptWords } from "./concepts.ts";
 import { grammarOf, languageDataMutations, languageFile, languageSounds, type LanguageData } from "./data.ts";
-import { heldForm, storeWords, wordsStamp, type Form } from "./evolve.ts";
+import { formAt, heldForm, storeWords, wordsStamp, type Form } from "./evolve.ts";
 import { paradigms } from "./grammar.ts";
 import { fieldsOf, lexicon, ownWords, plainGloss, refWord, wordAt, type Entry, type Word } from "./lexicon.ts";
 import { familyTree, isLanguage, isLanguageGroup, languageIndex, linkedNote, parentsOf, spokenNatively, type LanguageInfo } from "./languages.ts";
@@ -202,7 +202,7 @@ function meaningsOf(vault: Vault, lang: VaultPath, t: Cursor, by: LikenessBy): M
   const out: Meanings = new Map(), words = lexicon(vault, lang).filter((w) => w.entry.pos !== "name" && w.entry.pos !== "aff" && wordAt(vault, w.entry, t) === "used"), done = new Map<Word, Said>();
   const say = (w: Word): Said => {
     let s = done.get(w);
-    if (!s) { const f: Form | undefined = heldForm(vault, lang, w.entry.id, t)?.form; done.set(w, (s = { w, form: w.entry.form, sounds: f ? f.pieces.flatMap((x) => x.map((y) => y.s)) : [...w.entry.form.toLowerCase()], ...rootsOf(vault, w) })); }
+    if (!s) { const f: Form | undefined = heldForm(vault, lang, w.entry.id, t)?.form; done.set(w, (s = { w, form: (t !== null && formAt(vault, lang, w.entry.id, t)?.form) || w.entry.form, sounds: f ? f.pieces.flatMap((x) => x.map((y) => y.s)) : [...w.entry.form.toLowerCase()], ...rootsOf(vault, w) })); }
     return s;
   };
   if (by === "all") for (const w of words) for (const s of w.entry.senses) for (const g of plainGloss(s.gloss)) { const l = out.get(g); if (!l) out.set(g, [say(w)]); else if (!l.some((x) => x.w === w)) l.push(say(w)); }
@@ -210,6 +210,14 @@ function meaningsOf(vault: Vault, lang: VaultPath, t: Cursor, by: LikenessBy): M
   m.set(key, out);
   return out;
 }
+export interface MeaningWord { word: Word; form: string; /** The oldest word it goes back to, through borrowing too. */ root: string; borrowed: boolean }
+/** A language's words for a meaning at a date, those that mean it first of all before the others. */
+export function wordsFor(vault: Vault, lang: VaultPath, meaning: string, t: Cursor = null): MeaningWord[] {
+  const key = plainGloss(meaning)[0], first = (s: Said) => (plainGloss(s.w.entry.senses[0]?.gloss ?? "")[0] === key ? 0 : 1);
+  return [...(meaningsOf(vault, lang, t, "all").get(key) ?? [])].sort((a, b) => first(a) - first(b)).map((s) => ({ word: s.w, form: s.form, root: s.all.at(-1)!, borrowed: s.all.at(-1) !== s.own }));
+}
+/** Every meaning a language has a word for at a date. */
+export const meaningsIn = (vault: Vault, lang: VaultPath, t: Cursor = null): string[] => [...meaningsOf(vault, lang, t, "all").keys()];
 const kinOf = (x: Said, y: Said): WordKin => (x.own === y.own ? "same" : x.all.some((r) => y.all.includes(r)) ? "loan" : "none");
 /** The pair of words for a meaning that has most to do with each other. */
 function bestPair(xs: Said[], ys: Said[]): { x: Said; y: Said; kin: WordKin; alike: number } {

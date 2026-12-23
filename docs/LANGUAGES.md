@@ -939,6 +939,8 @@ Places already have names; many of those names are words in a language.
 - **Map label language**: a map setting picks the label language: *note titles* (default), *local* (each place labeled in the dominant language at that spot at T, the endonym), or *a chosen language* (everything as the Thessans call it, with computed or given exonyms, falling back to the title). Labels can be shown in a script.
 - The **Consistency panel** flags place names that don't fit the phonotactics of the language spoken there, as a hint ("*Brask* doesn't sound Thessan").
 
+**As built (L7):** `names` is a list, `["[[Thessan]] Stanfra"]`, and `name-etymology` is `name-words`; an area counts as its commonest language; names are fitted to another language's sounds only when asked; the history strip and "how do you say … here?" are in Locality; speakers are counted on the Overview tab; labels in a script wait for L8. See the [report](PHASEL7.md).
+
 ---
 
 ## 13. The rest of the world speaks too
@@ -1240,7 +1242,7 @@ Each phase is usable on its own; casual features come first.
 | **L4. Evolution** (built, [report](PHASEL4.md)) | Sound change notation and engine, dates, trace, live preview, rule stats, test words, derived lexicons, overrides and locks, loans with adaptation, semantic shift, form at T | Proto-Erathic words flow into five daughters, and fixing a proto-root updates them all |
 | **L5. Grammar** (built, [report](PHASEL5.md)) | Typology, categories, inflection classes, paradigm engine, morphophonology, derivation, gloss blocks with auto-glossing, text notes, grammar book export | Paradigms are generated, glossed examples stay in sync with the lexicon |
 | **L6. Families and relations** (built, [report](PHASEL6.md)) | Linguistic relation kinds, family board with time axis, groups, dialect inheritance and detach, similarity and intelligibility matrices, contact view | The family tree is drawn automatically and stays right as languages are added |
-| **L7. Advanced map** | Isogloss maps, relation arcs and intelligibility choropleth, place names and exonyms, label language, speaker counts from population, spread notes, history strip | The map can be read as a linguistic atlas at any date |
+| **L7. Advanced map** (built, [report](PHASEL7.md)) | Isogloss maps, relation arcs and intelligibility choropleth, place names and exonyms, label language, speaker counts from population, spread notes, history strip | The map can be read as a linguistic atlas at any date |
 | **L8. Table and extras** | Scripts and glyph editor, font export, inline words and hovers, translation helper, characters' languages and "who understands whom", player lexicons and unreadable handouts, timeline lane, numbers, LIFT, reconstruction help | GM and player features, in any order |
 
 ---

@@ -22,5 +22,6 @@ fields:
   borrows-from: { type: links, target: [ language ], relation: borrows from, temporal: step }
   substrate: { type: links, target: [ language ], relation: keeps traces of }
   understands: { type: links, target: [ language ], relation: understands, temporal: step }
+  homeland: { type: link, target: [ place ], relation: began in }
 map:
   area: { hidden: true }
