@@ -1868,3 +1868,28 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .gloss-word.differs .gloss-under, .gloss-word.unknown .gloss-under { color: #f5d08a; }
 .gloss-word.unknown > span:first-child { text-decoration: underline dotted #f5d08a; text-underline-offset: 3px; }
 .gloss-free { margin-top: 4px; font-style: italic; }
+
+/* families of languages (LANGUAGES.md §11) */
+.fc { min-width: 0; overflow-x: auto; }
+.fc svg { display: block; font-size: 12px; }
+.fc-tick { stroke: var(--line); }
+.fc-year, .fc-group { fill: var(--muted); font-size: 10.5px; }
+.fc-group { cursor: pointer; font-style: italic; }
+.fc-group:hover { fill: var(--text); }
+.fc-band { opacity: .09; }
+.fc-line line { stroke: var(--muted); stroke-width: 1.5; }
+.fc-line.mixed line { stroke-dasharray: 4 3; }
+.fc-line.minor line { opacity: .6; }
+.fc-row { cursor: pointer; outline: none; }
+.fc-row.dim { opacity: .3; }
+.fc-hit { fill: transparent; }
+.fc-row:hover .fc-hit, .fc-row:focus-visible .fc-hit { fill: rgba(255, 255, 255, .05); }
+.fc-row.on .fc-hit { fill: rgba(255, 226, 168, .1); }
+.fc-name { fill: var(--text); }
+.fc-name.gone { fill: var(--muted); }
+.fc-name.dialect { font-style: italic; }
+.fc-guess { fill: var(--panel); stroke: var(--muted); }
+.fc-loan { fill: none; stroke: #e9c46a; stroke-dasharray: 5 3; opacity: .85; }
+.fc-now { stroke: var(--accent); stroke-width: 1.5; pointer-events: none; }
+.wk-grid td button.al-cell { background: none; }
+.wk-grid td button.guess-it { font-style: italic; }

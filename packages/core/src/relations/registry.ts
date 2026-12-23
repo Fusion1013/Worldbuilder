@@ -78,6 +78,7 @@ categories:
   economic: { label: Economic, color: "#e9c46a" }
   military: { label: Military, color: "#e63946" }
   planar: { label: Planes, color: "#9d6fd1" }
+  linguistic: { label: Languages, color: "#7fb069" }
   other: { label: Other, color: "#adb5bd" }
 
 kinds:
@@ -102,6 +103,13 @@ kinds:
   touches: { label: "touches", symmetric: true, category: planar, style: { color: "#5fb3b3" } }
   attuned: { label: "attuned to", symmetric: true, category: planar, style: { color: "#d4a017" } }
   portals: { label: "portal", symmetric: true, category: planar, derived: true, style: { color: "#b07cf0", width: 2.2 } }
+  # between languages (LANGUAGES.md §11): the ids are the properties on a language note
+  descends-from: { label: "descends from", inverse: "ancestor of", category: linguistic, layout: hierarchy, lasting: true }
+  dialect-of: { label: "dialect of", inverse: "has dialect", category: linguistic, layout: hierarchy, lasting: true }
+  mixed-from: { label: "mixed from", inverse: "mixed into", category: linguistic, layout: hierarchy, lasting: true, style: { dash: true } }
+  borrows-from: { label: "borrows from", inverse: "lends to", category: linguistic, lasting: true, style: { dash: true } }
+  substrate: { label: "keeps traces of", inverse: "left traces in", category: linguistic, lasting: true, style: { dash: true } }
+  understands: { label: "understands", inverse: "understood by", category: linguistic }
   related: { label: "related to", symmetric: true, category: other }
 
 reasons: [ ideals, history, trade, religion, territory, blood, honor ]

@@ -14,6 +14,8 @@ spoken-in: "[dominant] within [[Aldor]]"
 official-in:
   - "[[Aldor]]"
 lang-data: "[[Aldic.lang.json]]"
+understands:
+  - "[[Marcher]] 60%"
 ---
 # Aldic
 

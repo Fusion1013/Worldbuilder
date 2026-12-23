@@ -6,6 +6,7 @@ mixed-from:
   - "[[Thessan]]"
 status: living
 spoken-in: "[trade] within 45 of [[The Salen Way]] or within 45 of [[The Salt Road]]"
+lang-data: "[[Salen Cant.lang.json]]"
 ---
 # Salen Cant
 

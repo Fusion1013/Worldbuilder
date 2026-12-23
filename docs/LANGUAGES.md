@@ -819,6 +819,8 @@ The reverse direction, for authors who start from the daughters: given cognate e
 
 ## 11. Families, groups and relations
 
+**As built (L6):** the family is its own chart, with time from left to right, instead of a board; how well speakers follow another language is `understands: ["[[Aldic]] 90%"]` on the note of the language they speak, instead of `intelligible-with` on a relationship note; borrowing is a list and arcs on the tree. The differences are in the [report](PHASEL6.md).
+
 ### 11.1 The Relations tab and the family board
 
 Languages are nodes in the shared RelationGraph, so the family view is a **board** ([RELATIONS.md §5](RELATIONS.md#5-boards)) with a language preset:
@@ -1237,7 +1239,7 @@ Each phase is usable on its own; casual features come first.
 | **L3. Lexicon** (built, [report](PHASEL3.md)) | Entries, senses, semantic fields, search and reverse dictionary, concept lists and gaps, quick entry, word notes, CSV import/export, Markdown dictionary export, `wb-lexicon` embeds | A 1,000-word dictionary can be built and searched in an evening |
 | **L4. Evolution** (built, [report](PHASEL4.md)) | Sound change notation and engine, dates, trace, live preview, rule stats, test words, derived lexicons, overrides and locks, loans with adaptation, semantic shift, form at T | Proto-Erathic words flow into five daughters, and fixing a proto-root updates them all |
 | **L5. Grammar** (built, [report](PHASEL5.md)) | Typology, categories, inflection classes, paradigm engine, morphophonology, derivation, gloss blocks with auto-glossing, text notes, grammar book export | Paradigms are generated, glossed examples stay in sync with the lexicon |
-| **L6. Families and relations** | Linguistic relation kinds, family board with time axis, groups, dialect inheritance and detach, similarity and intelligibility matrices, contact view | The family tree is drawn automatically and stays right as languages are added |
+| **L6. Families and relations** (built, [report](PHASEL6.md)) | Linguistic relation kinds, family board with time axis, groups, dialect inheritance and detach, similarity and intelligibility matrices, contact view | The family tree is drawn automatically and stays right as languages are added |
 | **L7. Advanced map** | Isogloss maps, relation arcs and intelligibility choropleth, place names and exonyms, label language, speaker counts from population, spread notes, history strip | The map can be read as a linguistic atlas at any date |
 | **L8. Table and extras** | Scripts and glyph editor, font export, inline words and hovers, translation helper, characters' languages and "who understands whom", player lexicons and unreadable handouts, timeline lane, numbers, LIFT, reconstruction help | GM and player features, in any order |
 

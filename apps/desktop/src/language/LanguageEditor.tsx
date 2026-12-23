@@ -1,4 +1,4 @@
-/** The language editor (LANGUAGES.md §5): what a language sounds like, how it is written, its grammar, its words, how they changed and what its names are. */
+/** The language editor (LANGUAGES.md §5): what a language sounds like, how it is written, its grammar, its words, how they changed, what it is related to and what its names are. */
 import { useMemo } from "react";
 import {
   familyTree, languageDataMutations, languageFile, languageIndex, languageSounds, parentsOf,
@@ -10,10 +10,11 @@ import { GrammarTab } from "./tabs/GrammarTab.tsx";
 import { LexiconTab } from "./tabs/LexiconTab.tsx";
 import { NamesTab } from "./tabs/NamesTab.tsx";
 import { OverviewTab } from "./tabs/OverviewTab.tsx";
+import { RelationsTab } from "./tabs/RelationsTab.tsx";
 import { SoundsTab } from "./tabs/SoundsTab.tsx";
 import { WritingTab } from "./tabs/WritingTab.tsx";
 
-export const TABS = { overview: "Overview", sounds: "Sounds", writing: "Writing", grammar: "Grammar", lexicon: "Lexicon", evolution: "Evolution", names: "Names" } as const;
+export const TABS = { overview: "Overview", sounds: "Sounds", writing: "Writing", grammar: "Grammar", lexicon: "Lexicon", evolution: "Evolution", relations: "Relations", names: "Names" } as const;
 export type LangTab = keyof typeof TABS;
 export interface LanguageEditorPrefs { language?: string; tab?: LangTab; /** The word open in the lexicon. */ word?: string }
 
@@ -42,7 +43,7 @@ export function LanguageEditor({ vault, version, cursor, selected, prefs, onPref
     if (typeof ms === "string") { onError(`${title} can't be changed: ${ms}`); return false; }
     return run(`${label} (${title})`, [...ms, ...also]);
   };
-  const Tab = { overview: OverviewTab, sounds: SoundsTab, writing: WritingTab, grammar: GrammarTab, lexicon: LexiconTab, evolution: EvolutionTab, names: NamesTab }[tab];
+  const Tab = { overview: OverviewTab, sounds: SoundsTab, writing: WritingTab, grammar: GrammarTab, lexicon: LexiconTab, evolution: EvolutionTab, relations: RelationsTab, names: NamesTab }[tab];
   return (
     <div className="workbench language-editor" data-testid="language-editor">
       <header>

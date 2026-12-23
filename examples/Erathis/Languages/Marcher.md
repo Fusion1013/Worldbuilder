@@ -6,6 +6,8 @@ status: living
 speakers: 45000
 spoken-in: "[majority] within [[The Marches]]"
 lang-data: "[[Marcher.lang.json]]"
+understands:
+  - "[[Aldic]] 90%"
 ---
 # Marcher
 

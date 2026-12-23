@@ -90,6 +90,7 @@ export * from "./language/change.ts";
 export * from "./language/evolve.ts";
 export * from "./language/grammar.ts";
 export * from "./language/gloss.ts";
+export * from "./language/family.ts";
 export * from "./language/concepts.ts";
 export * from "./language/wordio.ts";
 export * from "./workbench/settings.ts";

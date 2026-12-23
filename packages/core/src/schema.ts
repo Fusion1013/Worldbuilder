@@ -591,6 +591,10 @@ fields:
   descends-from: { type: links, target: [ language ], relation: "descends from", temporal: step }
   dialect-of: { type: link, target: [ language ], relation: "dialect of" }
   mixed-from: { type: links, target: [ language ], relation: "mixed from" }
+  borrows-from: { type: links, target: [ language ], relation: "borrows from", temporal: step }
+  substrate: { type: links, target: [ language ], relation: "keeps traces of" }
+  # how well its speakers follow another language: "[[Aldic]] 80%"
+  understands: { type: links, target: [ language ], relation: "understands", temporal: step }
   family: { type: link, target: [ language, language-group ], relation: "in the family" }
   groups: { type: links, target: [ language-group ], relation: "in the group" }
   status: { type: enum, values: [ living, endangered, dead, extinct, revived, liturgical, constructed ], temporal: step }

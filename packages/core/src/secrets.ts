@@ -41,6 +41,7 @@ import { BLEED_RADIUS, BLEED_STRENGTH, BLEEDS_AS, PLANAR_BLEED, PLANAR_STRENGTH,
 import { isLanguage } from "./language/languages.ts";
 import { blockTable, lexiconBlock } from "./language/wordio.ts";
 import { redactGloss } from "./language/gloss.ts";
+import { UNDERSTANDS } from "./language/family.ts";
 import { LANGUAGES, NOT_SPOKEN_IN, parseSpeech, splitEntry, SPOKEN_IN } from "./language/speech.ts";
 import { splitClause } from "./where.ts";
 import { isPortal } from "./planes/portals.ts";
@@ -338,7 +339,7 @@ export class Redactor {
    * dated value the one before it would seem to go on.
    */
   private redactSpeech(n: NoteRecord, base: string, v: unknown): unknown {
-    const list = base === LANGUAGES, clause = isLanguage(this.vault, n) && (base === SPOKEN_IN || base === NOT_SPOKEN_IN);
+    const list = base === LANGUAGES || (base === UNDERSTANDS && isLanguage(this.vault, n)), clause = isLanguage(this.vault, n) && (base === SPOKEN_IN || base === NOT_SPOKEN_IN);
     if (!list && !clause) return undefined;
     const known = (x: unknown): unknown => {
       if (typeof x !== "string") return this.redactValue(x);

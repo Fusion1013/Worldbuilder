@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "language": "Salen Cant",
+  "lexicon": [
+    { "id": "01MAJ2D5E0AZGC1T7RSNZNK47C", "form": "vater", "pos": "n", "senses": [{ "gloss": "water", "fields": ["water"] }], "attested": "0885", "etymon": { "kind": "loan", "from": [{ "id": "01MAG358XRC92B2MF8DSQVRRTZ", "lang": "[[Aldic]]", "form": "water" }] } },
+    { "id": "01MAJ2D5E38EJ1J3R0NK6EXG0X", "form": "hlaf", "pos": "n", "senses": [{ "gloss": "bread", "fields": ["food"] }], "attested": "0885", "etymon": { "kind": "loan", "from": [{ "id": "01MAG35600HQK0ET8JSYAS7TVM", "lang": "[[Aldic]]", "form": "hlaf" }] } },
+    { "id": "01MAJ2D5E3FE3SBVSEMEYX38KD", "form": "stan", "pos": "n", "senses": [{ "gloss": "stone", "fields": ["land"] }], "attested": "0890", "etymon": { "kind": "loan", "from": [{ "id": "01MAG356Z8J428T7QJHKTNDNWP", "lang": "[[Aldic]]", "form": "stan" }] } },
+    { "id": "01MAJ2D5E3Q6Z9VJQRV5SJ7C8G", "form": "gret", "pos": "adj", "senses": [{ "gloss": "great", "fields": ["quality"] }], "attested": "0885", "etymon": { "kind": "loan", "from": [{ "id": "01MAG3676GXZQAM466F918QVK3", "lang": "[[Aldic]]", "form": "gret" }] } },
+    { "id": "01MAJ2D5E3W9TPJES1VDPTKKRD", "form": "hest", "pos": "n", "senses": [{ "gloss": "horse", "fields": ["animals"] }], "attested": "0890", "etymon": { "kind": "loan", "from": [{ "id": "01MAHCBY68ETMT33HKD63NJ1GS", "lang": "[[Aldic]]", "form": "hest" }] } },
+    { "id": "01MAJ2D5E3ZWTSRXSZ5KARAQ0W", "form": "mara", "pos": "n", "senses": [{ "gloss": "sea", "fields": ["sea"] }], "attested": "0885", "etymon": { "kind": "loan", "from": [{ "id": "01MAG357YGBWVHJ4D7GT4XWXKW", "lang": "[[Thessan]]", "form": "mara" }] } },
+    { "id": "01MAJ2D5E33XEY850B3ZTT2B2R", "form": "sala", "pos": "n", "senses": [{ "gloss": "salt", "fields": ["food"] }], "attested": "0885", "etymon": { "kind": "loan", "from": [{ "id": "01MAJ2D5D72XYV3XKD6VCM9B8Z", "lang": "[[Thessan]]", "form": "sala" }] } },
+    { "id": "01MAJ2D5E35YND0C3RV1E5REG0", "form": "riva", "pos": "n", "senses": [{ "gloss": "harbour", "fields": ["sea"] }], "attested": "0885", "etymon": { "kind": "loan", "from": [{ "id": "01MAJ2D5D7M2QYYA75QN9E7VRY", "lang": "[[Thessan]]", "form": "riva" }] } },
+    { "id": "01MAJ2D5E3Q1XSXRADHFCJTST9", "form": "trinka", "pos": "v", "senses": [{ "gloss": "to drink", "fields": ["food"] }], "attested": "0890", "etymon": { "kind": "loan", "from": [{ "id": "01MAHCC1407ZJEXZXJGEBRF0SV", "lang": "[[Thessan]]", "form": "trinca" }] } }
+  ]
+}

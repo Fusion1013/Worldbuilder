@@ -75,7 +75,10 @@
     }
   ],
   "lexicon": [
-    { "id": "01MAG357YGBWVHJ4D7GT4XWXKW", "over": true, "senses": [{ "gloss": "sea", "fields": ["sea"] }] }
+    { "id": "01MAG357YGBWVHJ4D7GT4XWXKW", "over": true, "senses": [{ "gloss": "sea", "fields": ["sea"] }], "form": "" },
+    { "id": "01MAJ2D5D79B6YDZPDWWSVMWX4", "form": "lanta", "pos": "n", "senses": [{ "gloss": "anchor", "fields": ["sea"] }], "attested": "0600" },
+    { "id": "01MAJ2D5D7M2QYYA75QN9E7VRY", "form": "riva", "pos": "n", "senses": [{ "gloss": "harbour", "fields": ["sea"] }], "attested": "0600" },
+    { "id": "01MAJ2D5D72XYV3XKD6VCM9B8Z", "form": "sala", "pos": "n", "senses": [{ "gloss": "salt", "fields": ["food"] }], "attested": "0580" }
   ],
   "evolution": {
     "changes": [

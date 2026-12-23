@@ -137,10 +137,13 @@
     { "id": "01MAG37G70B07DA9V7870RHE2V", "form": "vlot", "pos": "adv", "senses": [{ "gloss": "at once, sharply", "fields": ["speech"] }] },
     { "id": "01MAG37H68PKNW1E885C4KX5QD", "form": "drosk", "pos": "n", "senses": [{ "gloss": "trouble, a mess" }, { "gloss": "a fool", "fields": ["people"], "register": "slang" }] },
     { "id": "01MAG37J5GB7ZYKMQE3BF2YHG8", "form": "-ing", "pos": "aff", "senses": [{ "gloss": "son or daughter of", "fields": ["kinship"] }] },
-    { "id": "01MAHCC238HHHBTBFFHH6SZVA0", "over": true, "irregular": { "nom.pl": "feder" } },
-    { "id": "01MAHCC32G42VSG0KHZE6R1W83", "over": true, "irregular": { "nom.pl": "meder" } },
-    { "id": "01MAHCC41RK6MXT1DWKN7YE61Y", "over": true, "irregular": { "nom.pl": "brether" } },
-    { "id": "01MAJ1H1ZAEGT3WBVJST8J8AG5", "form": "", "senses": [], "gone": true }
+    { "id": "01MAHCC238HHHBTBFFHH6SZVA0", "over": true, "irregular": { "nom.pl": "feder" }, "form": "", "senses": [] },
+    { "id": "01MAHCC32G42VSG0KHZE6R1W83", "over": true, "irregular": { "nom.pl": "meder" }, "form": "", "senses": [] },
+    { "id": "01MAHCC41RK6MXT1DWKN7YE61Y", "over": true, "irregular": { "nom.pl": "brether" }, "form": "", "senses": [] },
+    { "id": "01MAJ1H1ZAEGT3WBVJST8J8AG5", "form": "", "senses": [], "gone": true },
+    { "id": "01MAJ2D5DSJNKHBV5XT2KAZZZR", "form": "lant", "pos": "n", "senses": [{ "gloss": "anchor", "fields": ["sea"] }], "attested": "0890", "etymon": { "kind": "loan", "from": [{ "id": "01MAJ2D5D79B6YDZPDWWSVMWX4", "lang": "[[Thessan]]", "form": "lanta" }] } },
+    { "id": "01MAJ2D5DVPKR8MEG6ZBEWEXQV", "form": "riv", "pos": "n", "senses": [{ "gloss": "harbour", "fields": ["sea"] }], "attested": "0885", "etymon": { "kind": "loan", "from": [{ "id": "01MAJ2D5D7M2QYYA75QN9E7VRY", "lang": "[[Thessan]]", "form": "riva" }] } },
+    { "id": "01MAJ2D5DV20CPA9D209XE956D", "form": "salt", "pos": "n", "senses": [{ "gloss": "salt", "fields": ["food"] }], "attested": "0700" }
   ],
   "evolution": {
     "changes": [
