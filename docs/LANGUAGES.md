@@ -544,6 +544,8 @@ fc-date: "0450"
 
 ## 8. Grammar
 
+**As built (L5):** tables are lines of text (`obl pl: -um`, `past = i > a`), kept under `grammar` in the `.lang.json`; a gloss is worked out when shown and not written into the note; §8.1 is only described, not used for translating or checks yet. The full notation is in the Grammar tab under *How to write them*, and the differences are in the [report](PHASEL5.md).
+
 ### 8.1 Typology
 
 A settings sheet with presets and plain-language descriptions, used by the translation helper, the gloss tools and the checks, and shown as a summary in the Overview:
@@ -1234,7 +1236,7 @@ Each phase is usable on its own; casual features come first.
 | **L2. Sounds, writing and the generator** (built, [report](PHASEL2.md)) | Sidecar format; Sounds tab with IPA charts, classes, phonotactics, presets and plain-language view; orthographies; word and name generator, learn-from-examples; 🎲 on name fields | NPC and place names that fit the local language in one click |
 | **L3. Lexicon** (built, [report](PHASEL3.md)) | Entries, senses, semantic fields, search and reverse dictionary, concept lists and gaps, quick entry, word notes, CSV import/export, Markdown dictionary export, `wb-lexicon` embeds | A 1,000-word dictionary can be built and searched in an evening |
 | **L4. Evolution** (built, [report](PHASEL4.md)) | Sound change notation and engine, dates, trace, live preview, rule stats, test words, derived lexicons, overrides and locks, loans with adaptation, semantic shift, form at T | Proto-Erathic words flow into five daughters, and fixing a proto-root updates them all |
-| **L5. Grammar** | Typology, categories, inflection classes, paradigm engine, morphophonology, derivation, gloss blocks with auto-glossing, text notes, grammar book export | Paradigms are generated, glossed examples stay in sync with the lexicon |
+| **L5. Grammar** (built, [report](PHASEL5.md)) | Typology, categories, inflection classes, paradigm engine, morphophonology, derivation, gloss blocks with auto-glossing, text notes, grammar book export | Paradigms are generated, glossed examples stay in sync with the lexicon |
 | **L6. Families and relations** | Linguistic relation kinds, family board with time axis, groups, dialect inheritance and detach, similarity and intelligibility matrices, contact view | The family tree is drawn automatically and stays right as languages are added |
 | **L7. Advanced map** | Isogloss maps, relation arcs and intelligibility choropleth, place names and exonyms, label language, speaker counts from population, spread notes, history strip | The map can be read as a linguistic atlas at any date |
 | **L8. Table and extras** | Scripts and glyph editor, font export, inline words and hovers, translation helper, characters' languages and "who understands whom", player lexicons and unreadable handouts, timeline lane, numbers, LIFT, reconstruction help | GM and player features, in any order |
@@ -1277,7 +1279,7 @@ Each phase is usable on its own; casual features come first.
 5. **Speaker shares for second languages**: are trade and liturgical languages given as shares of the population too, or just as present/absent?
 6. **Scripts as notes or as config**: a script is a note here (linkable, can have a history). Would the user rather keep scripts in `_worldbuilder/scripts/` like calendars?
 7. **Label language default**: should maps default to note titles (proposed), or to the local language when the world has languages set up?
-8. **How much grammar structure**: is the paradigm engine needed early (L5), or is prose with embedded tables enough for most worlds, so L5 can move after L6–L7?
+8. **How much grammar structure**: is the paradigm engine needed early (L5), or is prose with embedded tables enough for most worlds, so L5 can move after L6–L7? Settled: L5 was built in order, and prose alone still works.
 
 ---
 

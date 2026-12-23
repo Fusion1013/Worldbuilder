@@ -1,26 +1,30 @@
 /** One word: what it means, how it is said, where it comes from and what came of it (LANGUAGES.md §9.1, §9.3). */
 import { useEffect, useMemo, useState } from "react";
 import {
-  descendantsOf, ETYMON_KINDS, etymologyOf, etymologyText, parseEtymology, PARTS_OF_SPEECH, partOfSpeech, saidOf, stageOf, wordNote,
-  type DescendantNode, type Entry, type EtymologyNode, type Sense, type Word, type WordIssue,
+  classesOf, deriveFrom, descendantsOf, ETYMON_KINDS, etymologyOf, etymologyText, parseEtymology, paradigms, PARTS_OF_SPEECH, partOfSpeech, saidOf, stageOf, usesOf, wordNote,
+  type DescendantNode, type Entry, type EtymologyNode, type FormCell, type Sense, type Word, type WordIssue,
 } from "@worldbuilder/core";
 import { TextField } from "./fields.tsx";
 import { History } from "./History.tsx";
+import { ParadigmTable, Sentence } from "./Paradigm.tsx";
 import type { TabProps } from "./LanguageEditor.tsx";
 
 const list = (t: string) => { const l = t.split(/[,\n]/).map((x) => x.trim()).filter(Boolean); return l.length ? l : undefined; };
 
-export function WordForm({ p, word, issues, fieldNames, onPut, onDrop, onRestore, onWord, onNote }: {
-  p: TabProps; word: Word; issues: WordIssue[]; fieldNames: string[]; onPut: (label: string, e: Entry) => void; onDrop: () => void; onRestore: () => void;
+export function WordForm({ p, word, issues, fieldNames, onPut, onAdd, onDrop, onRestore, onWord, onNote }: {
+  p: TabProps; word: Word; issues: WordIssue[]; fieldNames: string[]; onPut: (label: string, e: Entry) => void; onAdd: (e: Entry) => void; onDrop: () => void; onRestore: () => void;
   onWord: (lang: string, id: string) => void; onNote: () => void;
 }) {
   const { vault, version } = p, e = word.entry, said = saidOf(p.sounds, e), note = wordNote(vault, word), stage = stageOf(vault, p.path), [open, setOpen] = useState(false), can = word.own || open;
-  useEffect(() => setOpen(false), [p.path, e.id]);
+  const [cell, setCell] = useState<FormCell>(), [making, setMaking] = useState(false);
+  useEffect(() => { setOpen(false); setCell(undefined); setMaking(false); }, [p.path, e.id]);
+  const tables = useMemo(() => paradigms(vault, p.path, word), [vault, version, p.path, word]), uses = useMemo(() => usesOf(vault, p.path, e.id), [vault, version, p.path, e.id]), made = useMemo(() => (making ? deriveFrom(vault, p.path, word) : []), [vault, version, p.path, word, making]), classes = classesOf(vault, p.path, e.pos), rules = !!p.sounds.grammar?.derivation?.length;
   // it is borrowed or put together, so its form can follow from there
   const follows = !word.base && word.own && ["loan", "compound", "derived"].includes(e.etymon?.kind ?? "") && !!e.etymon?.from?.some((r) => r.id);
   const from = useMemo(() => etymologyOf(vault, word), [vault, version, word]), into = useMemo(() => descendantsOf(vault, word), [vault, version, word]);   // eslint-disable-line react-hooks/exhaustive-deps
   const put = (label: string, change: Partial<Entry>) => { const next = { ...e, ...change }; for (const k of Object.keys(next) as (keyof Entry)[]) if (next[k] === undefined) delete next[k]; onPut(`${label} of ${e.form}`, next); };
   const sense = (i: number, change: Partial<Sense>) => { const next = { ...(e.senses[i] ?? { gloss: "" }), ...change }; for (const k of Object.keys(next) as (keyof Sense)[]) if (next[k] === undefined) delete next[k]; put("Meaning", { senses: e.senses.length ? e.senses.map((s, j) => (j === i ? next : s)) : [next] }); };
+  const setForm = (key: string, v: string | undefined) => { const next = { ...(e.irregular ?? {}) }; for (const k of Object.keys(next)) if (k.toLowerCase().split(/[\s.,]+/).sort().join() === key.split(".").sort().join()) delete next[k]; if (v) next[key] = v; put(`${key.replace(/\./g, " ")} form`, { irregular: Object.keys(next).length ? next : undefined }); setCell(undefined); };
   const text = (v: string) => v.trim() || undefined, senses = e.senses.length ? e.senses : [{ gloss: "" }];
   const link = (n: EtymologyNode | { word: Word; form?: string }) => (n.word ? <button className="linkish" onClick={() => onWord(n.word!.lang, n.word!.entry.id)}><b>{n.word.entry.form}</b></button> : <b>{(n as EtymologyNode).form}</b>);
   const name = (l?: string) => (l && l !== p.path ? vault.get(l)?.title + " " : "");
@@ -38,6 +42,7 @@ export function WordForm({ p, word, issues, fieldNames, onPut, onDrop, onRestore
           <label>Word <TextField label="Word" value={e.form} onSave={(v) => { if (v.trim()) put("Spelling", { form: v.trim().normalize("NFC") }); }} data-testid="word-form-form" /></label>
           <label title="How it is said, in the sounds of the language. Empty: read from the spelling">Sounds <TextField label="Sounds" placeholder={said && !e.ipa ? said.ipa : "from the spelling"} value={e.ipa ?? ""} onSave={(v) => put("Sounds", { ipa: text(v.replace(/^[/[]|[/\]]$/g, "")) })} /></label>
           <label>Kind <TextField label="Part of speech" list="le-pos" placeholder="n, v, adj…" value={e.pos ?? ""} onSave={(v) => put("Part of speech", { pos: v.trim() ? partOfSpeech(v) ?? v.trim() : undefined })} data-testid="word-form-pos" /></label>
+          {(classes.length > 0 || e.class) && <label title="Which table of forms it goes by">Class <TextField label="Class" list="le-class" placeholder={tables.find((x) => x.guessed)?.class ? `${tables.find((x) => x.guessed)!.class}, by its form` : "none"} value={e.class ?? ""} onSave={(v) => put("Class", { class: text(v) })} data-testid="word-class" /></label>}
           {senses.map((s, i) => (
             <div key={i} className="le-sense">
               <label>{senses.length > 1 ? `Meaning ${i + 1}` : "Meaning"} <TextField label={`Meaning ${i + 1}`} value={s.gloss} onSave={(v) => sense(i, { gloss: v.trim() })} data-testid={`word-gloss-${i}`} /></label>
@@ -60,15 +65,22 @@ export function WordForm({ p, word, issues, fieldNames, onPut, onDrop, onRestore
           <label className="chk"><span /><span><input type="checkbox" checked={!!e.secret} onChange={(x) => put("Secrecy", { secret: x.target.checked || undefined })} data-testid="word-secret" /> GM only: players never see it</span></label>
         </div>
       </fieldset>
+      {tables.length > 0 && <><h4>Its forms</h4><div data-testid="word-forms">{tables.map((x) => <ParadigmTable key={x.table.id} p={x} onCell={setCell} on={cell?.key} />)}</div>
+        {cell && <div className="le-step" data-testid="word-cell"><div className="muted small">{cell.values.map((v) => v.label).join(", ")}{cell.ipa && ` · /${cell.ipa}/`}: {cell.how}{cell.typed && cell.regular && `; the rules give ${cell.regular}`}</div>
+          <fieldset disabled={!can}><div className="le-line" key={cell.key}><TextField label="This word's own form" placeholder="another form, or none" value={cell.form} onSave={(v) => setForm(cell.key, text(v))} data-testid="word-cell-form" />{cell.typed && <button onClick={() => setForm(cell.key, undefined)} data-testid="word-cell-regular">Use {cell.regular || "the rules"}</button>}</div></fieldset></div>}</>}
+      {rules && <div className="wk-actions"><button onClick={() => setMaking(!making)} aria-expanded={making} data-testid="word-derive">Make a new word from it…</button></div>}
+      {making && <table className="le-history" data-testid="word-derived"><tbody>{made.map((d) => <tr key={d.rule.line}><td><b>{d.entry.form}</b></td><td className="muted">{d.entry.senses[0].gloss}</td><td>{d.had ? <button className="linkish" onClick={() => onWord(p.path, d.had!.entry.id)}>there is one</button> : <button onClick={() => onAdd(d.entry)}>Add</button>}</td></tr>)}{!made.length && <tr><td className="muted">No rule makes one from a {PARTS_OF_SPEECH[e.pos ?? ""]?.label ?? "word without a kind"}.</td></tr>}</tbody></table>}
       {stage?.evolves && <History vault={vault} lang={p.path} id={e.id} />}
       {from.from.length > 0 && <><h4>Comes from <span className="muted">{e.etymon && ETYMON_KINDS[e.etymon.kind]}</span></h4><div className="le-tree" data-testid="word-from">{up(from, "u")}</div></>}
       {into.length > 0 && <><h4>What came of it</h4><div className="le-tree" data-testid="word-into">{down(into, "d")}</div></>}
+      {uses.length > 0 && <><h4>Used in <span className="muted">{uses.length} sentence{uses.length === 1 ? "" : "s"}</span></h4><div data-testid="word-uses">{uses.slice(0, 5).map((u, i) => <div key={i}><button className="linkish small" onClick={() => p.onOpen(u.note)}>{vault.get(u.note)?.title}</button><Sentence s={u.sentence} /></div>)}</div></>}
       <div className="wk-actions">
         {note ? <button onClick={() => p.onOpen(note.path)} data-testid="word-note">Open its note</button> : <button onClick={onNote} title="For a word with a story: a note of its own" data-testid="word-note">Give it a note</button>}
         {word.changed && <button onClick={onRestore}>Undo {p.title}'s changes to it</button>}
         <button onClick={onDrop} data-testid="word-drop">{word.own && !word.changed ? "Remove" : `Not used in ${p.title}`}</button>
       </div>
       <datalist id="le-pos">{Object.entries(PARTS_OF_SPEECH).map(([k, x]) => <option key={k} value={k}>{x.label}</option>)}</datalist>
+      <datalist id="le-class">{classes.map((c) => <option key={c} value={c} />)}</datalist>
       <datalist id="le-fields">{fieldNames.map((f) => <option key={f} value={f} />)}</datalist>
       <datalist id="le-register">{["formal", "slang", "poetic", "taboo", "old-fashioned", "religious"].map((f) => <option key={f} value={f} />)}</datalist>
     </div>

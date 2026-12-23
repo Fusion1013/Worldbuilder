@@ -2,13 +2,47 @@
   "format": 1,
   "language": "Old Aldic",
   "lexicon": [
-    { "id": "01MAG35600HQK0ET8JSYAS7TVM", "over": true, "attested": "0420" },
-    { "id": "01MAG356Z8J428T7QJHKTNDNWP", "over": true, "attested": "0420" },
+    { "id": "01MAG35600HQK0ET8JSYAS7TVM", "over": true, "attested": "0420", "form": "", "senses": [] },
+    { "id": "01MAG356Z8J428T7QJHKTNDNWP", "over": true, "attested": "0420", "form": "", "senses": [] },
     { "id": "01MAG35DT0EC86YP71DDXA2J8K", "form": "werd", "pos": "n", "senses": [{ "gloss": "keeper, guardian" }], "attested": "0450" },
-    { "id": "01MAG357YGBWVHJ4D7GT4XWXKW", "over": true, "senses": [{ "gloss": "lake", "fields": ["water"] }], "attested": "0420" },
-    { "id": "01MAG359X01HQZW210STPQBYTZ", "over": true, "attested": "0420" }
+    { "id": "01MAG357YGBWVHJ4D7GT4XWXKW", "over": true, "senses": [{ "gloss": "lake", "fields": ["water"] }], "attested": "0420", "form": "" },
+    { "id": "01MAG359X01HQZW210STPQBYTZ", "over": true, "attested": "0420", "form": "", "senses": [] },
+    { "id": "01MAJ1H1ZAEGT3WBVJST8J8AG5", "form": "wer", "pos": "pron", "senses": [{ "gloss": "we" }], "attested": "0450" },
+    { "id": "01MAJ1H1ZABS58WVKJ72JMDJDP", "form": "ofer", "pos": "prep", "senses": [{ "gloss": "over" }], "attested": "0450" },
+    { "id": "01MAJ1H1ZABMR3C115KEH0MX5D", "form": "and", "pos": "conj", "senses": [{ "gloss": "and" }], "attested": "0450" },
+    { "id": "01MAJ1H1ZA0F8A3DX0SNRC9366", "form": "swer", "pos": "v", "senses": [{ "gloss": "to swear", "fields": ["speech"] }], "class": "strong", "attested": "0450" },
+    { "id": "01MAJ1H1ZAM1J8SKHB09572NV2", "form": "hald", "pos": "v", "senses": [{ "gloss": "to hold, keep", "fields": ["action"] }], "attested": "0450" },
+    { "id": "01MAHCC1407ZJEXZXJGEBRF0SV", "over": true, "class": "strong" }
   ],
   "evolution": {
     "changes": ["[0430] z > 0 / _#", "[0500] a > 0 / _#", "[0560] b > f / V_#", "[0620] u > i / _#    // the sound the priests still draw out"]
+  },
+  "grammar": {
+    "typology": { "order": "SVO", "adjectives": "before", "adpositions": "before", "compounds": "last", "articles": "none", "building": "fusional" },
+    "categories": ["case: nom, acc, gen, dat", "number: sg, pl", "tense: prs, pst", "person: 1, 2, 3"],
+    "tables": [
+      {
+        "id": "n",
+        "pos": "n",
+        "axes": ["case", "number"],
+        "rules": ["sg: 0", "gen sg: -es", "dat sg: -e", "pl: -as", "gen pl: -a", "dat pl: -um"]
+      },
+      {
+        "id": "v",
+        "pos": "v",
+        "axes": ["tense", "person", "number"],
+        "rules": ["prs sg: -e", "prs 2 sg: -est", "prs 3 sg: -eth", "prs pl: -on", "pst: -de", "pst pl: -don"]
+      },
+      {
+        "id": "v-strong",
+        "label": "Strong verbs",
+        "pos": "v",
+        "class": "strong",
+        "axes": ["tense", "person", "number"],
+        "rules": ["past = i > a; e > o", "prs sg: -e", "prs 2 sg: -est", "prs 3 sg: -eth", "prs pl: -on", "pst: {past}", "pst pl: {past} -on"]
+      }
+    ],
+    "joins": ["V > 0 / _+V"],
+    "derivation": ["n > n: -werd \"keeper of {}\"", "n > adj: -ig \"full of {}\""]
   }
 }

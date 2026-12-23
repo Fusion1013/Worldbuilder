@@ -6,7 +6,7 @@ import { CONSONANTS, FEATURES, cleanIpa, isVowel, segment, soundInfo, VOWEL_CHAR
 import { compileSounds, syllabify, type Phonology, type Test } from "./phonology.ts";
 
 /** A sound in a word that is changing; `stress` on the vowel that has it. */
-export interface Seg { s: string; stress?: boolean }
+export interface Seg { s: string; stress?: boolean; /** A new part of the word begins here: an ending, or the stem after a prefix. */ cut?: boolean }
 
 export interface ChangeSounds {
   /** Sounds of several letters that are one sound. */
@@ -14,6 +14,8 @@ export interface ChangeSounds {
   classes: Map<string, Test>;
   /** The sounds of a class, in order, for `S > Z`. */
   lists: Map<string, string[]>;
+  /** `+` is where two parts of a word meet, instead of "more than one". */
+  joins?: boolean;
   /** For syllable edges. */
   syllables: Phonology;
 }
@@ -32,7 +34,7 @@ export function changeSounds(from: Phonology | undefined, to: Phonology | undefi
 
 type Mods = [on: boolean, name: string][];
 type SegItem = { k: "seg"; test: (x: Seg) => boolean; symbol?: string; list?: string[]; name?: string; long?: boolean; mods?: Mods };
-type Item = SegItem | { k: "edge" } | { k: "syl" } | { k: "rep"; items: Item[]; min: number; max: number } | { k: "alt"; alts: Item[][] };
+type Item = SegItem | { k: "edge" } | { k: "join" } | { k: "syl" } | { k: "rep"; items: Item[]; min: number; max: number } | { k: "alt"; alts: Item[][] };
 
 const ALIAS: Record<string, string> = { stop: "plosive", voiced: "voice", rounded: "round", stressed: "stress", fric: "fricative", nas: "nasal", son: "sonorant", syll: "syllabic", cons: "consonant", lat: "lateral" };
 class Bad extends Error {}
@@ -65,6 +67,7 @@ function parse(text: string, cs: ChangeSounds): Item[] {
     if (/[\s.]/.test(c)) { i++; continue; }
     if (c === "#") { out.push({ k: "edge" }); i++; continue; }
     if (c === "$") { out.push({ k: "syl" }); i++; continue; }
+    if (c === "+" && cs.joins) { out.push({ k: "join" }); i++; continue; }
     if (c === "*" || c === "+") { const last = out.pop() ?? bad(`${c} says how often what is before it comes`); out.push({ k: "rep", items: last.k === "rep" ? last.items : [last], min: c === "*" ? 0 : 1, max: 20 }); i++; continue; }
     if (c === "(") { const end = inside(i, "(", ")"); out.push({ k: "rep", items: parse(src.slice(i + 1, end), cs), min: 0, max: 1 }); i = end + 1; continue; }
     if (c === "[" || c === "{") {
@@ -98,6 +101,7 @@ function walk(items: Item[], i: number, pos: number, dir: 1 | -1, l: Look, done:
   const it = items[i];
   switch (it.k) {
     case "edge": return (dir > 0 ? pos === l.w.length && !l.open[1] : pos === 0 && !l.open[0]) && walk(items, i + 1, pos, dir, l, done);
+    case "join": return !!l.w[pos]?.cut && walk(items, i + 1, pos, dir, l, done);
     case "syl": return l.edges().has(pos) && walk(items, i + 1, pos, dir, l, done);
     case "seg": { const x = l.w[dir > 0 ? pos : pos - 1]; return !!x && it.test(x) && walk(items, i + 1, pos + dir, dir, l, done); }
     case "alt": return it.alts.some((a) => walk(a, 0, pos, dir, l, (p) => walk(items, i + 1, p, dir, l, done)));
@@ -142,7 +146,7 @@ function shift(symbol: string, mods: Mods, known: string[]): string {
 
 // ---------------------------------------------------------------- rules
 
-interface Part { target: SegItem[]; make: (got: Seg[]) => Seg[]; where: { before: Item[]; after: Item[] }[]; not: { before: Item[]; after: Item[] }[] }
+interface Part { target: SegItem[]; /** Between which of them two parts of the word meet. */ cuts: number[]; make: (got: Seg[]) => Seg[]; where: { before: Item[]; after: Item[] }[]; not: { before: Item[]; after: Item[] }[] }
 export interface ChangeRule {
   /** The line it is on. */
   line: number; text: string;
@@ -156,7 +160,7 @@ export interface CompiledChanges { rules: ChangeRule[]; errors: { line: number; 
 
 const envOf = (text: string, cs: ChangeSounds) => { const s = text.split("_"); if (s.length !== 2) bad("what follows / needs one _ where the sound stands"); return { before: reversed(parse(s[0], cs)), after: parse(s[1], cs) }; };
 /** Split where no bracket is open. */
-function split(text: string, at: RegExp): string[] {
+export function split(text: string, at: RegExp): string[] {
   const out = [""];
   let d = 0;
   for (const c of text) { if (/[([{]/.test(c)) d++; if (/[)\]}]/.test(c)) d--; if (!d && at.test(c)) out.push(""); else out[out.length - 1] += c; }
@@ -197,11 +201,12 @@ function readPart(text: string, cs: ChangeSounds, not: Part["not"]): Part[] {
   const ls = split(left, /,/), rs = split(right, /,/);
   if (ls.length !== rs.length && rs.length !== 1) bad(`${ls.length} sounds can't become ${rs.length}`);
   return ls.map((l, i) => {
-    const r = rs.length === 1 ? rs[0] : rs[i], target = NOTHING.test(l) ? [] : parse(l, cs), out = NOTHING.test(r) ? [] : parse(r, cs);
+    const r = rs.length === 1 ? rs[0] : rs[i], left = NOTHING.test(l) ? [] : parse(l, cs), target = left.filter((x) => x.k !== "join"), out = (NOTHING.test(r) ? [] : parse(r, cs)).filter((x) => x.k !== "join"), cuts: number[] = [];
+    left.forEach((x, k) => { if (x.k === "join") cuts.push(k - cuts.length); });
     if (target.some((x) => x.k !== "seg")) bad("before > go sounds; ( ), # and $ belong after the /");
     if (!target.length && !out.length) bad("nothing becomes nothing");
     if (!target.length && !where.length) bad("say after / where the new sound goes, like / s_t");
-    return { target: target as SegItem[], make: maker(target as SegItem[], out, cs), where, not };
+    return { target: target as SegItem[], cuts, make: maker(target as SegItem[], out, cs), where, not };
   });
 }
 
@@ -244,8 +249,8 @@ export function regroup(w: Seg[], known: string[]): Seg[] {
   if (!many.length || w.length < 2) return w;
   for (let i = 0; i < w.length; ) {
     let n = 1, s = w[i].s;
-    for (const k of many) { let text = "", j = i; while (j < w.length && text.length < k.length) text += w[j++].s; if (text === k && j > i + 1) { n = j - i; s = k; break; } }
-    out.push(n === 1 ? w[i] : { s, ...(w.slice(i, i + n).some((x) => x.stress) && { stress: true }) });
+    for (const k of many) { let text = "", j = i; while (j < w.length && text.length < k.length && !(j > i && w[j].cut)) text += w[j++].s; if (text === k && j > i + 1) { n = j - i; s = k; break; } }
+    out.push(n === 1 ? w[i] : { s, ...(w.slice(i, i + n).some((x) => x.stress) && { stress: true }), ...(w[i].cut && { cut: true }) });
     i += n;
   }
   return out;
@@ -256,7 +261,7 @@ export function applyRule(rule: ChangeRule, w: Seg[], cs: ChangeSounds, open: re
   let edges: Set<number> | undefined;
   const l: Look = { w, open, edges: () => { if (!edges) { edges = new Set([0]); let n = 0; for (const s of syllabify(cs.syllables, w.map((x) => x.s))) edges.add((n += s.length)); } return edges; } };
   const fits = (e: Part["where"][number], i: number, end: number) => walk(e.before, 0, i, -1, l, () => true) && walk(e.after, 0, end, 1, l, () => true);
-  let out: Seg[] | null = null, lost = -1;
+  let out: Seg[] | null = null, lost = -1, cut = false;
   const keep = (to: number) => (out ??= w.slice(0, to));
   for (let i = 0; i <= w.length; ) {
     let took = 0;
@@ -265,21 +270,24 @@ export function applyRule(rule: ChangeRule, w: Seg[], cs: ChangeSounds, open: re
       if (!n ? took : i + n > w.length) continue;
       let ok = true;
       for (let k = 0; k < n && ok; k++) ok = p.target[k].test(w[i + k]);
+      if (ok && p.cuts.length) ok = p.cuts.every((k) => !!w[i + k]?.cut);
       if (!ok || (p.where.length && !p.where.some((e) => fits(e, i, i + n))) || p.not.some((e) => fits(e, i, i + n))) continue;
       const got = w.slice(i, i + n), made = p.make(got);
       if (made.length === n && made.every((x, k) => x.s === got[k].s)) { if (n) break; continue; }
       keep(i);
       if (got.some((x) => x.stress) && !made.some((x) => x.stress && isVowel(x.s))) { const v = made.find((x) => isVowel(x.s)); if (v) v.stress = true; else lost = out!.length; }
-      out!.push(...made.map((x) => (x.stress && isVowel(x.s) ? { s: x.s, stress: true } : { s: x.s })));
+      out!.push(...made.map((x, k): Seg => ({ s: x.s, ...(x.stress && isVowel(x.s) && { stress: true }), ...((made.length === n ? got[k].cut : k === 0 && got[0]?.cut) && { cut: true }) })));
+      // a part that loses its first sound begins at the next
+      if (n && !made.length && got.some((x) => x.cut)) cut = true;
       if (n) { took = n; break; }
     }
     if (took) { i += took; continue; }
-    if (i < w.length) (out as Seg[] | null)?.push(w[i]);
+    if (i < w.length) { (out as Seg[] | null)?.push(cut && !w[i].cut ? { ...w[i], cut: true } : w[i]); cut = false; }
     i++;
   }
   if (!out) return w;
   let res: Seg[] = out;
   // a stressed vowel that is lost leaves its stress to the nearest one
-  if (lost >= 0 && !res.some((x) => x.stress)) { let best = -1; res.forEach((x, k) => { if (isVowel(x.s) && (best < 0 || Math.abs(k - lost) < Math.abs(best - lost))) best = k; }); if (best >= 0) res = res.map((x, k) => (k === best ? { s: x.s, stress: true } : x)); }
+  if (lost >= 0 && !res.some((x) => x.stress)) { let best = -1; res.forEach((x, k) => { if (isVowel(x.s) && (best < 0 || Math.abs(k - lost) < Math.abs(best - lost))) best = k; }); if (best >= 0) res = res.map((x, k) => (k === best ? { ...x, stress: true } : x)); }
   return regroup(res, cs.known);
 }

@@ -625,6 +625,16 @@ fields:
   entry: { type: text }
   gloss: { type: text }
 `,
+  text: `name: Text
+icon: scroll
+color: "#9a7b4f"
+dates: { start: Written }
+fields:
+  # its sentences are in gloss blocks
+  lang: { type: link, target: [ language ], relation: "written in" }
+  author: { type: link, target: [ character ], relation: "written by" }
+  script: { type: link, target: [ script ], relation: "in the script" }
+`,
   script: `name: Script
 icon: scroll
 color: "#8a6d3b"

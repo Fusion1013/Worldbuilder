@@ -40,6 +40,7 @@ import { SEASONAL, providedKeys } from "./locality.ts";
 import { BLEED_RADIUS, BLEED_STRENGTH, BLEEDS_AS, PLANAR_BLEED, PLANAR_STRENGTH, hiddenBleedValues } from "./planes/bleed.ts";
 import { isLanguage } from "./language/languages.ts";
 import { blockTable, lexiconBlock } from "./language/wordio.ts";
+import { redactGloss } from "./language/gloss.ts";
 import { LANGUAGES, NOT_SPOKEN_IN, parseSpeech, splitEntry, SPOKEN_IN } from "./language/speech.ts";
 import { splitClause } from "./where.ts";
 import { isPortal } from "./planes/portals.ts";
@@ -282,6 +283,7 @@ export class Redactor {
       const w = lexiconBlock(this.vault, n.path, code, { players: { cutoff: this.info.cutoff } });
       return typeof w === "string" || hidden(w.lang) ? "" : blockTable(this.vault, { ...w, words: w.words.filter((x) => !hidden(x.lang)) }, hidden);
     });
+    b = redactGloss(this.vault, n.path, b, (p) => { const l = this.vault.get(p); return !l || this.isHidden(l); }, this.info.cutoff);
     // secret callouts: the whole `>` block
     const lines = b.split("\n");
     const out: string[] = [];

@@ -11,6 +11,7 @@ import type { Vault } from "../vault.ts";
 import { TYPES_FOLDER } from "../schema.ts";
 import { languageFile, languageSounds, type LanguageSounds } from "./data.ts";
 import { evolvedWords, formDistance, inheritedWord, stageOf, wordIn, wordsStamp, workedOut } from "./evolve.ts";
+import { affixesOf, wordGrammarIssues } from "./grammar.ts";
 import { segment } from "./ipa.ts";
 import { languageIndex, linkedNote, parentsOf } from "./languages.ts";
 import { mainSpelling, readSpelling } from "./orthography.ts";
@@ -21,7 +22,7 @@ export interface Sense { gloss: string; definition?: string; /** What it is abou
 export interface WordRef { id?: string; lang?: string; form?: string }
 export const ETYMON_KINDS = { inherited: "inherited from", loan: "borrowed from", calque: "translated from", compound: "put together from", derived: "formed from", coined: "made up", sound: "from its sound", unknown: "unknown", other: "" } as const;
 export type EtymonKind = keyof typeof ETYMON_KINDS;
-export interface Etymon { kind: EtymonKind; from?: WordRef[]; /** Who made it up: a note, or a name. */ by?: string; text?: string }
+export interface Etymon { kind: EtymonKind; from?: WordRef[]; /** How it is formed from that word, as in the grammar: `a > e | -ig`. */ how?: string; /** Who made it up: a note, or a name. */ by?: string; text?: string }
 export interface Entry {
   id: string;
   /** The word as it is written in the language's main spelling. */
@@ -31,6 +32,8 @@ export interface Entry {
   /** Its sounds, when the spelling doesn't say. */
   ipa?: string;
   pos?: string; class?: string;
+  /** Forms that don't follow the rules, by their place in the table (`acc.pl`), and stems of its own (`past`). */
+  irregular?: Record<string, string>;
   senses: Sense[];
   etymon?: Etymon;
   /** World dates between which it is used. */
@@ -67,6 +70,7 @@ type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const strs = (v: unknown) => { const l = (Array.isArray(v) ? v : typeof v === "string" ? [v] : []).flatMap((x) => str(x) ?? []); return l.length ? l : undefined; };
+const forms = (v: unknown) => { const es = isObj(v) ? Object.entries(v).flatMap(([k, x]): [string, string][] => { const t = str(x); return t ? [[k, t.normalize("NFC")]] : []; }) : []; return es.length ? Object.fromEntries(es) : undefined; };
 const drop = <T extends object>(o: T): T => { for (const k of Object.keys(o) as (keyof T)[]) if (o[k] === undefined) delete o[k]; return o; };
 
 /** Entries as they are in the file. What can't be read as a word is left out and said. */
@@ -80,9 +84,9 @@ export function parseLexicon(raw: unknown[], errors: string[]): Entry[] {
     seen.add(id);
     const e = isObj(x.etymon) ? x.etymon : undefined, kind = e && typeof e.kind === "string" && e.kind in ETYMON_KINDS ? (e.kind as EtymonKind) : "other";
     out.push(drop({
-      ...x, id, form: (str(x.form) ?? "").normalize("NFC"), variants: strs(x.variants), ipa: str(x.ipa), pos: str(x.pos), class: str(x.class),
+      ...x, id, form: (str(x.form) ?? "").normalize("NFC"), variants: strs(x.variants), ipa: str(x.ipa), pos: str(x.pos), class: str(x.class), irregular: forms(x.irregular),
       senses: (Array.isArray(x.senses) ? x.senses : []).flatMap((s): Sense[] => (typeof s === "string" ? [{ gloss: s }] : isObj(s) ? [drop({ ...s, gloss: str(s.gloss) ?? "", definition: str(s.definition), fields: strs(s.fields), register: str(s.register), since: s.since === undefined ? undefined : str(String(s.since)), until: s.until === undefined ? undefined : str(String(s.until)) } as Sense)] : [])),
-      etymon: e && drop({ ...e, kind, from: Array.isArray(e.from) ? e.from.flatMap((r): WordRef[] => (isObj(r) ? [drop({ ...r, id: str(r.id), lang: str(r.lang), form: str(r.form) })] : typeof r === "string" ? [{ form: r }] : [])) : undefined, by: str(e.by), text: str(e.text) } as Etymon),
+      etymon: e && drop({ ...e, kind, from: Array.isArray(e.from) ? e.from.flatMap((r): WordRef[] => (isObj(r) ? [drop({ ...r, id: str(r.id), lang: str(r.lang), form: str(r.form) })] : typeof r === "string" ? [{ form: r }] : [])) : undefined, by: str(e.by), text: str(e.text), how: str(e.how) } as Etymon),
       attested: x.attested === undefined ? undefined : str(String(x.attested)), obsolete: x.obsolete === undefined ? undefined : str(String(x.obsolete)), tags: strs(x.tags), notes: str(x.notes), secret: x.secret === true || undefined, gone: x.gone === true || undefined, over: x.over === true || undefined, without: strs(x.without), locked: x.locked === true || undefined, computed: x.computed === true || undefined,
     } as Entry));
   }
@@ -329,6 +333,9 @@ export function parseEtymology(vault: Vault, lang: VaultPath, text: string): Ety
     const from = t.split(/\s*\+\s*/).filter(Boolean).map((x) => { const l = langNamed(vault, x); return l?.rest ? refTo(vault, l.lang, l.rest, lang) : refTo(vault, lang, x, lang); });
     return { kind: from.some((r) => /^-|-$|['’]$/.test(r.form ?? "")) ? "derived" : "compound", from };
   }
+  // `from stan by a > e | -ig`: formed as the grammar says
+  const by = /^(?:from|<|←)\s*(\S+)\s+by\s+(.+)$/i.exec(t);
+  if (by) { const r = refTo(vault, lang, by[1], lang); if (r.id) return { kind: "derived", from: [r], how: by[2].trim() }; }
   // `from stan`: a word of the language itself
   if (other && /^(from|<|←)$/i.test(other[1]) && !/\s/.test(other[2].trim())) { const r = refTo(vault, lang, other[2], lang); if (r.id) return { kind: "derived", from: [r] }; }
   return { kind: "other", text: t };
@@ -342,7 +349,7 @@ export function etymologyText(vault: Vault, e: Etymon | undefined, here?: VaultP
     case "inherited": return `inherited ${from.join(" + ")}`;
     case "loan": return `loan ${from.join(" + ")}`;
     case "calque": return `calque ${from.join(" + ")}`;
-    case "compound": case "derived": return from.length === 1 ? `from ${from[0]}` : from.join(" + ");
+    case "compound": case "derived": return from.length === 1 ? `from ${from[0]}${e.how ? ` by ${e.how}` : ""}` : from.join(" + ");
     case "coined": return e.by ? `coined by ${e.by}` : "coined";
     case "sound": return "sound"; case "unknown": return "unknown";
     default: return e.text ?? "";
@@ -356,7 +363,7 @@ function ancestors(vault: Vault, lang: VaultPath): VaultPath[] {
 
 // ---------------------------------------------------------------- what to look at
 
-export const WORD_ISSUES = { sense: "No meaning yet", alike: "Sounds the same as another", gloss: "Same meaning as another", sounds: "Doesn't fit the language's sounds", etymology: "Where it comes from", rules: "Against its sound changes", dates: "Dates" } as const;
+export const WORD_ISSUES = { sense: "No meaning yet", alike: "Sounds the same as another", gloss: "Same meaning as another", sounds: "Doesn't fit the language's sounds", etymology: "Where it comes from", rules: "Against its sound changes", grammar: "Its forms", dates: "Dates" } as const;
 export type WordIssueKind = keyof typeof WORD_ISSUES;
 export interface WordIssue { id: string; kind: WordIssueKind; message: string }
 
@@ -364,6 +371,7 @@ export interface WordIssue { id: string; kind: WordIssueKind; message: string }
 export function lexiconIssues(vault: Vault, lang: VaultPath): WordIssue[] {
   const words = lexicon(vault, lang), s = languageSounds(vault, lang), out: WordIssue[] = [], p = s.phonology, able = !!p?.inventory.length, symbols = new Set(p?.inventory.map((x) => x.symbol)), rules = able && compileSounds(p!).templates.length > 0;
   const say = (w: Word, kind: WordIssueKind, message: string) => { if (w.own) out.push({ id: w.entry.id, kind, message }); };
+  const known = affixesOf(vault, lang);
   const heard = new Map<string, Word[]>(), meant = new Map<string, Word[]>(), add = (m: Map<string, Word[]>, k: string, w: Word) => { const l = m.get(k); if (l) { if (!l.includes(w)) l.push(w); } else m.set(k, [w]); };
   const span = (path: VaultPath) => { const n = vault.get(path); return n ? vault.time.noteTime(n) : undefined; };
   for (const w of words) {
@@ -383,7 +391,7 @@ export function lexiconIssues(vault: Vault, lang: VaultPath): WordIssue[] {
       const from = refWord(vault, r, w.lang);
       if (r.id && !from) say(w, "etymology", `The word it comes from, ${r.form ?? r.id}, is gone`);
       else if (!r.id && r.lang && !linkedNote(vault, r.lang)) say(w, "etymology", `There is no language ${r.lang}`);
-      else if (!r.id && (r.lang || e.etymon!.kind !== "other")) say(w, "etymology", `${r.form ?? "What it comes from"} isn't in ${r.lang ? r.lang.replace(/^\[\[|(\|.*)?\]\]$/g, "") : "the lexicon"} yet`);
+      else if (!r.id && (r.lang || e.etymon!.kind !== "other") && !known.has(fold(r.form ?? ""))) say(w, "etymology", `${r.form ?? "What it comes from"} isn't in ${r.lang ? r.lang.replace(/^\[\[|(\|.*)?\]\]$/g, "") : "the lexicon"} yet`);
       const a = day(vault, e.attested, true), src = linkedNote(vault, r.lang), t = src && span(src);
       if (a !== undefined && t && e.etymon!.kind === "loan" && ((t.dated && Number.isFinite(t.from) && a < t.from) || a > t.to + 1)) say(w, "dates", `It is borrowed ${a < t.from ? "before" : "after"} ${vault.get(src)!.title} was spoken`);
       const f = from && day(vault, from.entry.attested, false);
@@ -394,6 +402,7 @@ export function lexiconIssues(vault: Vault, lang: VaultPath): WordIssue[] {
       else { const a = segment(e.form.toLowerCase()), b = segment(w.base.form.toLowerCase()), far = formDistance({ pieces: [a.map((x) => ({ s: x }))], open: [false, false], capital: false }, { pieces: [b.map((x) => ({ s: x }))], open: [false, false], capital: false }); if (far > 2 && far * 2 > b.length) say(w, "rules", `Far from ${w.base.form}, which the sound changes give`); }
     }
     for (const x of e.senses) for (const k of ["since", "until"] as const) if (x[k] && day(vault, x[k], false) === undefined) say(w, "dates", `${x[k]} isn't a date`);
+    if (w.own) for (const m of wordGrammarIssues(vault, lang, e)) say(w, "grammar", m);
     if (e.etymon?.from?.length && loops(etymologyOf(vault, { ...w, entry: e }))) say(w, "etymology", "It comes from itself");
     for (const k of ["attested", "obsolete"] as const) if (e[k] && day(vault, e[k], false) === undefined) say(w, "dates", `${e[k]} isn't a date`);
     const a = day(vault, e.attested, false), b = day(vault, e.obsolete, false);

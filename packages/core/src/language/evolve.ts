@@ -7,10 +7,11 @@ import type { Mutation } from "../mutations.ts";
 import type { VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
 import { applyRule, changeSounds, compileChanges, nearestSound, regroup, type ChangeRule, type CompiledChanges, type Seg } from "./change.ts";
-import { languageDataMutations, languageFile, soundsOf, type SpellingSounds } from "./data.ts";
+import { grammarOf, languageDataMutations, languageFile, soundsOf, type SpellingSounds } from "./data.ts";
 import { isVowel, plainLetters, segment, soundInfo } from "./ipa.ts";
 import { languageIndex, linkedNote, parentsOf } from "./languages.ts";
 import { fold, lexicon, ownWords, plainGloss, type Entry, type Etymon, type Sense, type Word } from "./lexicon.ts";
+import { formBy, fuse } from "./grammar.ts";
 import { mainSpelling, readSpelling, spell } from "./orthography.ts";
 import { pronounce, stressed, syllabify, type Phonology } from "./phonology.ts";
 
@@ -33,7 +34,7 @@ export interface Form { pieces: Seg[][]; open: readonly [boolean, boolean]; capi
 
 const upper = (s: string) => /^\p{Lu}/u.test(s);
 /** The sounds of a word as it is written, or as its `ipa` says. */
-function readWord(s: SpellingSounds, e: Pick<Entry, "form" | "ipa">): Form {
+export function readWord(s: SpellingSounds, e: Pick<Entry, "form" | "ipa">): Form {
   const p = s.phonology?.inventory.length ? s.phonology : undefined, known = p?.inventory.map((x) => x.symbol) ?? [], form = e.form.replace(/^\*/, "").trim(), open = [/^-/.test(form), /-$/.test(form)] as const;
   const give = (word: string[], mark?: number): Seg[] => {
     const sy = mark === undefined && p ? stressed(p, syllabify(p, word)) : -1;
@@ -115,7 +116,7 @@ function state(vault: Vault): State {
   }
   // a language without an end lasts until its first daughter begins, or until now
   for (const s of raw.values()) if (s.end === null) { const next = [...raw.values()].filter((x) => x.up === s.lang && !x.dialect && x.start !== null).map((x) => x.start!); s.end = next.length ? Math.min(...next) : present; }
-  for (const s of raw.values()) deps.push(s.lang, s.up, s.dialect, s.evolves, s.start, s.end, s.own, s.evolution, s.sounds.phonology, s.sounds.orthographies);
+  for (const s of raw.values()) deps.push(grammarOf(vault, s.lang).grammar, s.lang, s.up, s.dialect, s.evolves, s.start, s.end, s.own, s.evolution, s.sounds.phonology, s.sounds.orthographies);
   if (had && had.deps.length === deps.length && had.deps.every((x, i) => x === deps[i])) { had.version = vault.version; return had; }
   const stages = new Map<VaultPath, Stage>();
   for (const s of raw.values()) {
@@ -182,6 +183,8 @@ function listOf(vault: Vault, lang: VaultPath): List {
       const { variants: _v, ipa: _i, ...kept } = w.entry, etymon: Etymon = { kind: "inherited", from: [{ id, lang: linkTo(vault, s.up), form: w.entry.form }] };
       const entry: Entry = { ...(s.dialect ? kept : { ...NO_DATES(w.entry), senses: sensesAt(vault, w.entry.senses, cut).map(({ since: _s, until: _u, ...x }) => x) }), form: writeForm(s.sounds, f), etymon };
       delete entry.locked; delete entry.computed;
+      // odd forms come down as the word does
+      if (entry.irregular) entry.irregular = Object.fromEntries(Object.entries(entry.irregular).map(([k, x]) => [k, /^(none|-|–)$/i.test(x) ? x : writeForm(s.sounds, run(s, enter(s, readWord(st.stages.get(s.up!)!.sounds, { form: x })), w.entry).last)]));
       forms.set(entry, f);
       l.base.set(id, { entry, lang, own: false, computed: true });
     }
@@ -221,10 +224,13 @@ function resolvePending(vault: Vault, lang: VaultPath, l: List, id: string): voi
     parts.push(from !== lang ? adapt(s, g, e) : g);
   }
   if (!parts.length) { l.lost.push(e); return; }
+  const by = e.etymon?.how && parts.length === 1 ? formBy(vault, lang, parts[0], e.etymon.how) : undefined;
+  if (by) parts[0] = by;
   // parts run together; a phrase stays a phrase
   const pieces: Seg[][] = [];
-  parts.forEach((f) => f.pieces.forEach((x, i) => { if (i === 0 && pieces.length) pieces[pieces.length - 1] = [...pieces[pieces.length - 1], ...(parts.length > 1 ? x.map((y) => ({ s: y.s })) : x)]; else pieces.push(x); }));
-  const first: Form = { pieces, open: [parts[0].open[0], parts[parts.length - 1].open[1]], capital: e.pos === "name" || parts[0].capital, ...(parts.every((f) => f.letters) && { letters: true }), ...(parts.length === 1 && { text: parts[0].text }) };
+  parts.forEach((f) => f.pieces.forEach((x, i) => { if (i === 0 && pieces.length) pieces[pieces.length - 1] = [...pieces[pieces.length - 1], ...(parts.length > 1 ? x.map((y, j): Seg => ({ s: y.s, ...(j === 0 && { cut: true }) })) : x)]; else pieces.push(x); }));
+  const made = parts.length > 1 ? pieces.map((x) => fuse(vault, lang, x, e.etymon?.kind === "derived")) : pieces;
+  const first: Form = { pieces: made, open: [parts[0].open[0], parts[parts.length - 1].open[1]], capital: e.pos === "name" || parts[0].capital, ...(parts.every((f) => f.letters) && { letters: true }), ...(parts.length === 1 && { text: parts[0].text }) };
   l.origin.set(id, { kind: "made", first, born });
   // a word without a date is taken as new: nothing has happened to it since
   const f = born === null ? first : run(s, first, e, born).last, entry: Entry = { ...e, form: writeForm(s.sounds, f) };
@@ -290,6 +296,15 @@ export function formAt(vault: Vault, lang: VaultPath, id: string, t: number | nu
   if (!f || !s) return undefined;
   const w = wordIn(vault, at, id), typed = listOf(vault, at).origin.get(id)?.kind === "typed" || (!w?.computed && w?.own);
   return { lang: at, form: typed && w ? w.entry.form : writeForm(s, f), ipa: sayForm(s, f) };
+}
+/** The sounds of a word at a date, and the language that has it then. */
+export function heldForm(vault: Vault, lang: VaultPath, id: string, t: number | null): { lang: VaultPath; form: Form } | undefined { const at = heldBy(vault, lang, id, t), form = formIn(vault, at, id, t); return form && { lang: at, form }; }
+/** A form of an ancestor's word, put through what happened to it since: the date this language takes it over, and what becomes of it. */
+export function passDown(vault: Vault, lang: VaultPath, id: string, t: number | null, above: (t: number | null) => Form | undefined): Form | undefined {
+  const s = stageOf(vault, lang), e = s?.up ? wordIn(vault, s.up, id)?.entry : undefined;
+  if (!s?.evolves || !e) return undefined;
+  const from = above(s.dialect ? t : s.start === null ? null : t === null ? s.start : Math.min(t, s.start)), first = from && enter(s, from);
+  return first && upTo(s, first, run(s, first, e), t);
 }
 /** A word as it is at a date: its form then, and what it means then. */
 export function entryAt(vault: Vault, lang: VaultPath, w: Word, t: number | null): Entry {

@@ -12,6 +12,7 @@ import { splitLink, splitNote, type NoteRecord, type Vault } from "@worldbuilder
 import { renderDataview } from "../DataviewView.ts";
 import { SettlementCard } from "../calc/SettlementCard.tsx";
 import { LexiconCard } from "../language/LexiconCard.tsx";
+import { GlossCard, ParadigmCard } from "../language/Paradigm.tsx";
 
 export interface MdContext {
   vault: Vault;
@@ -33,7 +34,7 @@ export interface MdContext {
 // ---------------------------------------------------------------- blocks
 
 export type Block =
-  | { kind: "fence"; lang: string; code: string; start: number; end: number; src: string }
+  | { kind: "fence"; lang: string; info: string; code: string; start: number; end: number; src: string }
   | { kind: "heading"; level: number; text: string; start: number; end: number; src: string }
   | { kind: "hr"; start: number; end: number; src: string }
   | { kind: "quote"; inner: string; start: number; end: number; src: string }
@@ -82,7 +83,7 @@ export function parseBlocks(md: string, first = 1): Block[] {
       const closes = (x: string) => { const c = /^\s*(`{3,}|~{3,})\s*$/.exec(x); return !!c && c[1][0] === mark[0] && c[1].length >= mark.length; };
       while (j < lines.length && !closes(lines[j])) code.push(lines[j++]);
       i = Math.min(j, lines.length - 1) + 1;
-      push({ kind: "fence", lang: fence[2].toLowerCase(), code: code.join("\n") }, s, i - 1);
+      push({ kind: "fence", lang: fence[2].toLowerCase(), info: ln.slice(fence[0].length).trim(), code: code.join("\n") }, s, i - 1);
       continue;
     }
     if (isCommentStart(ln)) {
@@ -160,6 +161,8 @@ function renderBlock(b: Block, ctx: MdContext, key: string): ReactNode {
       if (b.lang === "dataview") return <Dataview key={key} ctx={ctx} q={b.code} />;
       if (b.lang === "wb-population") return <SettlementCard key={key} vault={ctx.vault} note={ctx.note} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
       if (b.lang === "wb-lexicon") return <LexiconCard key={key} vault={ctx.vault} note={ctx.note?.path} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
+      if (b.lang === "gloss") return <GlossCard key={key} vault={ctx.vault} note={ctx.note?.path} info={b.info} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
+      if (b.lang === "wb-paradigm") return <ParadigmCard key={key} vault={ctx.vault} note={ctx.note?.path} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
       if (b.lang === "dataviewjs") return ctx.gm ? <pre key={key} className="md-code" title="DataviewJS isn't run here"><code>{b.code}</code></pre> : null;
       return <pre key={key} className="md-code"><code>{b.code}</code></pre>;
     case "heading": {

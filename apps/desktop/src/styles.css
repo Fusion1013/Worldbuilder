@@ -1849,3 +1849,22 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .le-help p { margin: 6px 0; }
 .le-evo-start { max-width: 560px; }
 .le-sense .le-line input { flex: 1; }
+
+/* grammar (LANGUAGES.md §8) */
+.le-paradigm th { font-weight: 400; color: var(--muted); text-align: left; white-space: nowrap; }
+.le-paradigm td { padding: 2px 6px; }
+.le-cell { background: none; border: 1px solid transparent; padding: 1px 6px; font: inherit; color: var(--text); text-align: left; }
+.le-cell:hover, .le-cell.on { background: var(--panel-2); border-color: var(--line); }
+.le-cell.typed, .le-typed { color: #ffe2a8; }
+.le-cell.missing { color: var(--muted); }
+.le-typology > label { grid-template-columns: 170px minmax(0, 1fr); }
+.le-typology select { min-width: 0; width: 100%; }
+.le-wide { width: 100%; margin-top: 6px; }
+.gloss-sentence { margin: 8px 0; }
+.gloss-words { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.gloss-word { display: inline-grid; }
+.gloss-word > span:first-child, .gloss-word .linkish { font-size: 15px; }
+.gloss-under { color: var(--muted); font-size: 12px; }
+.gloss-word.differs .gloss-under, .gloss-word.unknown .gloss-under { color: #f5d08a; }
+.gloss-word.unknown > span:first-child { text-decoration: underline dotted #f5d08a; text-underline-offset: 3px; }
+.gloss-free { margin-top: 4px; font-style: italic; }

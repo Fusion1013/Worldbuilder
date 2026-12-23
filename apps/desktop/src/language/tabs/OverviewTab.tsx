@@ -1,7 +1,7 @@
 /** Overview: pick a sound to start from, nudge it, and hear what comes out. All a casual user needs. */
 import { useMemo, useState } from "react";
 import {
-  compileSounds, compileSpelling, describeSounds, languagePresets, mainSpelling, makeNames, namingLanguages, nudge, NUDGES, presetMutations, sampleWords, spell, stylesOf, takenNames, canMake,
+  compileSounds, compileSpelling, describeGrammar, describeSounds, languagePresets, mainSpelling, makeNames, namingLanguages, nudge, NUDGES, presetMutations, sampleWords, spell, stylesOf, takenNames, canMake,
   type LanguageData, type Nudge,
 } from "@worldbuilder/core";
 import { TextField } from "../fields.tsx";
@@ -56,6 +56,7 @@ export function OverviewTab(p: TabProps) {
             : <><input autoFocus value={keep} aria-label="Name of the preset" onChange={(e) => setKeep(e.target.value)} /><button className="primary" disabled={!keep.trim()} onClick={() => void p.run(`Save the preset ${keep.trim()}`, presetMutations(vault, keep, { phonology: ph, orthographies: sounds.orthographies, ...(sounds.names && { names: sounds.names }) }, `The sound of ${title}`)).then((ok) => ok && setKeep(null))}>{presets.some((x) => x.path && x.name.toLowerCase() === keep.trim().toLowerCase()) ? "Replace" : "Save"}</button><button onClick={() => setKeep(null)}>Cancel</button></>}
         </section>
       </>}
+      {describeGrammar(sounds.grammar).length > 0 && <section><h4>How its sentences go <button className="linkish" onClick={() => p.onTab("grammar")}>Grammar</button></h4><ul className="le-plain" data-testid="le-describe-grammar">{describeGrammar(sounds.grammar).map((x) => <li key={x}>{x}</li>)}</ul></section>}
       <section>
         <h4>Its own name</h4>
         <TextField label="What its speakers call it" placeholder="what its speakers call it" value={typeof n.data["native-name"] === "string" ? n.data["native-name"] : ""} onSave={(v) => void p.run(`Set native-name of ${title}`, [v.trim() ? { kind: "setProperty", path, key: "native-name", value: v.trim() } : { kind: "deleteProperty", path, key: "native-name" }])} />

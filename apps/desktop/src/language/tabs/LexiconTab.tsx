@@ -104,7 +104,7 @@ export function LexiconTab(p: TabProps) {
         {shown.length ? <Rows words={shown} render={row} focus={word?.entry.id} /> : <div className="empty">{all.length ? "No word fits." : <>{title} has no words yet. Add one above, bring in a list, or start with <button className="linkish" onClick={() => setView("gaps")}>the core words</button>.</>}</div>}
         {word && <aside className="le-side">
           <button className="icon le-close" aria-label="Close the word" onClick={() => p.onWord(undefined)}>×</button>
-          <WordForm p={p} word={word} issues={issues.filter((i) => i.id === word.entry.id)} fieldNames={[...new Set([...fields.map((f) => f.field), ...FIELDS])]} onPut={(l, e) => void saveWords(l, [e])}
+          <WordForm p={p} word={word} issues={issues.filter((i) => i.id === word.entry.id)} fieldNames={[...new Set([...fields.map((f) => f.field), ...FIELDS])]} onPut={(l, e) => void saveWords(l, [e])} onAdd={(e) => void saveWords(`Add ${e.form}`, [e]).then((ok) => ok && p.onWord(e.id))}
             onDrop={() => void saveAll(`Remove ${word.entry.form}`, dropWord(vault, path, word.entry.id)).then((ok) => ok && p.onWord(undefined))} onRestore={() => void saveAll(`${word.entry.form} without changes`, ownWords(vault, path).filter((e) => e.id !== word.entry.id))}
             onWord={(l, id) => p.onWord(id, l)} onNote={() => makeNote(word)} />
         </aside>}

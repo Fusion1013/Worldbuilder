@@ -19,6 +19,14 @@ lang-data: "[[Aldic.lang.json]]"
 
 The language of [[Aldor]] and of the court in [[Varn]].
 
+## Nouns
+
+A noun has two cases left. The dative was given up in about 880.
+
+```wb-paradigm
+word: stan
+```
+
 ## In place names
 
 ```wb-lexicon

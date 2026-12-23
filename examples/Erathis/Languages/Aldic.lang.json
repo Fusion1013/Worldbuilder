@@ -117,14 +117,14 @@
     { "id": "01MAG36PTGAFH3TG7ND0D902GM", "form": "en", "pos": "num", "senses": [{ "gloss": "one", "fields": ["number"] }] },
     { "id": "01MAG36QSRGTEP78QHQ4YX888M", "form": "twa", "pos": "num", "senses": [{ "gloss": "two", "fields": ["number"] }] },
     { "id": "01MAG36RS0AWEWDJ00W61CVY5B", "form": "thri", "pos": "num", "senses": [{ "gloss": "three", "fields": ["number"] }] },
-    { "id": "01MAG36SR8AX0YF7TG8GKZVFS5", "form": "gan", "pos": "v", "senses": [{ "gloss": "to go", "fields": ["motion"] }] },
-    { "id": "01MAG36TQGWS1RH2PV13RBYTR1", "form": "kom", "pos": "v", "senses": [{ "gloss": "to come", "fields": ["motion"] }] },
-    { "id": "01MAG36WP0A2X0S00K86DAXK7H", "form": "et", "pos": "v", "senses": [{ "gloss": "to eat", "fields": ["action"] }] },
-    { "id": "01MAG36XN8RZ37ZZSP4PQZ7DKM", "form": "se", "pos": "v", "senses": [{ "gloss": "to see", "fields": ["action"] }] },
+    { "id": "01MAG36SR8AX0YF7TG8GKZVFS5", "form": "gan", "pos": "v", "senses": [{ "gloss": "to go", "fields": ["motion"] }], "class": "strong", "irregular": { "past": "yed" } },
+    { "id": "01MAG36TQGWS1RH2PV13RBYTR1", "form": "kom", "pos": "v", "senses": [{ "gloss": "to come", "fields": ["motion"] }], "class": "strong", "irregular": { "past": "kam" } },
+    { "id": "01MAG36WP0A2X0S00K86DAXK7H", "form": "et", "pos": "v", "senses": [{ "gloss": "to eat", "fields": ["action"] }], "class": "strong", "irregular": { "past": "at" } },
+    { "id": "01MAG36XN8RZ37ZZSP4PQZ7DKM", "form": "se", "pos": "v", "senses": [{ "gloss": "to see", "fields": ["action"] }], "class": "strong", "irregular": { "past": "sah" } },
     { "id": "01MAG36YMG0QZ4513D6V53Z27K", "form": "wit", "pos": "v", "senses": [{ "gloss": "to know", "fields": ["action"] }] },
     { "id": "01MAG36ZKRF4DZ1MMM6C7V6TPQ", "form": "derv", "pos": "v", "senses": [{ "gloss": "to die", "fields": ["action"] }] },
     { "id": "01MAG370K0TE16YTWH7FS2B05Y", "form": "sla", "pos": "v", "senses": [{ "gloss": "to hit", "fields": ["action"] }, { "gloss": "to kill", "fields": ["action"] }] },
-    { "id": "01MAG371J8YAPWDVJ1K3NWKHCD", "form": "singan", "pos": "v", "senses": [{ "gloss": "to sing", "fields": ["speech"] }] },
+    { "id": "01MAG371J8YAPWDVJ1K3NWKHCD", "form": "singan", "pos": "v", "senses": [{ "gloss": "to sing", "fields": ["speech"] }], "class": "strong" },
     { "id": "01MAG372HGQCZ91ZQ3PBS4P2KA", "form": "heved", "pos": "n", "senses": [{ "gloss": "head", "fields": ["body"] }] },
     { "id": "01MAG373GR64ZC1SCRMBK4SMW3", "form": "hond", "pos": "n", "senses": [{ "gloss": "hand", "fields": ["body"] }, { "gloss": "helper", "fields": ["people"] }] },
     { "id": "01MAHCC04R49WAWT61XZ6F7TF8", "over": true, "senses": [{ "gloss": "heart", "fields": ["body"] }, { "gloss": "courage", "fields": ["feeling"] }], "form": "" },
@@ -136,7 +136,11 @@
     { "id": "01MAG37F7RJC03NGSRKXNH5BHP", "form": "wara", "pos": "n", "senses": [{ "gloss": "sea trade", "fields": ["trade"] }], "attested": "0880", "etymon": { "kind": "loan", "from": [{ "id": "01MAG357YGBWVHJ4D7GT4XWXKW", "lang": "[[Thessan]]", "form": "mara" }] } },
     { "id": "01MAG37G70B07DA9V7870RHE2V", "form": "vlot", "pos": "adv", "senses": [{ "gloss": "at once, sharply", "fields": ["speech"] }] },
     { "id": "01MAG37H68PKNW1E885C4KX5QD", "form": "drosk", "pos": "n", "senses": [{ "gloss": "trouble, a mess" }, { "gloss": "a fool", "fields": ["people"], "register": "slang" }] },
-    { "id": "01MAG37J5GB7ZYKMQE3BF2YHG8", "form": "-ing", "pos": "aff", "senses": [{ "gloss": "son or daughter of", "fields": ["kinship"] }] }
+    { "id": "01MAG37J5GB7ZYKMQE3BF2YHG8", "form": "-ing", "pos": "aff", "senses": [{ "gloss": "son or daughter of", "fields": ["kinship"] }] },
+    { "id": "01MAHCC238HHHBTBFFHH6SZVA0", "over": true, "irregular": { "nom.pl": "feder" } },
+    { "id": "01MAHCC32G42VSG0KHZE6R1W83", "over": true, "irregular": { "nom.pl": "meder" } },
+    { "id": "01MAHCC41RK6MXT1DWKN7YE61Y", "over": true, "irregular": { "nom.pl": "brether" } },
+    { "id": "01MAJ1H1ZAEGT3WBVJST8J8AG5", "form": "", "senses": [], "gone": true }
   ],
   "evolution": {
     "changes": [
@@ -150,5 +154,49 @@
       "[0950] e > 0 / CC_#"
     ],
     "tests": ["hlaif > hlaf", "mari > mere", "furdi > ford"]
+  },
+  "grammar": {
+    "typology": {
+      "order": "SVO",
+      "adjectives": "before",
+      "owners": "before",
+      "adpositions": "before",
+      "compounds": "last",
+      "articles": "none",
+      "building": "fusional",
+      "pronouns": "kept",
+      "questions": "order"
+    },
+    "categories": ["case: nom, obl, dat [until 0880]", "number: sg, pl", "tense: prs, pst", "person: 1, 2, 3", "degree: pos, cmpr, sup"],
+    "tables": [
+      {
+        "id": "n",
+        "pos": "n",
+        "axes": ["case", "number"],
+        "rules": ["nom sg: 0", "obl sg: -e", "pl: -as", "obl pl: -um", "dat sg: -e", "dat pl: -um"]
+      },
+      {
+        "id": "v",
+        "pos": "v",
+        "axes": ["tense", "person", "number"],
+        "rules": ["stem = an > 0 / CC_#", "prs sg: -e", "prs 3 sg: -eth", "prs pl: -on", "pst: -de", "pst pl: -don"]
+      },
+      {
+        "id": "v-strong",
+        "label": "Strong verbs",
+        "pos": "v",
+        "class": "strong",
+        "axes": ["tense", "person", "number"],
+        "rules": ["stem = an > 0 / CC_#", "past = i > a; e > o", "prs sg: -e", "prs 3 sg: -eth", "prs pl: -on", "pst: {past}", "pst pl: {past} -on"]
+      },
+      {
+        "id": "adj",
+        "pos": "adj",
+        "axes": ["degree"],
+        "rules": ["pos: 0", "cmpr: -er", "sup: -est"]
+      }
+    ],
+    "joins": ["V > 0 / _+V", "d > 0 / _+d", "b > p / _+s"],
+    "derivation": ["n > n: -werd \"keeper of {}\"", "n > adj: -ig \"full of {}\"", "adj > n: -nes \"being {}\"", "v > n: -er \"one who does this: {}\""]
   }
 }
