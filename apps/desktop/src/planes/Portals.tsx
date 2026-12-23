@@ -1,6 +1,6 @@
 /** Portals (PLANES.md §6): their state in words, on their page, on the page of the plane they lead to, and what `opens` can be. */
 import { useMemo, useState } from "react";
-import { exitSpaces, isPlane, isPortal, planeMapPlan, planeSpaces, setSpacePlane, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type Mutation, type NoteRecord, type Place, type PortalState, type Vault } from "@worldbuilder/core";
+import { bleedAt, formatLength, exitSpaces, isPlane, isPortal, planeMapPlan, planeSpaces, setSpacePlane, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type Mutation, type NoteRecord, type Place, type PortalState, type Vault } from "@worldbuilder/core";
 import { worldRange } from "../timeui.ts";
 
 export const PORTAL_STATES: Record<PortalState, string> = { open: "Open", needs: "Open if", unpredictable: "Unpredictable", closed: "Closed", sometimes: "Opens at times", unknown: "Unknown", gone: "Not there" };
@@ -24,6 +24,14 @@ export function portalText(vault: Vault, n: NoteRecord, cursor: Cursor): string 
   return s;
 }
 
+/** What comes through round a portal's near end: "Tenebris bleeds through, strength 9, 5 km around". */
+export function bleedText(vault: Vault, n: NoteRecord, cursor: Cursor): string | undefined {
+  const b = bleedAt(vault, n, cursor), e = b?.near;
+  if (!e || !vault.environment.attributes.has("planar-bleed")) return undefined;
+  const names = e.planes.map((p) => vault.get(p)!.title);
+  return `${names.join(" and ")} bleed${names.length > 1 ? "" : "s"} through${b.strength === undefined ? "" : `, strength ${b.strength}`}, ${formatLength(e.radius, vault.spaceDef(e.space).units)} around`;
+}
+
 /** Where it leads, for a tooltip: "→ The Emberdeep (one way)". */
 export function portalLeads(vault: Vault, n: NoteRecord, cursor: Cursor): string {
   const p = portalAt(vault, n, cursor);
@@ -37,7 +45,7 @@ function PortalSection({ vault, version, note, cursor, onOpen, onJump, onShowOnM
   const at = dayOf(vault, cursor);
   const p = useMemo(() => portalAt(vault, note, cursor), [vault, version, note, cursor]);
   const near = useMemo(() => (onJump ? { prev: nextOpening(vault, note, at, -1), next: nextOpening(vault, note, at) } : null), [vault, version, note, at, !onJump]);
-  const end = p.to.length === 1 ? p.to[0] : undefined;
+  const bleed = bleedText(vault, note, cursor), end = p.to.length === 1 ? p.to[0] : undefined;
   const space = end && isPlane(vault, vault.get(end)!) ? exitSpaces(vault, end)[0] : undefined, map = space ? vault.maps(space)[0] : undefined;
   const back = !!p.near && !!p.far && p.far.space === mapSpace && p.near.space !== mapSpace;   // looking at the far side
   const go = () => { if (back) onShowOnMap!(note.path, p.near); else if (p.far && onShowOnMap) onShowOnMap(note.path, p.far); else if (map && onOpenMap) onOpenMap(map.path); else onOpen(end!); };
@@ -57,6 +65,7 @@ function PortalSection({ vault, version, note, cursor, onOpen, onJump, onShowOnM
         {end && <button onClick={go} title={where} data-testid="portal-through">{back ? "Go back" : "Go through"}</button>}
         {end && !p.far && map && run && <button onClick={() => void place()} title={`Puts its other end in the middle of ${map.title}. Drag it from there.`} data-testid="portal-exit">Place its exit</button>}
       </div>
+      {bleed && <div className="muted" data-testid="portal-bleed">{bleed}</div>}
       {near && (near.prev || near.next) && (
         <div className="time-row">
           <span className="muted">Opening:</span>

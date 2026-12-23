@@ -18,6 +18,7 @@ import { ENV_PREFIX, knownValue, suggestValue, valueDepth, type AttributeDef } f
 import type { NoteRecord, VaultPath } from "./types.ts";
 import type { Cursor } from "./time.ts";
 import type { Vault } from "./vault.ts";
+import { bleedZones } from "./planes/bleed.ts";
 
 export type AttrSource =
   /** `season`: the zone says this only then (its `seasonal` block). */
@@ -87,6 +88,8 @@ export interface ZoneEntry {
   buffer: number;
   kind: ZoneKind;
   provides: { attr: string; key: string }[];
+  /** What it provides when that isn't what the note's own keys say: the bleed of a portal. */
+  values?: Record<string, (string | number)[]>;
   priority: number;
   secret: boolean;
 }
@@ -255,6 +258,7 @@ function buildIndex(vault: Vault, space: string, t: Cursor): ZoneIndex {
     zones.push({ n, shape: s.shape, bbox: bboxOf(s.shape), area, buffer, kind: kind ?? "zone", provides, priority: typeof pr === "number" ? pr : 0, secret: vault.isSecret(n) });
     if ((kind === "landmass" || kind === "island") && s.shape.kind === "area") landParts.push(s.shape.polys);
   }
+  zones.push(...bleedZones(vault, space, t));
   let land: MultiPoly | null = null;
   if (landParts.length === 1) land = landParts[0];
   else if (landParts.length > 1) { try { land = union(landParts); } catch { land = landParts.flat(); } }
@@ -326,11 +330,11 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
   const cands = new Map<string, Candidate[]>();
   inside.forEach((z, i) => {
     for (const pr of z.provides) {
-      const vals = zoneValues(vault, z.n, pr.attr, pr.key, t, season);
+      const vals = entryValues(vault, z, pr.attr, pr.key, t, season);
       if (!vals.length) continue;
       loc.zones[i].provides.push(pr.attr);
       if (!cands.has(pr.attr)) cands.set(pr.attr, []);
-      const only = seasonalValue(vault, z.n, pr.attr, pr.key, t, season) !== undefined ? season : undefined;
+      const only = !z.values && seasonalValue(vault, z.n, pr.attr, pr.key, t, season) !== undefined ? season : undefined;
       for (const value of vals) cands.get(pr.attr)!.push({ value, z, key: pr.key, season: only });
     }
   });
@@ -425,6 +429,9 @@ export function atTimeOfYear(vault: Vault, l: Locality, when: YearPoint): Locali
   if (!r) m.set(id, r = resolveLocality(vault, l.space, l.at, l.time, 0, { when }));
   return r;
 }
+
+/** The values of a zone in the index: worked out with it, or read from its note. */
+export const entryValues = (vault: Vault, z: ZoneEntry, attr: string, key: string, t: Cursor, season?: string): (string | number)[] => z.values?.[attr] ?? (z.values ? [] : zoneValues(vault, z.n, attr, key, t, season));
 
 /** The values a zone gives an attribute at t (numbers for number attributes), as the resolver reads them. Without a season, those of the whole year. */
 export function zoneValues(vault: Vault, n: NoteRecord, attr: string, key: string, t: Cursor, season?: string): (string | number)[] {

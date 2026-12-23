@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "./leafletPopout.ts";
 import { journeyStops, routeProgress, type Cursor, type MapInfo, type NoteRecord, type Place, type Vault } from "@worldbuilder/core";
-import { isPlane, isPortal, planeOf, portalAt, portalEndsOn, portals, portalState } from "@worldbuilder/core";
+import { bleedZones, isPlane, isPortal, planeOf, portalAt, portalEndsOn, portals, portalState } from "@worldbuilder/core";
 import { portalLeads, portalText } from "./planes/Portals.tsx";
 import { roundCoord } from "./util.ts";
 import { IconImages, typeStyle, type TypeStyle } from "./mapstyle.ts";
@@ -20,6 +20,8 @@ export interface LayerState {
   /** Portals: leave out those that aren't open, and draw lines to the other end on the same map. */
   openOnly?: boolean;
   portalLinks?: boolean;
+  /** Leave out the faint areas where another plane bleeds through. */
+  noBleed?: boolean;
 }
 
 export interface LinkSettings {
@@ -631,6 +633,12 @@ export function MapView(p: Props) {
     if (mapChanged) s.frame();
     // ---- the other ends of portals: where those that lead here come out
     s.ends.clearLayers();
+    if (!layers.noBleed) for (const z of bleedZones(vault, space, cursor)) {
+      const n = z.n, ok = !match || match(n), sel = n.path === selected, st = portalState(vault, n, cursor);
+      if (z.shape.kind !== "area" || layers.hidden.has(n.type) || n.data["map-hidden"] === true || (!ok && filterMode === "hide" && !sel) || (layers.openOnly && !sel && st !== "open" && st !== "needs")) continue;
+      const color = styleOf(n.type).color, k = (ok ? 1 : 0.4) * (layers.opacity[n.type] ?? 1);
+      L.polygon(z.shape.polys.map((p) => p.map((r) => r.map((q) => toLL(q[0], q[1])))), { renderer: s.renderer, interactive: false, color, weight: sel ? 1.8 : 1, opacity: (sel ? 0.95 : 0.6) * k, dashArray: "2 5", fillColor: color, fillOpacity: (sel ? 0.24 : 0.15) * k }).addTo(s.ends).bringToBack();
+    }
     for (const { n, portal } of portalEndsOn(vault, space, cursor)) {
       const ok = !match || match(n), sel = n.path === selected;
       if (layers.hidden.has(n.type) || (!ok && filterMode === "hide" && !sel)) continue;

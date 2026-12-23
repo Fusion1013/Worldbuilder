@@ -531,6 +531,8 @@ fields:
   one-way: { type: bool }
   opens: { type: text, temporal: step }
   needs: { type: text, temporal: step }
+  bleed-radius: { type: number, temporal: step }
+  bleed-strength: { type: number, temporal: step }
 expected: { fields: [ leads-to ] }
 `,
   plane: `name: Plane
@@ -543,6 +545,7 @@ fields:
   encompasses: { type: links, target: [ plane ], kind: encompasses }
   inside: { type: link, target: [ plane ], kind: inside }
   touches: { type: links, target: [ plane ], kind: touches }
+  bleeds-as: { type: text }
 expected: { fields: [ kind ] }
 `,
   character: `name: Character

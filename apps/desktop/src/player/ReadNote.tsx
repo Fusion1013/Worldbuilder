@@ -10,10 +10,10 @@ import { colorOf } from "../mapstyle.ts";
 import { spanLabel } from "../timeui.ts";
 import { inline, Markdown, type MdContext } from "../markdown/render.tsx";
 
-const HIDDEN_KEYS = new Set(["type", "coords", "space", "fc-date", "fc-end", "fc-start", "fc-calendar", "date-precision", "aliases", "tags", "icon", "image", "shape", "art", "scenario", "map-hidden", "bounds"]);
+const HIDDEN_KEYS = new Set(["type", "coords", "space", "fc-date", "fc-end", "fc-start", "fc-calendar", "date-precision", "aliases", "tags", "icon", "image", "shape", "art", "scenario", "map-hidden", "bounds", "bleeds-as"]);
 
 /** Shown in the portal's own section, or (when it opens) not at all. */
-const PORTAL_KEYS = new Set(["leads-to", "exit", "one-way", "needs", "opens"]);
+const PORTAL_KEYS = new Set(["leads-to", "exit", "one-way", "needs", "opens", "bleed-radius", "bleed-strength"]);
 
 /** A value in words; values by season as "winter: terrain ice; summer: …". */
 const valueText = (v: unknown): string => (v && typeof v === "object" && !Array.isArray(v)

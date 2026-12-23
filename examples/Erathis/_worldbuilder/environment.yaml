@@ -36,6 +36,9 @@ attributes:
   elevation: { type: number, unit: m }
   rainfall: { type: number, unit: mm/yr }
   magic: { type: number, range: [0, 10], secret: true, combine: max }
+  # what comes through near a portal: one value for each plane (docs/PLANES.md, 4.6)
+  planar-bleed: { type: enum, values: [waking-world, emberdeep, stillwater, pale-mirror, long-sleep], multi: true }
+  planar-strength: { type: number, range: [0, 10], combine: max }
 
 combine-default: most-specific
 coast-width: 5

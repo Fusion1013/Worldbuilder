@@ -312,3 +312,24 @@ export function gridCell(kind: CellGrid, size: number, p: Pt): { col: number; ro
 
 /** "0412" style label for a cell, as hex crawls write them. */
 export const cellLabel = (c: { col: number; row: number }) => `${String(c.col).padStart(2, "0")}${String(c.row).padStart(2, "0")}`;
+
+/** Buffers built from circles get slow on long outlines; above this many circles, sample instead. */
+const MAX_CIRCLES = 1500;
+export function bufferLines(lines: Line[], r: number, sides?: number): MultiPoly | null {
+  if (r <= 0) return [];
+  let n = 0;
+  for (const l of lines) { n += 1; for (let i = 1; i < l.length; i++) n += Math.ceil(Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]) / (r * 0.5)); }
+  if (n > MAX_CIRCLES) return null;
+  const parts = lines.map((l) => strokeArea(l, r, sides)).filter((p) => p.length);
+  return parts.length ? union(parts) : [];
+}
+/** The shape grown by r: areas keep their inside; lines and points become corridors and circles. */
+export function bufferShape(s: Shape, r: number, sides?: number): MultiPoly | null {
+  if (s.kind === "line") return bufferLines(s.lines, r, sides);
+  const rings = s.polys.flatMap((p) => p.map((ring) => [...ring, ring[0]]));
+  const edge = bufferLines(rings, r, sides);
+  return edge === null ? null : union([s.polys, edge]);
+}
+
+/** Metres in a unit of length. */
+export const METRES: Record<string, number> = { m: 1, km: 1000, mi: 1609.344, miles: 1609.344, ft: 0.3048, league: 4828, leagues: 4828 };

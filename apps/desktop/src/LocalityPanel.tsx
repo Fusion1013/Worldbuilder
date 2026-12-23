@@ -4,7 +4,7 @@ import {
   type AttrSource, type AttrValue, type Cursor, type DistMatch, type GridKind, type Pt, type Vault,
 } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
-import { portalLeads, portalText, StateMark } from "./planes/Portals.tsx";
+import { bleedText, portalLeads, portalText, StateMark } from "./planes/Portals.tsx";
 
 interface Props {
   vault: Vault;
@@ -221,7 +221,7 @@ export function LocalityPanel(p: Props) {
 
       {section("nearby", "Nearby", nearby.length, <>
         {nearby.length === 0 && <div className="muted">Nothing within {len(p.radius)}.</div>}
-        {nearby.map((x) => <div key={x.note} className="loc-near">{link(x.note)} <span className="muted">{x.distance < 1e-6 ? "here" : `${len(x.distance)} ${x.direction}`}</span>{(() => { const n = vault.get(x.note); return n && isPortal(vault, n) ? <div className="muted" data-testid="loc-portal"><StateMark state={portalState(vault, n, cursor)} /> {portalLeads(vault, n, cursor)} · {portalText(vault, n, cursor)}</div> : null; })()}</div>)}
+        {nearby.map((x) => <div key={x.note} className="loc-near">{link(x.note)} <span className="muted">{x.distance < 1e-6 ? "here" : `${len(x.distance)} ${x.direction}`}</span>{(() => { const n = vault.get(x.note); return n && isPortal(vault, n) ? <div className="muted" data-testid="loc-portal"><StateMark state={portalState(vault, n, cursor)} /> {portalLeads(vault, n, cursor)} · {portalText(vault, n, cursor)}{(() => { const b = bleedText(vault, n, cursor); return b ? ` · ${b}` : ""; })()}</div> : null; })()}</div>)}
       </>)}
 
       {section("history", "History here", hist.events.length + hist.battlefields.length + (ownership.length ? 1 : 0), <>

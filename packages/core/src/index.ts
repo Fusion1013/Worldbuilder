@@ -19,6 +19,7 @@ export * from "./almanac/when.ts";
 export * from "./almanac/influences.ts";
 export * from "./planes/portals.ts";
 export * from "./planes/planes.ts";
+export * from "./planes/bleed.ts";
 export * from "./time.ts";
 export * from "./dataview.ts";
 export * from "./geometry.ts";

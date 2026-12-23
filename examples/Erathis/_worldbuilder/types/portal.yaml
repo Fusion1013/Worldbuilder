@@ -10,4 +10,6 @@ fields:
   one-way: { type: bool }
   opens: { type: text, temporal: step }
   needs: { type: text, temporal: step }
+  bleed-radius: { type: number, temporal: step }
+  bleed-strength: { type: number, temporal: step }
 expected: { fields: [ leads-to ] }

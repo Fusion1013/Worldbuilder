@@ -58,6 +58,15 @@ export function Popover({ label, active, children, title, wide }: { label: React
     const el = pop.current;
     if (!open || !el) return;
     el.style.transform = "";
+    const bar = el.closest(".map-bar"), win = el.ownerDocument.defaultView ?? window;
+    if (bar) {   // the bar scrolls sideways, which cuts off what hangs out of it: open over it instead, inside its panel
+      const h = el.parentElement!.getBoundingClientRect(), b = bar.getBoundingClientRect(), top = h.bottom + 4;
+      Object.assign(el.style, { position: "fixed", top: "0px", left: "0px", right: "auto", maxHeight: `${Math.max(120, win.innerHeight - top - 8)}px`, overflowY: "auto" });
+      const o = el.getBoundingClientRect();   // where 0,0 is: a panel can be what "fixed" is relative to
+      el.style.top = `${top - o.top}px`;
+      el.style.left = `${Math.max(b.left + 4, Math.min(h.left, b.right - o.width - 4)) - o.left}px`;
+      return;
+    }
     const r = el.getBoundingClientRect();
     const dx = r.left < 6 ? 6 - r.left : r.right > window.innerWidth - 6 ? window.innerWidth - 6 - r.right : 0;
     if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`;

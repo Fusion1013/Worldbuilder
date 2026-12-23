@@ -18,7 +18,7 @@ import { PAINT_IMPLS } from "./editor/painttools.ts";
 import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
 import { STRUCT_IMPLS } from "./editor/structtools.ts";
 import { duplicateFeature, placeTool, placeTypes, renameMutations, typeName } from "./editor/extras.ts";
-import { layerAt, translateLayer } from "@worldbuilder/core";
+import { bleedZones, layerAt, translateLayer } from "@worldbuilder/core";
 import { EditNotices, ShapeOpOptions, SplitOptions, SubdivideOptions, TimeToggles } from "./editor/StructOptions.tsx";
 import { onionLayers } from "./editor/onion.ts";
 import { AREA_BRUSHES, ART_TOOLS, ArtOptions, ArtPanel, artTool, LabelInput, stampImage } from "./editor/art.tsx";
@@ -307,6 +307,7 @@ export function MapEditor(p: Props) {
     const hl = p.highlight ? vault.get(p.highlight) : undefined;
     const hs = hl ? vault.shapeAt(hl, cursor) : undefined;
     if (hs && hs.space === space) outline(hs.shape, GOLD);
+    if (hl && !hs) for (const z of bleedZones(vault, space, cursor)) if (z.n === hl) outline(z.shape, GOLD);
     const gn = p.ghost ? vault.get(p.ghost.path) : undefined;
     const gs = gn ? vault.shapeAt(gn, p.ghost!.at) : undefined;
     if (gs && gs.space === space) outline(gs.shape, "#c9d1d9", { dashArray: "6 5", fillOpacity: 0.06, weight: 2 });

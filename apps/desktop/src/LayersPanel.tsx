@@ -23,6 +23,7 @@ export function LayersPanel({ vault, types, layers, onChange }: { vault: Vault; 
       <label className="pick-row"><input type="checkbox" checked={layers.labels} onChange={(e) => onChange({ ...layers, labels: e.target.checked })} /> Labels</label>
       {portals && <label className="pick-row" data-testid="portals-open-only"><input type="checkbox" checked={!!layers.openOnly} onChange={(e) => onChange({ ...layers, openOnly: e.target.checked })} /> Portals: only open ones</label>}
       {portals && <label className="pick-row"><input type="checkbox" checked={!!layers.portalLinks} onChange={(e) => onChange({ ...layers, portalLinks: e.target.checked })} /> Portals: lines to the other end</label>}
+      {portals && vault.environment.attributes.has("planar-bleed") && <label className="pick-row" data-testid="portals-bleed"><input type="checkbox" checked={!layers.noBleed} onChange={(e) => onChange({ ...layers, noBleed: !e.target.checked })} /> Portals: where other planes bleed through</label>}
       <div className="layer-list">
         {ordered.map(([t, c], i) => {
           const on = !layers.hidden.has(t);

@@ -36,6 +36,7 @@ import { compileScenario, parseScenario, unitAt, writeScenario, type Keyframe } 
 import { fnv1a } from "./memory-file-service.ts";
 import { ENVIRONMENT_PATH } from "./environment.ts";
 import { SEASONAL, providedKeys } from "./locality.ts";
+import { BLEED_RADIUS, BLEED_STRENGTH, BLEEDS_AS, PLANAR_BLEED, PLANAR_STRENGTH, hiddenBleedValues } from "./planes/bleed.ts";
 import { isPortal } from "./planes/portals.ts";
 import { claimsOf, endId, heldBy, noteKind } from "./relations/perspective.ts";
 import { PROSE_PATH } from "./prose/settings.ts";
@@ -181,6 +182,8 @@ export class Redactor {
     const reveal = this.revealedBy(n.data["revealed-in"]);
     // values of secret environment attributes (magic) are GM-only everywhere, revealed or not
     const envSecret = new Set(providedKeys(this.vault, n).filter((p) => this.vault.environment.attributes.get(p.attr)?.secret).map((p) => p.key));
+    if (this.vault.environment.attributes.get(PLANAR_BLEED)?.secret) envSecret.add(BLEED_RADIUS).add(BLEEDS_AS);
+    if (this.vault.environment.attributes.get(PLANAR_STRENGTH)?.secret) envSecret.add(BLEED_STRENGTH);
     // a claim stands in for the truth: neither goes out under its own name (see redactNote)
     const claims = reveal ? [] : claimsOf(this.vault, n);
     const relationship = this.vault.schemas.isA(n.type, "relationship");
@@ -404,7 +407,7 @@ export class Redactor {
     return doc.toString({ lineWidth: 0 });
   }
 
-  /** The environment vocabulary without its secret attributes (and their defaults). */
+  /** The environment vocabulary without its secret attributes (and their defaults), or the names of planes players don't know. */
   redactEnvironment(text: string): string {
     const doc = parseDocument(text);
     if (doc.errors.length) return "";
@@ -413,6 +416,17 @@ export class Redactor {
       if (!def.secret) continue;
       if (attrs && typeof (attrs as any).delete === "function") (attrs as any).delete(name);
       if (doc.hasIn(["defaults", name])) doc.deleteIn(["defaults", name]);
+    }
+    const gone = hiddenBleedValues(this.vault, (n) => this.isHidden(n)), at = ["attributes", PLANAR_BLEED];
+    if (gone.size && doc.hasIn(at)) {
+      // what is listed under one that goes moves up in its place
+      const keep = (x: unknown): unknown[] => (Array.isArray(x) ? x.flatMap(keep) : x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => { const under = keep(v); return gone.has(k) ? under : [{ [k]: under }]; }) : x === null || x === undefined || gone.has(String(x)) ? [] : [x]);
+      const def = (doc.toJS() as any).attributes[PLANAR_BLEED];
+      for (const k of ["values", "order"]) if (def?.[k] !== undefined) doc.setIn([...at, k], doc.createNode(keep(def[k])));
+      if (gone.has(String(doc.getIn(["defaults", PLANAR_BLEED])))) doc.deleteIn(["defaults", PLANAR_BLEED]);
+      // a comment can name them too
+      doc.comment = doc.commentBefore = null;
+      visit(doc, { Node: (_, n) => { n.comment = null; n.commentBefore = null; } });
     }
     return doc.toString({ lineWidth: 0 });
   }

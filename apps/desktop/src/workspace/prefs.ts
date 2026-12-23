@@ -13,8 +13,8 @@ export const store = {
 
 export const layersKey = (root: string, map: string) => `wb.layers:${root}:${map}`;
 export function loadLayers(root: string, map: string, info?: MapInfo, types: string[] = []): LayerState {
-  const raw = store.get<{ hidden: string[]; opacity: Record<string, number>; order: string[]; labels: boolean; openOnly?: boolean; portalLinks?: boolean } | null>(layersKey(root, map), null);
-  if (raw) return { hidden: new Set(raw.hidden), opacity: raw.opacity ?? {}, order: raw.order ?? [], labels: raw.labels ?? true, openOnly: raw.openOnly, portalLinks: raw.portalLinks };
+  const raw = store.get<{ hidden: string[]; opacity: Record<string, number>; order: string[]; labels: boolean; openOnly?: boolean; portalLinks?: boolean; noBleed?: boolean } | null>(layersKey(root, map), null);
+  if (raw) return { hidden: new Set(raw.hidden), opacity: raw.opacity ?? {}, order: raw.order ?? [], labels: raw.labels ?? true, openOnly: raw.openOnly, portalLinks: raw.portalLinks, noBleed: raw.noBleed };
   // a map note's `layers` list names the types shown at first; "labels" switches names on
   const listed = info?.layers;
   return {

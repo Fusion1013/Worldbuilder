@@ -24,10 +24,10 @@
  * and all of it only in its `seasons`, if it lists any.
  */
 import { closestWord as closest, compileQuery, KEYWORDS, lex, parseBoolean, QueryError, TokStream, type Predicate, type Tok } from "./query.ts";
-import { difference, inShape, intersection, shapeArea, strokeArea, union, type Line, type MultiPoly, type Pt, type Shape } from "./geometry.ts";
+import { METRES, bufferLines, bufferShape, difference, inShape, intersection, shapeArea, strokeArea, union, type Line, type MultiPoly, type Pt, type Shape } from "./geometry.ts";
 import { yearPointAt, yearPointId, yearPoints, type YearPoint } from "./almanac/seasons.ts";
 import { compareValues, isAValue, knownValue, suggestValue } from "./environment.ts";
-import { atTimeOfYear, resolveLocality, seasonalAttrs, shapeDist, zoneIndex, zoneValues, type Locality, type ZoneEntry } from "./locality.ts";
+import { atTimeOfYear, entryValues, resolveLocality, seasonalAttrs, shapeDist, zoneIndex, type Locality, type ZoneEntry } from "./locality.ts";
 import type { Cursor } from "./time.ts";
 import type { NoteRecord, VaultPath } from "./types.ts";
 import type { Vault } from "./vault.ts";
@@ -90,23 +90,6 @@ const clip = (a: MultiPoly, within: MultiPoly | null) => (within ? intersection(
 const and2 = (a: MultiPoly | null, b: MultiPoly): MultiPoly => (a && a !== b ? intersection(a, b) : b);
 const areaOf = (mp: MultiPoly) => shapeArea({ kind: "area", polys: mp });
 
-/** Buffers built from circles get slow on long outlines; above this many circles, sample instead. */
-const MAX_CIRCLES = 1500;
-function bufferLines(lines: Line[], r: number): MultiPoly | null {
-  if (r <= 0) return [];
-  let n = 0;
-  for (const l of lines) { n += 1; for (let i = 1; i < l.length; i++) n += Math.ceil(Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]) / (r * 0.5)); }
-  if (n > MAX_CIRCLES) return null;
-  const parts = lines.map((l) => strokeArea(l, r)).filter((p) => p.length);
-  return parts.length ? union(parts) : [];
-}
-/** The shape grown by r: areas keep their inside; lines and points become corridors and circles. */
-function bufferShape(s: Shape, r: number): MultiPoly | null {
-  if (s.kind === "line") return bufferLines(s.lines, r);
-  const rings = s.polys.flatMap((p) => p.map((ring) => [...ring, ring[0]]));
-  const edge = bufferLines(rings, r);
-  return edge === null ? null : union([s.polys, edge]);
-}
 const shapeBox = (s: Shape): [number, number, number, number] | null => polysBox(s.kind === "area" ? s.polys : [[s.lines.flat()]]);
 const grow = (b: [number, number, number, number] | null, r: number): MultiPoly | null => (b ? rect(b[0] - r, b[1] - r, b[2] + r, b[3] + r) : null);
 
@@ -212,11 +195,10 @@ const nested = (ec: RegionCtx) => !!ec.vault.spaceDef(ec.space).parent;
 
 // ---------- units ----------
 
-const UNIT_M: Record<string, number> = { m: 1, km: 1000, mi: 1609.344, miles: 1609.344, ft: 0.3048, league: 4828, leagues: 4828 };
 function toSpaceUnits(vault: Vault, space: string, d: { v: number; unit?: string }): number {
   if (!d.unit) return d.v;
   const su = vault.spaceDef(space).units?.toLowerCase();
-  const a = UNIT_M[d.unit.toLowerCase()], b = su ? UNIT_M[su] : undefined;
+  const a = METRES[d.unit.toLowerCase()], b = su ? METRES[su] : undefined;
   return a && b ? (d.v * a) / b : d.v;
 }
 
@@ -265,7 +247,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     if (t?.k === "num") return { v: t.v };
     const m = t?.k === "word" ? /^(\d+(?:\.\d+)?)([a-z]+)$/i.exec(t.v) : null;
     if (m) {
-      if (!UNIT_M[m[2].toLowerCase()]) fail(`unknown unit "${m[2]}" (use m, km, mi, ft or leagues, or a plain number in the map's units)`, t);
+      if (!METRES[m[2].toLowerCase()]) fail(`unknown unit "${m[2]}" (use m, km, mi, ft or leagues, or a plain number in the map's units)`, t);
       return { v: Number(m[1]), unit: m[2] };
     }
     return fail(`${what} needs a distance, like within 20 of …`, t);
@@ -312,7 +294,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
       for (const z of zs) {
         const pr = z.provides.find((p) => p.attr === attr);
         if (!pr) continue;
-        const sets = seasonsOf(ec, z).map((s) => zoneValues(ec.vault, z.n, attr, pr.key, ec.t, s)), vals = [...new Set(sets.flat())];
+        const sets = seasonsOf(ec, z).map((s) => entryValues(ec.vault, z, attr, pr.key, ec.t, s)), vals = [...new Set(sets.flat())];
         if (!vals.length) continue;
         if (sets.length > 1 && sets[0].join("\u0000") !== sets[1].join("\u0000")) ok = false;
         if (vals.length > 1 && !multi) ok = false;

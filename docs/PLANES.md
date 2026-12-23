@@ -294,7 +294,7 @@ An echo of an echo isn't allowed, and neither is one with a parent. Both give an
 A portal with a `bleed-radius` acts as a zone: a circle round its point, or its shape grown by the radius. The radius is in the units of its space.
 
 - It provides `planar-bleed`, with the plane's value, and `planar-strength`, with `bleed-strength`. These are the attributes the vault has.
-- **The plane's value** is `bleeds-as` if set. Otherwise it is the vocabulary value that matches the plane's name, an alias, or the first word of its name.
+- **The plane's value** is `bleeds-as` if set. Otherwise it is the vocabulary value that matches the plane's name, an alias, or the first word of its name, or what follows "Plane of".
 - **Strength is the same throughout.** A fade towards the edge would be an invented number. For two steps, draw a zone by hand.
 - **It lasts as long as the portal exists**, open or closed. The lore describes bleed as something that soaks in, and plants don't move every full moon. When a sealed portal stops bleeding, that is `bleed-strength@1330: 0`.
 - With several planes in `leads-to`, it provides all their values.
@@ -551,6 +551,8 @@ The leak scan gains a vault with a secret plane, linked from a portal, a space, 
 *Done when:* a portal can be followed from the world to its exit on a plane's map and back, on the same date; and a plane without a map opens its page instead.
 
 ### C4. Planar bleed
+
+*Status: built* (2026-12-23, see [PHASEC4.md](PHASEC4.md)). The values for Avasar were agreed and added.
 
 1. `bleedValue` and `bleeds-as`.
 2. `bleedZones` in the zone index, with `values` on `ZoneEntry`.

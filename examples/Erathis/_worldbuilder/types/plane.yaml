@@ -8,4 +8,5 @@ fields:
   encompasses: { type: links, target: [ plane ], kind: encompasses }
   inside: { type: link, target: [ plane ], kind: inside }
   touches: { type: links, target: [ plane ], kind: touches }
+  bleeds-as: { type: text }
 expected: { fields: [ kind ] }

@@ -4,7 +4,7 @@
  * and routes, a war's control areas, and the places with their names. PNG is the same SVG drawn
  * onto a canvas. Built from a player vault, it has nothing in it players shouldn't see.
  */
-import { isPlane, labelPoint, portalEndsOn, stateAt, type Box, type Cursor, type Line, type MapInfo, type MultiPoly, type Pt, type Vault } from "@worldbuilder/core";
+import { bleedZones, isPlane, labelPoint, portalEndsOn, stateAt, type Box, type Cursor, type Line, type MapInfo, type MultiPoly, type Pt, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { sideColor } from "./battle/common.ts";
 
@@ -134,6 +134,8 @@ export function mapSvg(o: MapExportOpts): string {
     if (s.shape.kind === "area") out.push(`<path d="${pathOf(s.shape.polys)}" fill="${esc(c)}" fill-opacity="0.16" fill-rule="evenodd" stroke="${esc(c)}" stroke-width="1.6" stroke-opacity="0.85"/>`);
     else for (const l of s.shape.lines) out.push(`<path d="${lineOf(l)}" fill="none" stroke="${esc(c)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9"/>`);
   }
+  // where other planes bleed through
+  for (const z of bleedZones(vault, space, cursor)) if (z.shape.kind === "area" && z.n.data["map-hidden"] !== true) out.push(`<path d="${pathOf(z.shape.polys)}" fill="${esc(colorOf(vault, z.n.type))}" fill-opacity="0.14" fill-rule="evenodd" stroke="${esc(colorOf(vault, z.n.type))}" stroke-width="1" stroke-opacity="0.6" stroke-dasharray="2 5"/>`);
   // a war in this space: who holds what at the cursor
   if (cursor !== null) {
     for (const r of vault.scenarios()) {

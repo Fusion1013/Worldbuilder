@@ -6,6 +6,7 @@
 import { difference, inShape, union, type MultiPoly, type Pt } from "../geometry.ts";
 import { providedKeys, resolveLocality, zoneKind } from "../locality.ts";
 import type { Cursor } from "../time.ts";
+import { PLANAR_BLEED, PLANAR_STRENGTH, bleedAt } from "../planes/bleed.ts";
 import type { VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
 import { distributionNotes, rangeOf } from "../where.ts";
@@ -23,7 +24,7 @@ export interface EnvSnapshot {
 export function affectsEnvironment(vault: Vault, paths: Iterable<VaultPath>, t: Cursor): boolean {
   for (const p of paths) {
     const n = vault.get(p);
-    if (n && (zoneKind(vault, n, t) || providedKeys(vault, n).length)) return true;
+    if (n && (zoneKind(vault, n, t) || providedKeys(vault, n).length || bleedAt(vault, n, t))) return true;
   }
   return false;
 }
@@ -31,7 +32,7 @@ export function affectsEnvironment(vault: Vault, paths: Iterable<VaultPath>, t: 
 /** The attributes edits of these notes can change at a point (biome, climate, surface...). */
 export function watchedAttrs(vault: Vault, paths: Iterable<VaultPath>): string[] {
   const out = new Set<string>();
-  for (const p of paths) { const n = vault.get(p); if (n) for (const k of providedKeys(vault, n)) out.add(k.attr); }
+  for (const p of paths) { const n = vault.get(p); if (!n) continue; for (const k of providedKeys(vault, n)) out.add(k.attr); if (bleedAt(vault, n, null)) out.add(PLANAR_BLEED).add(PLANAR_STRENGTH); }
   return [...out];
 }
 

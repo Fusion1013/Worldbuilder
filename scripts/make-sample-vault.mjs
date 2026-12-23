@@ -265,7 +265,7 @@ function environment(root, where) {
   let count = 0;
   const note = (path, props, body) => { write(root, path, fm(props) + body); count++; };
   const area = (name, polys) => { write(root, `Places/Environment/${name}.geojson`, shapeFile(polys)); return `[[${name}.geojson]]`; };
-  write(root, "_worldbuilder/environment.yaml", STARTER_ENVIRONMENT);
+  write(root, "_worldbuilder/environment.yaml", STARTER_ENVIRONMENT.replace("\ncombine-default:", '  # what comes through near a portal: one value for each plane (docs/PLANES.md, 4.6)\n  planar-bleed: { type: enum, values: [waking-world, emberdeep, stillwater, pale-mirror, long-sleep], multi: true }\n  planar-strength: { type: number, range: [0, 10], combine: max }\n\ncombine-default:'));
   const C = 20, tol = 15, min = 4000;
   const north = (x, y) => x >= 2600 && isLand(x, y) && y < strait(x);
   const south = (x, y) => x >= 2600 && isLand(x, y) && y >= strait(x);
@@ -319,8 +319,8 @@ function environment(root, where) {
     "# Cosmology\n\nThe planes, and what joins them at the time cursor. The way to [[The Emberdeep]] is always open. The one to [[The Stillwater]] opens with the full moon, at [[The Moon Gate]].\n");
   note("Cosmology/The Emberdeep.md", { type: "plane", kind: "inner" },
     "# The Emberdeep\n\nA plane of slow fire under the world. Its portals are listed with whether they are open now.\n");
-  note("Places/Caldera Rift.md", { type: "portal", kind: "rift", coords: [1262, 1088], region: "[[Aldor]]", "leads-to": ["[[The Emberdeep]]"], exit: [140, 210] },
-    "# Caldera Rift\n\nA crack in the black basalt under [[Mount Ember]]. It has never closed.\n");
+  note("Places/Caldera Rift.md", { type: "portal", kind: "rift", coords: [1262, 1088], region: "[[Aldor]]", "leads-to": ["[[The Emberdeep]]"], exit: [140, 210], "bleed-radius": 60, "bleed-strength": 6 },
+    "# Caldera Rift\n\nA crack in the black basalt under [[Mount Ember]]. It has never closed. What lives in [[The Emberdeep]] lives round it too, such as the [[Cinderbell]].\n");
   const full = "phase Selune = full";
   note("Places/The Moon Gate.md", { type: "portal", kind: "gate", coords: [3080, 1180], region: "[[Thessan Isles]]", "leads-to": ["[[The Stillwater]]"],
     opens: full, "opens@0598-01-01": full, "opens@1036-05-01": "never", "opens@1039-08-20": full },
@@ -355,6 +355,8 @@ function distributions(root, where) {
     "# Emberhollow\n\nA village of leaf-pickers in [[Emberwood]], on the [[Isle of Merrow]].\n");
   note("Life/Emberleaf.md", { type: "species", kind: "plant", "found-in": "island and biome is jungle and within [[Thessan Isles]]", abundance: "common" },
     "# Emberleaf\n\nA broad red leaf that smoulders when crushed. Picked in [[Emberwood]] for the lamps of [[Thessa]].\n\nIts `found-in` is a where-query: the inspector lists it wherever the query holds, and the range layer draws where that is.\n");
+  note("Life/Cinderbell.md", { type: "species", kind: "plant", "found-in": "planar-bleed is emberdeep", abundance: "uncommon" },
+    "# Cinderbell\n\nA black flower that is warm to the touch. It grows where [[The Emberdeep]] bleeds through, round [[Caldera Rift]].\n");
   note("Life/Isle macaque.md", { type: "species", kind: "animal", "found-in": ["range [[Emberleaf]]", "[uncommon] island and biome is forest"] },
     "# Isle macaque\n\nFollows the [[Emberleaf]] harvest; scarcer in the plain forest.\n");
   note("Life/Greywood deer.md", { type: "species", kind: "animal", "found-in": "mainland and biome is temperate-forest" },

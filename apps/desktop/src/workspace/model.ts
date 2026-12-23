@@ -174,7 +174,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   }, [placedHere, shapedHere]);
   const [layers, setLayersState] = useState<LayerState>(() => loadLayers(info.root, mapKey, mapInfo, typeCounts.map(([t]) => t)));
   useEffect(() => { setLayersState(loadLayers(info.root, mapKey, mapInfo, typeCounts.map(([t]) => t))); }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const setLayers = (l: LayerState) => { setLayersState(l); store.set(layersKey(info.root, mapKey), { hidden: [...l.hidden], opacity: l.opacity, order: l.order, labels: l.labels, openOnly: l.openOnly, portalLinks: l.portalLinks }); };
+  const setLayers = (l: LayerState) => { setLayersState(l); store.set(layersKey(info.root, mapKey), { hidden: [...l.hidden], opacity: l.opacity, order: l.order, labels: l.labels, openOnly: l.openOnly, portalLinks: l.portalLinks, noBleed: l.noBleed }); };
 
   const [focus, setFocus] = useState<{ path: string; nonce: number; at?: Place } | null>(null);
   /** "Show on timeline": the note the timeline should bring into view. */
