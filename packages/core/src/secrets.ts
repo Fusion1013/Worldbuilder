@@ -425,7 +425,9 @@ export class Redactor {
       for (const it of [...spaces.items]) {
         const anchor = it.value?.get?.("anchor");
         const t = typeof anchor === "string" ? linkTarget(anchor) ?? anchor : undefined;
-        if (t && this.hiddenTarget(t) !== null) spaces.delete(it.key);
+        if (t && this.hiddenTarget(t) !== null) { spaces.delete(it.key); continue; }
+        const plane = it.value?.get?.("plane"), pt = typeof plane === "string" ? linkTarget(plane) ?? plane : undefined;
+        if (pt && this.hiddenTarget(pt) !== null) it.value.delete("plane");
       }
     }
     if (this.info.cutoff !== null) doc.set("present", this.vault.calendars.fc(this.info.cutoff));

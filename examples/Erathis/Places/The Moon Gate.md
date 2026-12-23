@@ -4,7 +4,7 @@ kind: gate
 coords: [3080, 1180]
 region: "[[Thessan Isles]]"
 leads-to:
-  - "[[The Emberdeep]]"
+  - "[[The Stillwater]]"
 opens: phase Selune = full
 opens@0598-01-01: phase Selune = full
 opens@1036-05-01: never

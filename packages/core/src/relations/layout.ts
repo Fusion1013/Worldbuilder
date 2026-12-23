@@ -5,6 +5,7 @@
  * - **network**: stress majorization from several seeds, then node swaps that remove crossings.
  * - **layered**: a Sugiyama layout (layers from hierarchy and descent kinds, barycenter ordering).
  * - **circle**: nodes on a circle, in the order with the fewest crossing chords.
+ * - **rings**: cards in rings by a value, in a given order round each (PLANES.md §5.2).
  * - **auto**: tries the ones that fit and keeps the best score.
  * - **family**: generations, unions and genealogy lines ([family.ts](family.ts)).
  *
@@ -22,13 +23,17 @@ export interface LayoutNode {
   group?: string;
   /** Its start (birth) day, for the family layout's time axis. */
   t?: number;
+  /** Rings: which one it is in (0: the middle), its place round it, and the card it sits beside instead. */
+  ring?: number;
+  seq?: number;
+  beside?: string;
 }
 export interface LayoutEdge {
   id: string;
   from: string;
   to: string;
   /** How the edge's kind shapes a layered layout. */
-  role?: "descent" | "hierarchy" | "union" | "cluster" | "none";
+  role?: "descent" | "hierarchy" | "union" | "cluster" | "band" | "none";
   directed?: boolean;
   /** -3..3: allies pulled together, enemies pushed apart (network, with `valencePull`). */
   valence?: number;
@@ -46,7 +51,7 @@ export type XY = { x: number; y: number };
 /** Node centres. */
 export type Positions = Record<string, XY>;
 
-export const LAYOUTS = ["auto", "family", "network", "layered", "circle", "radial"] as const;
+export const LAYOUTS = ["auto", "family", "network", "layered", "circle", "radial", "rings"] as const;
 export type LayoutName = (typeof LAYOUTS)[number];
 
 export interface LayoutOptions {
@@ -88,6 +93,8 @@ export interface LayoutResult {
   routes?: Record<string, XY[]>;
   /** Family: unions, linked copies, the time axis. */
   family?: FamilyInfo;
+  /** Rings: the size of each, around (0, 0). */
+  rings?: { ring: number; rx: number; ry: number }[];
 }
 
 /** A family graph: mostly parents, children and partners. Auto lays it out as a family tree. */
@@ -652,6 +659,90 @@ export function layoutRadial(g: LayoutGraph, o: Omit<LayoutOptions, "layout"> = 
   return best;
 }
 
+// ---------------------------------------------------------------- rings
+
+/**
+ * Cards in rings by `ring`, spread evenly in the order of `seq`. The best connected in the middle ring is
+ * the middle, with the others of that ring in a row beside it. Each ring is as small as its cards allow,
+ * and turned so that lines to the rings inside it are short. A card with `beside` sits next to that one.
+ */
+export function layoutRings(g: LayoutGraph, o: Omit<LayoutOptions, "layout"> = {}): { positions: Positions; rings: NonNullable<LayoutResult["rings"]> } {
+  const pins = o.pins ?? {}, gap = (o.gap ?? 40) * 0.7, WIDE = 1.3;
+  const node = new Map(g.nodes.map((n) => [n.id, n])), nb = neighbours(g), out: Positions = {}, placed: string[] = [];
+  // beside another card, unless that leads back to itself
+  const host = (id: string): string | undefined => {
+    const h = node.get(id)!.beside;
+    if (!h || !node.has(h)) return undefined;
+    for (let x: string | undefined = h, i = 0; x !== undefined && i <= node.size; i++, x = node.get(x)?.beside) if (x === id) return undefined;
+    return h;
+  };
+  const guests = new Map<string, string[]>(), rows = new Map<number, string[]>();
+  const sorted = [...g.nodes].sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || a.id.localeCompare(b.id));
+  for (const n of sorted) {
+    const h = host(n.id);
+    if (h) (guests.get(h) ?? guests.set(h, []).get(h)!).push(n.id);
+    else { const r = n.ring ?? Infinity; (rows.get(r) ?? rows.set(r, []).get(r)!).push(n.id); }
+  }
+  const hits = (a: string, p: XY, b: string, q: XY) => Math.abs(p.x - q.x) < (node.get(a)!.w + node.get(b)!.w) / 2 + gap && Math.abs(p.y - q.y) < (node.get(a)!.h + node.get(b)!.h) / 2 + gap;
+  const free = (id: string, p: XY) => !placed.some((x) => hits(id, p, x, out[x]));
+  const put = (id: string, p: XY) => { out[id] = p; placed.push(id); };
+  const seat = (id: string) => {   // the cards beside this one, outwards from the middle
+    for (const x of guests.get(id) ?? []) {
+      const c = out[id], away = Math.hypot(c.x, c.y) > 1 ? Math.atan2(c.y, c.x) : Math.PI / 2;
+      let done = false;
+      for (let r = 60; !done; r += 15) for (let k = 0; k < 16 && !done; k++) {
+        const a = away + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8), p = { x: c.x + Math.cos(a) * r * WIDE, y: c.y + Math.sin(a) * r };
+        if (free(x, p)) { put(x, p); done = true; }
+      }
+      seat(x);
+    }
+  };
+  const rings: NonNullable<LayoutResult["rings"]> = [];
+  let r = 0;
+  [...rows].sort(([a], [b]) => (a === b ? 0 : a - b)).forEach(([ring, ids], i) => {
+    if (i === 0 && ids.length <= 5) {   // the middle: one card, or a short row with the best connected between the others
+      const hub = ids.reduce((a, b) => (nb.get(b)!.size > nb.get(a)!.size ? b : a));
+      ids = [hub, ...ids.filter((id) => id !== hub)];
+      const row: string[] = [];
+      ids.forEach((id, k) => (k % 2 ? row.unshift(id) : row.push(id)));
+      let x = 0;
+      const at = new Map<string, number>();
+      for (const id of row) { const w = node.get(id)!.w; at.set(id, x + w / 2); x += w + gap * 2; }
+      const mid = at.get(ids[0])!;
+      for (const id of ids) put(id, { x: at.get(id)! - mid, y: 0 });
+    } else {
+      const spot = (k: number, turn: number, radius: number): XY => { const a = turn + (k / ids.length) * Math.PI * 2; return { x: Math.cos(a) * radius * WIDE, y: Math.sin(a) * radius }; };
+      const turns = ids.length > 80 ? 1 : 24, step = (Math.PI * 2) / ids.length / turns;
+      let best: { turn: number; len: number } | null = null;
+      // evenly spread, so only the next card or two can touch; big rings start near the size they need
+      r = Math.max(r + 60, ids.reduce((s, id) => s + node.get(id)!.h + gap, 0) / (2 * Math.PI) / WIDE);
+      for (; !best; r += 15) for (let k = 0; k < turns; k++) {
+        const turn = -Math.PI / 2 + k * step, ps = ids.map((_, j) => spot(j, turn, r));
+        if (ids.length > 1 && ids.some((id, j) => [1, 2].some((d) => { const m = (j + d) % ids.length; return m !== j && hits(id, ps[j], ids[m], ps[m]); }))) continue;
+        if (!ids.every((id, j) => free(id, ps[j]))) continue;
+        // a whole step of the ring gives another start: try each for the shortest lines
+        for (let j0 = 0; j0 < (ids.length > 80 ? 1 : ids.length); j0++) {
+          const full = turn + (j0 / ids.length) * Math.PI * 2;
+          if (j0 && !ids.every((id, j) => free(id, spot(j, full, r)))) continue;
+          if (j0 && ids.some((id, j) => [1, 2].some((d) => { const m = (j + d) % ids.length; return m !== j && hits(id, spot(j, full, r), ids[m], spot(m, full, r)); }))) continue;
+          let len = 0;
+          ids.forEach((id, j) => { const p = spot(j, full, r); for (const m of nb.get(id)!) if (out[m]) len += Math.hypot(p.x - out[m].x, p.y - out[m].y); });
+          if (!best || len < best.len - 1e-6) best = { turn: full, len };
+        }
+      }
+      r -= 15;
+      ids.forEach((id, j) => put(id, spot(j, best!.turn, r)));
+      rings.push({ ring, rx: r * WIDE, ry: r });
+    }
+    const own = placed.length;
+    for (const id of ids) seat(id);
+    if (i === 0 || placed.length > own) r = Math.max(r, ...placed.map((id) => Math.hypot(out[id].x / WIDE, out[id].y)));
+  });
+  for (const [id, p] of Object.entries(pins)) if (out[id]) out[id] = { x: p.x, y: p.y };
+  removeOverlaps(g, out, pins, gap / 2);
+  return { positions: out, rings };
+}
+
 // ---------------------------------------------------------------- entry point
 
 /** Lay out a graph. `auto` tries the layouts that suit it and keeps the one with the best score. */
@@ -664,6 +755,7 @@ export function runLayout(g: LayoutGraph, o: LayoutOptions): LayoutResult {
   const opts = { ...o, pins: livePins };
   const run = (name: Exclude<LayoutName, "auto">): Omit<LayoutResult, "ms"> => {
     if (name === "family") { const r = layoutFamily(g, opts); return { layout: name, positions: r.positions, score: r.score, routes: r.routes, family: r.family }; }
+    if (name === "rings") { const r = layoutRings(g, opts); return { layout: name, positions: r.positions, score: scoreLayout(g, r.positions), rings: r.rings }; }
     const p = name === "network" ? layoutNetwork(g, opts) : name === "layered" ? layoutLayered(g, opts) : name === "radial" ? layoutRadial(g, opts) : layoutCircle(g, opts);
     return { layout: name, positions: p, score: scoreLayout(g, p) };
   };

@@ -8,6 +8,8 @@ import type { Cursor } from "../time.ts";
 import type { FieldDef } from "../schema.ts";
 import type { Vault } from "../vault.ts";
 import { autoKind, findKind, type RelationKind } from "./registry.ts";
+import { planeLinks } from "../planes/planes.ts";
+import type { PortalState } from "../planes/portals.ts";
 import { claimsOf, heldBy, noteKind, PUBLIC, TRUTH, type Claim, type Perspective } from "./perspective.ts";
 
 /** A node: a note, a placeholder ("Unnamed wife", written as plain text in a link list) or a link to a note that doesn't exist. */
@@ -63,6 +65,9 @@ export interface Relation {
   since?: number;
   until?: number;
   sources: RelationSource[];
+  /** Two planes joined by portals: which, how they are at the date, and the best of them. */
+  portals?: { path: VaultPath; state: PortalState }[];
+  state?: PortalState;
 }
 
 /** One relation seen from one of its nodes. */
@@ -367,6 +372,7 @@ export function buildRelationGraph(vault: Vault, t: Cursor, perspective: Perspec
   else g.edges.push(...versionOf(vault, g, all, perspective));
 
   deriveDescent(vault, g, kinds);
+  derivePortals(vault, g);
   g.index();
   return g;
 }
@@ -384,6 +390,28 @@ function versionOf(vault: Vault, g: RelationGraph, all: Relation[], who: VaultPa
     return r.category === o.category && r.kind !== o.kind && pair(r) === pair(o);
   });
   return [...own, ...all.filter((r) => r.public && !r.beliefs.includes(who) && !replaced(r))];
+}
+
+/** One relation for each pair of planes that portals join (PLANES.md §6.3). */
+function derivePortals(vault: Vault, g: RelationGraph) {
+  const kind = g.kind("portals");
+  if (!kind) return;
+  const open = (n: NoteRecord) => !vault.isSecret(n) && !vault.isSecretProperty(n, "leads-to");
+  const node = (path: VaultPath) => { if (!g.nodes.has(path)) g.nodes.set(path, { id: path, title: vault.get(path)!.title, path }); return vault.get(path)!; };
+  const all = planeLinks(vault, g.at, vault.player || g.perspective === TRUTH ? undefined : open);
+  for (const l of all) {
+    const ends = [node(l.a), node(l.b)], hidden = !vault.player && ends.some((n) => vault.isSecret(n));
+    if (hidden && g.perspective !== TRUTH) continue;
+    if (!ends.every((n) => vault.time.exists(n, g.at))) continue;
+    const known = !hidden && (vault.player || l.portals.some((p) => open(vault.get(p.path)!)));
+    const label = l.portals.length > 1 ? `${l.portals.length} portals` : kind.label;
+    g.edges.push({
+      id: `portals|${l.a}|${l.b}`, kind: "portals", from: l.a, to: l.b, symmetric: !l.oneWay, category: kind.category,
+      labelFrom: l.oneWay ? `${label} to` : label, labelTo: l.oneWay ? `${label} from` : label, backwards: false,
+      reasons: [], secret: !known, truth: true, public: known, claim: false, beliefs: [], derived: true,
+      sources: [{ kind: "derived", rule: "portals", via: l.portals.map((p) => p.path) }], portals: l.portals, state: l.state,
+    });
+  }
 }
 
 /** Birth order on parent links, and derived siblings (full and half) from shared parents. */

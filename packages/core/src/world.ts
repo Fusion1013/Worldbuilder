@@ -24,6 +24,8 @@ export interface SpaceDef {
   /** y of the equator and the distance from it to a pole, for a rough latitude. */
   equator?: number;
   poleDistance?: number;
+  /** The plane it is on, as a link target (PLANES.md §4.4). Spaces inside it are on the same one. */
+  plane?: string;
 }
 
 export interface WorldConfig {
@@ -76,6 +78,7 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
         if (typeof d.units === "string") def.units = d.units;
         if (typeof d.parent === "string") def.parent = d.parent;
         def.anchor = linkTarget(d.anchor);
+        def.plane = linkTarget(d.plane);
         def.extent = parseBox(d.extent);
         def.bounds = parseBox(d.bounds);
         if (d.extent !== undefined && !def.extent) cfg.errors.push(`space "${name}": extent must be [[x0, y0], [x1, y1]]`);

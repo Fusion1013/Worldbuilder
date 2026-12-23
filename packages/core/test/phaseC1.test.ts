@@ -160,6 +160,7 @@ test("Erathis: the Moon Gate follows the full moon, and stays shut through the w
   for (let d = day(v, "1036-05-01"); d < day(v, "1039-08-20"); d++) assert.equal(portalState(v, gate, d), "closed");
   assert.equal(portalState(v, gate, null), "sometimes");
   assert.equal(portalState(v, rift, now), "open");
-  assert.deepEqual(portalsTo(v, "Cosmology/The Emberdeep.md", now).map((x) => x.n.title), ["Caldera Rift", "The Moon Gate"]);
+  assert.deepEqual(portalsTo(v, "Cosmology/The Emberdeep.md", now).map((x) => x.n.title), ["Caldera Rift"]);
+  assert.deepEqual(portalsTo(v, "Cosmology/The Stillwater.md", now).map((x) => x.n.title), ["The Moon Gate"]);
   assert.deepEqual([...v.hints(gate), ...v.hints(rift), ...v.hints(v.get("Cosmology/The Emberdeep.md")!)], []);
 });

@@ -537,11 +537,11 @@ icon: gate
 color: "#7b2cbf"
 fields:
   kind: { type: enum, values: [ material, inner, transitive, outer, bubble, minor ] }
-  attuned_god: { type: link, target: [ character ], relation: "attuned to" }
-  echoes: { type: link, target: [ plane ], relation: "echoes" }
-  encompasses: { type: links, target: [ plane ], relation: "encompasses" }
-  inside: { type: link, target: [ plane ], relation: "a pocket of" }
-  touches: { type: links, target: [ plane ], relation: "touches" }
+  attuned_god: { type: link, target: [ character ], kind: attuned }
+  echoes: { type: link, target: [ plane ], kind: echoes }
+  encompasses: { type: links, target: [ plane ], kind: encompasses }
+  inside: { type: link, target: [ plane ], kind: inside }
+  touches: { type: links, target: [ plane ], kind: touches }
 expected: { fields: [ kind ] }
 `,
   character: `name: Character

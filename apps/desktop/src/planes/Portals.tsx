@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { isPlane, isPortal, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type NoteRecord, type PortalState, type Vault } from "@worldbuilder/core";
 import { worldRange } from "../timeui.ts";
 
-const STATE: Record<PortalState, string> = { open: "Open", needs: "Open if", unpredictable: "Unpredictable", closed: "Closed", sometimes: "Opens at times", unknown: "Unknown", gone: "Not there" };
+export const PORTAL_STATES: Record<PortalState, string> = { open: "Open", needs: "Open if", unpredictable: "Unpredictable", closed: "Closed", sometimes: "Opens at times", unknown: "Unknown", gone: "Not there" };
 const DETAIL: Partial<Record<PortalState, string>> = { unpredictable: "nobody knows when it opens", unknown: "its condition can't be read", gone: "at this date" };
 const plain = (s: string) => s.replace(/!?\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]/g, (_, a: string, b?: string) => b || a);
 const dayOf = (vault: Vault, cursor: Cursor) => Math.floor(cursor ?? vault.present() ?? worldRange(vault)[0]);
@@ -11,7 +11,7 @@ const dayOf = (vault: Vault, cursor: Cursor) => Math.floor(cursor ?? vault.prese
 /** "Closed. Opens 24 Sahr 1378, for 4 days". Players get no dates that are still to come. */
 export function portalText(vault: Vault, n: NoteRecord, cursor: Cursor): string {
   const p = portalAt(vault, n, cursor), future = !vault.player, fmt = (d: number) => vault.calendars.format(d);
-  let s = p.state === "needs" ? `${STATE.needs}: ${plain(p.needs!)}` : STATE[p.state] + (DETAIL[p.state] && (future || p.state !== "unknown") ? `: ${DETAIL[p.state]}` : "");
+  let s = p.state === "needs" ? `${PORTAL_STATES.needs}: ${plain(p.needs!)}` : PORTAL_STATES[p.state] + (DETAIL[p.state] && (future || p.state !== "unknown") ? `: ${DETAIL[p.state]}` : "");
   if (p.state === "sometimes" && future) { const r = [...new Set(portalSpells(vault, n).flatMap((x) => (x.rule.kind === "when" ? [x.rule.src] : [])))]; if (r.length) s += `: ${plain(r.join("; "))}`; }
   if (cursor !== null && future) {
     if (p.state === "open" || p.state === "needs") { const to = openUntil(vault, n, cursor); if (to !== undefined && Number.isFinite(to)) s += to === Math.floor(cursor) ? ". Closes after today" : `. Closes after ${fmt(to)}`; }

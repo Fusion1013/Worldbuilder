@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AXES, BOARD_FILE_KEY, boardData, boardFileFor, boardSettings, CARDS, DEFAULT_BOARD, kinPlan, LAYOUTS, layoutGraphOf, parseKinLine, writeBoardFile,
-  hullPath, LEVELS, valenceColor,
+  bandPath, bandsOf, cosmologyBoard, hullPath, LEVELS, portalLine, valenceColor,
   type BoardData, type BoardEdge, type BoardFile, type BoardNode, type BoardSettings, type Cursor, type LayoutResult, type Mutation, type Positions, type Vault, type XY,
 } from "@worldbuilder/core";
 import { KnownEditor, PerspectivePicker } from "./Known.tsx";
@@ -16,6 +16,7 @@ import { KinshipPanel, SuccessionPanel } from "./Kin.tsx";
 import { Matrix } from "./Matrix.tsx";
 import { RelTimeline } from "./RelTimeline.tsx";
 import { colorOf } from "../mapstyle.ts";
+import { PORTAL_STATES, StateMark } from "../planes/Portals.tsx";
 import { freeName } from "../shapeedit.ts";
 import { layoutAsync } from "./layoutClient.ts";
 import { BoardMap, boardMapInfo } from "./BoardMap.tsx";
@@ -50,7 +51,7 @@ interface Props {
 }
 
 type View = { x: number; y: number; k: number };
-const SETTING_KEYS: Record<string, string> = { hideKinds: "hide-kinds", cardFields: "card-fields", valencePull: "valence-pull", hideStories: "hide-stories" };
+const SETTING_KEYS: Record<string, string> = { hideKinds: "hide-kinds", cardFields: "card-fields", valencePull: "valence-pull", hideStories: "hide-stories", ringBy: "ring-by", ringOrder: "ring-order", ringSort: "ring-sort", ringBeside: "ring-beside" };
 const keyOf = (k: string) => SETTING_KEYS[k] ?? k;
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 
@@ -122,7 +123,7 @@ export function BoardView(p: Props) {
       setResult(rest);
       const from = posRef.current;
       const wasFresh = fresh.current;
-      fresh.current = false;
+      if (around.current === about) fresh.current = false;   // else this was for the picture before: the next one is still to be fitted
       cancelAnimationFrame(anim.current);
       if (wasFresh || !Object.keys(from).length) { setPos(positions); needFit.current = true; return; }
       // family lines are routed for the final positions: no in-between frames
@@ -199,8 +200,9 @@ export function BoardView(p: Props) {
     const on = collapsed.includes(id);
     void writeFile({ collapsed: on ? collapsed.filter((x) => x !== id) : [...collapsed, id] }, `${on ? "Unfold" : "Fold"} ${t}'s descendants`);
   };
+  const cosmology = useMemo(() => (saved || p.viewer ? null : cosmologyBoard(vault)), [vault, p.version, saved, p.viewer]);   // eslint-disable-line react-hooks/exhaustive-deps
   const saveAsBoard = async () => {
-    const name = freeName(vault, "Boards", "Board", ".md");
+    const name = freeName(vault, "Boards", cosmology && settings.layout === "rings" && settings.scope === cosmology.scope ? "Cosmology" : "Board", ".md");
     const path = `Boards/${name}`;
     const props: Record<string, unknown> = { type: "board" };
     for (const [k, v] of Object.entries(settings)) {
@@ -270,7 +272,7 @@ export function BoardView(p: Props) {
   // parallel edges between the same pair fan out
   const fan = useMemo(() => {
     const groups = new Map<string, BoardEdge[]>();
-    for (const e of allEdges) { const k = e.from < e.to ? `${e.from}\n${e.to}` : `${e.to}\n${e.from}`; (groups.get(k) ?? groups.set(k, []).get(k)!).push(e); }
+    for (const e of allEdges) { if (e.role === "band") continue; const k = e.from < e.to ? `${e.from}\n${e.to}` : `${e.to}\n${e.from}`; (groups.get(k) ?? groups.set(k, []).get(k)!).push(e); }
     const out = new Map<string, number>();
     for (const list of groups.values()) list.forEach((e, i) => out.set(e.id, (i - (list.length - 1) / 2) * 30 * (e.from < e.to ? 1 : -1)));
     return out;
@@ -385,7 +387,11 @@ export function BoardView(p: Props) {
     onPointerEnter: () => setHoverEdge(e), onPointerLeave: () => setHoverEdge((h) => (h?.id === e.id ? null : h)),
     ...(p.viewer || p.readOnly || e.mention ? {} : { onPointerDown: (ev: React.PointerEvent) => ev.stopPropagation(), onClick: () => setEdgeId((x) => (x === e.id ? null : e.id)) }),
   });
+  const bands = useMemo(() => bandsOf(data), [data]);
+  const ringName = new Map(data.rings?.map((r) => [r.ring, r.label]));
   const edgeEls = allEdges.map((e) => {
+    if (e.role === "band") return null;   // drawn round the cards it names
+    const portal = e.state && portalLine(e.state);
     const ghost = ghostIds.has(e.id);
     const a = pos[e.from], b = pos[e.to], na = nodeById.get(e.from), nb = nodeById.get(e.to);
     if (!a || !b || !na || !nb) return null;
@@ -412,7 +418,7 @@ export function BoardView(p: Props) {
     const c = { x: mx + (-(b.y - a.y) / len) * off, y: my + ((b.x - a.x) / len) * off };
     const s = exitPoint(a, c, na.w + 4, na.h + 4), t = exitPoint(b, c, nb.w + 8, nb.h + 8);
     const on = lights(e);
-    const color = feeling ? valenceColor(e.valence) : e.color ?? "#adb5bd";
+    const color = feeling ? valenceColor(e.valence) : portal?.color ?? e.color ?? "#adb5bd";
     // each end's half in how that end feels, when the two differ
     const fe = e.rel?.feelings, halves = feeling && fe && fe.from !== fe.to ? [valenceColor(fe.from ?? e.valence), valenceColor(fe.to ?? e.valence)] : null;
     const w = (e.width ?? (e.mention ? 0.8 : 1.6));
@@ -425,7 +431,7 @@ export function BoardView(p: Props) {
     return (
       <g key={e.id} className={"bv-edge" + (on ? "" : " dim") + (e.secret ? " secret" : "") + (ghost ? " claim" : "") + (e.id === edgeId ? " picked" : "")} {...edgeProps(e)}>
         <path d={`M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`} stroke="transparent" strokeWidth={12} fill="none" />
-        <path d={`M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`} stroke={color} strokeWidth={ghost ? Math.max(w, 3) : w} fill="none" strokeDasharray={ghost ? "0.1 7" : e.dash ? "7 5" : e.derived ? "2 4" : undefined} strokeLinecap={ghost ? "round" : undefined} />
+        <path d={`M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`} stroke={color} strokeWidth={ghost ? Math.max(w, 3) : w} fill="none" data-state={e.state} strokeOpacity={portal?.opacity} strokeDasharray={ghost ? "0.1 7" : portal ? portal.dash : e.dash ? "7 5" : e.derived ? "2 4" : undefined} strokeLinecap={ghost ? "round" : undefined} />
         {halves && (() => { const h = { x: (s.x + 2 * c.x + t.x) / 4, y: (s.y + 2 * c.y + t.y) / 4 }; return <g data-testid="board-halves"><path d={`M${s.x},${s.y} Q${(s.x + c.x) / 2},${(s.y + c.y) / 2} ${h.x},${h.y}`} stroke={halves[0]} strokeWidth={w + 1} fill="none" /><path d={`M${h.x},${h.y} Q${(c.x + t.x) / 2},${(c.y + t.y) / 2} ${t.x},${t.y}`} stroke={halves[1]} strokeWidth={w + 1} fill="none" /></g>; })()}
         {e.directed && !e.mention && <path d={`M${t.x},${t.y} L${t.x - ah * Math.cos(ang - 0.4)},${t.y - ah * Math.sin(ang - 0.4)} L${t.x - ah * Math.cos(ang + 0.4)},${t.y - ah * Math.sin(ang + 0.4)} Z`} fill={color} />}
         {showLabel && <text x={lx} y={ly} className="bv-edge-label" textAnchor="middle" dominantBaseline="middle" style={{ fill: color }}>{label}</text>}
@@ -480,7 +486,7 @@ export function BoardView(p: Props) {
         <rect width={5} height={n.h} rx={2} fill={color} className="bv-stripe" />
         <text x={14} y={19} className={"bv-title" + (n.crown?.now ? " crowned" : "")}>{name}{crownTip}</text>
         {n.subtitle && <text x={14} y={34} className="bv-sub">{n.subtitle}</text>}
-        {n.lines.map((l, i) => <text key={l.key} x={14} y={(n.subtitle ? 50 : 36) + i * 15} className="bv-line"><tspan className="bv-key">{l.key}</tspan> {l.text}</text>)}
+        {n.lines.map((l, i) => <text key={i} x={14} y={(n.subtitle ? 50 : 36) + i * 15} className="bv-line"><tspan className="bv-key">{l.key}</tspan> {l.text}</text>)}
         {n.secret && <g transform={`translate(${n.w - 30},6)`}><rect width={24} height={13} rx={3} className="bv-gm-bg" /><text x={12} y={10} textAnchor="middle" className="bv-gm">GM</text></g>}
         {pins[n.id] && <text x={n.w - (n.secret ? 46 : 18)} y={16} className="bv-pin"><title>Pinned: double-click to unpin</title>📌</text>}
         {outsideBadge}
@@ -548,6 +554,8 @@ export function BoardView(p: Props) {
       </div>
       <div className="bv-body">
         {!p.viewer && <aside className="bv-side" data-testid="board-side">
+          {cosmology && (settings.layout !== "rings" || settings.scope !== cosmology.scope) && <button className="linkish" onClick={() => { chosen.current = null; void setSetting({ ...DEFAULT_BOARD, center: undefined, bloodline: undefined, time: undefined, ...cosmology }, "Show the cosmology"); }} title="Every plane in rings by kind, with the portals between them" data-testid="board-cosmology">Cosmology: the planes and what joins them</button>}
+          {picked?.rel?.portals && <section className="bv-known" data-testid="board-portals"><b>Portals</b>{picked.rel.portals.map((x) => <div key={x.path} className="time-row"><StateMark state={x.state} /><button className="linkish" onClick={() => p.onSelect(x.path)}>{vault.get(x.path)?.title}</button><span className="muted">{PORTAL_STATES[x.state].toLowerCase()}</span></div>)}</section>}
           {picked && <KnownEditor vault={vault} edge={picked} title={(id) => nodeById.get(id)?.title ?? id} run={p.run} onOpen={p.onSelect} onClose={() => setEdgeId(null)} />}
           {!p.readOnly && <PerspectivePicker onMap={onMap} vault={vault} version={p.version} data={data} settings={settings} onChange={(patch, label) => void setSetting(patch, label)} />}
           <label className="bv-scope">Scope
@@ -564,6 +572,14 @@ export function BoardView(p: Props) {
             {settings.center && <label>Steps <input type="number" min={1} max={9} value={settings.hops} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 9) void setSetting({ hops: Math.round(n) }, "Change the steps"); }} data-testid="board-hops" /> <button className="linkish" onClick={() => void setSetting({ center: undefined }, "Show everything")}>everything</button></label>}
             {p.selected && nodeById.get(p.selected)?.path && data.center !== p.selected && <button className="linkish" onClick={() => { const n = nodeById.get(p.selected!)!; void setSetting({ center: `[[${vault.resolve(n.title) === n.path ? n.title : n.path!.replace(/\.md$/i, "")}]]` }, `Show what is around ${n.title}`); }} data-testid="board-around">Around {nodeById.get(p.selected)!.title}</button>}
           </div>
+          {chart && settings.layout === "rings" && <div className="bv-around" data-testid="board-rings">
+            {([["ringBy", "Rings by", "a property, e.g. kind", "Change the rings"], ["ringOrder", "From the middle", "values in order: material, inner", "Order the rings"], ["ringSort", "Round each by", "a property; headings keep their order", "Order round the rings"], ["ringBeside", "Beside", "links: the card sits next to that one", "Change what sits beside"]] as const).map(([k, label, hint, what]) => {
+              const list = k === "ringOrder" || k === "ringBeside", now = list ? settings[k].join(", ") : settings[k] ?? "";
+              return <label key={k} className="bv-scope">{label}<input key={now} defaultValue={now} placeholder={hint} data-testid={"board-" + k}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== now) void setSetting({ [k]: list ? v.split(",").map((x) => x.trim()).filter(Boolean) : v || (k === "ringBy" ? DEFAULT_BOARD.ringBy : undefined) }, what); }}
+                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /></label>;
+            })}
+          </div>}
           {data.scopeError && <div className="bv-error">Scope: {data.scopeError}</div>}
           {settings.errors.map((er) => <div key={er} className="bv-error">{er}</div>)}
           {expanded.length > 0 && <div className="muted bv-expanded">{expanded.length} brought in <button className="linkish" onClick={() => setExpanded([])}>clear</button></div>}
@@ -610,6 +626,11 @@ export function BoardView(p: Props) {
               {!kinText && <div className="muted small">+c child, +s spouse, +l lover, +p parent, +b sibling; then a name, ♂ or ♀, and years.</div>}
             </div>
           )}
+          {chart && settings.card !== "compact" && <label className="bv-scope" title="Properties, or notes that link here: <-material.plane lists the materials whose plane is this one">On the cards
+            <input key={settings.cardFields.join(", ")} defaultValue={settings.cardFields.join(", ")} placeholder="properties, e.g. ruler, <-person.home" data-testid="board-card-fields"
+              onBlur={(e) => { const v = e.target.value.trim(); if (v !== settings.cardFields.join(", ")) void setSetting({ cardFields: v.split(",").map((x) => x.trim()).filter(Boolean) }, "Change what is on the cards"); }}
+              onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+          </label>}
           <h4>Show</h4>
           {!onMap && <label className="chk" title="Green for friends, red for enemies, grey for no feelings either way"><input type="checkbox" checked={feeling} onChange={(e) => void setSetting({ colors: e.target.checked ? "feeling" : "kind" }, "Colour by feeling")} data-testid="board-feeling" /> Colour by feeling</label>}
           {chart && <label className="chk" title="Events with two or more of these notes in them, drawn around them"><input type="checkbox" checked={settings.stories} onChange={(e) => void setSetting({ stories: e.target.checked }, "Stories")} data-testid="board-stories" /> Stories</label>}
@@ -646,6 +667,14 @@ export function BoardView(p: Props) {
                   {data.at !== null && fam?.time && (() => { const y = (data.at - fam.time.t0) * fam.time.pxPerDay; return <g className="bv-now"><line x1={xRange[0]} x2={xRange[1]} y1={y} y2={y} /><text x={xRange[1] + 6} y={y + 4}>{year(data.at)}</text></g>; })()}
                 </g>
               )}
+              {result?.layout === "rings" && <g className="bv-rings">{result.rings?.map((r) => <g key={r.ring}><ellipse rx={r.rx} ry={r.ry} /><text y={-r.ry - 5} textAnchor="middle">{ringName.get(r.ring)}</text></g>)}</g>}
+              {chart && <g className="bv-bands">{bands.map((b) => {
+                const box = (n: BoardNode) => ({ x: pos[n.id].x, y: pos[n.id].y, w: n.w, h: n.h }), on = new Set(b.members), all = data.nodes.filter((n) => pos[n.id]);
+                const mine = all.filter((n) => on.has(n.id)).map(box);
+                if (!mine.length) return null;
+                const top = mine.reduce((x, y) => (y.y < x.y ? y : x));
+                return <g key={b.id + b.label} className={focus && focus !== b.id && !on.has(focus) ? "dim" : ""} data-testid="board-band" style={{ color: b.color ?? "#868e96" }}><path d={bandPath(mine, all.filter((n) => !on.has(n.id)).map(box))} fillRule="evenodd" /><text x={top.x} y={top.y - top.h / 2 - 32} textAnchor="middle" onPointerDown={(e) => e.stopPropagation()} onClick={() => vault.get(b.id) && p.onSelect(b.id)}>{b.title} {b.label}{b.secret ? " (GM)" : ""}</text></g>;
+              })}</g>}
               <g className="bv-hulls">{hulls.map((h) => (
                 <g key={h.key} style={{ ["--hue" as string]: hueOf(h.id) }}>
                   <rect x={h.x0} y={h.y0} width={h.x1 - h.x0} height={h.y1 - h.y0} rx={12} />
@@ -675,7 +704,8 @@ export function BoardView(p: Props) {
               {hoverEdge.rel?.feelings && <div className="muted">{nodeById.get(hoverEdge.from)?.title} feels {hoverEdge.rel.feelings.from ?? "?"}, {nodeById.get(hoverEdge.to)?.title} {hoverEdge.rel.feelings.to ?? "?"}</div>}
               {hoverEdge.parts && <ul className="bv-parts" data-testid="board-parts">{hoverEdge.parts.slice(0, 8).map((r) => <li key={r.id}>{g.nodes.get(r.from)?.title} {r.labelFrom} {g.nodes.get(r.to)?.title}</li>)}{hoverEdge.parts.length > 8 && <li>and {hoverEdge.parts.length - 8} more</li>}</ul>}
               {hoverEdge.rel?.since !== undefined && <div className="muted">From {year(hoverEdge.rel.since)}{hoverEdge.rel.until !== undefined ? ` to ${year(hoverEdge.rel.until)}` : ""}</div>}
-              {hoverEdge.rel && !hoverEdge.parts && <div className="muted">{hoverEdge.rel.sources.map((s) => s.kind === "property" ? `${s.key} in ${vault.get(s.path)?.title}` : s.kind === "note" ? vault.get(s.path)?.title : "derived").join("; ")}</div>}
+              {hoverEdge.rel?.portals && <ul className="bv-parts">{hoverEdge.rel.portals.map((x) => <li key={x.path}>{vault.get(x.path)?.title}: {PORTAL_STATES[x.state].toLowerCase()}</li>)}</ul>}
+              {hoverEdge.rel && !hoverEdge.parts && !hoverEdge.rel.portals && <div className="muted">{hoverEdge.rel.sources.map((s) => s.kind === "property" ? `${s.key} in ${vault.get(s.path)?.title}` : s.kind === "note" ? vault.get(s.path)?.title : "derived").join("; ")}</div>}
               {hoverEdge.secret && !ghostIds.has(hoverEdge.id) && <span className="gm">GM</span>}
               {ghostIds.has(hoverEdge.id) && <div className="muted">Not so: {hoverEdge.rel?.claim ? "it is what people believe" : `only ${hoverEdge.rel?.beliefs.map((b) => vault.get(b)?.title).join(", ")} believe${hoverEdge.rel?.beliefs.length === 1 ? "s" : ""} it`}</div>}
             </div>

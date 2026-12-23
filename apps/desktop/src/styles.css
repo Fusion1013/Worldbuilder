@@ -1712,3 +1712,10 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .time-row[data-testid="portal-state"] { flex-wrap: nowrap; align-items: baseline; }
 select[data-testid="opens-picker"] { max-width: 100%; }
 .portal-mark.pm-unknown { border-color: #ff9f43; }
+
+/* boards in rings (PLANES.md §5.2) */
+.bv-rings ellipse { fill: none; stroke: var(--line); stroke-dasharray: 3 7; }
+.bv-rings text { fill: var(--muted); font-size: 11px; }
+.bv-bands path { fill: currentColor; fill-opacity: .09; stroke: currentColor; stroke-opacity: .45; pointer-events: none; }
+.bv-bands text { fill: currentColor; font-size: 12px; font-style: italic; cursor: pointer; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.bv-bands .dim { opacity: .25; }

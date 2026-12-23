@@ -4,6 +4,7 @@
  * its kind; one with a start date or reasons, or that no property can hold without changing what is
  * already there, becomes a relationship note. Nothing is written here: callers get mutations.
  */
+import { isPlane } from "../planes/portals.ts";
 import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Mutation } from "../mutations.ts";
 import { newNoteText } from "../mutations.ts";
@@ -51,6 +52,7 @@ export function relationChoices(vault: Vault, a: VaultPath, b: VaultPath): Relat
       if (k.id === "leads") return isPerson(from) && !isPerson(to);
       if (k.id === "holds") return !isPlace(from) && !isPerson(to);
       if (k.layout === "hierarchy") return !isPerson(to);
+      if (k.category === "planar") return isPlane(vault, from) || isPlane(vault, to);
       return true;
     };
     if (ends(na, nb)) out.push({ kind: k.id, reverse: false, label: k.label, property: !!slotFor(vault, k, na, nb) });

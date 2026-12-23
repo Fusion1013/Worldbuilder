@@ -379,6 +379,7 @@ layout: rings
 ring-by: kind
 ring-order: [ material, inner, transitive, outer, bubble, minor ]
 ring-sort: celestial_body
+ring-beside: [ inside, plane ]
 card-fields: [ celestial_body, attuned_god, "<-material.plane" ]
 ```
 
@@ -386,7 +387,7 @@ card-fields: [ celestial_body, attuned_god, "<-material.plane" ]
 - `ring-sort` orders cards round each ring by a property. For links to headings in one note, the order is the order of the headings. For anything else, it is by number, then by name.
 - Each ring is wide enough for its cards, and spread evenly. The start angle is turned to shorten the lines between rings.
 - Cards moved by hand stay where they were put, as in every layout.
-- A card that `inside` links to another sits just outside it, not in a ring.
+- `ring-beside` names link properties. A card that links to another with one sits just outside it, not in a ring.
 
 The metal line has to come from the metals ([§2.1](#21-what-is-there)). `card-fields` gains the form `<-type.property`, "notes of this type that link here with this property": `<-material.plane` lists a plane's metals. The arrow is the one `anchor` uses in type files. This is general too: `<-character.home` would list who lives in a place.
 
@@ -523,6 +524,8 @@ The leak scan gains a vault with a secret plane, linked from a portal, a space, 
 *Done when:* in Erathis, moving the cursor over a full moon opens and closes the moon gate on the right days; a portal sealed by `opens@…` stays closed through a full moon; Timeless shows it as "opens at times"; and the players' vault passes the leak scan.
 
 ### C2. The cosmology board
+
+*Status: built* (2026-12-23, see [PHASEC2.md](PHASEC2.md)). The Avasar board and its type changes were agreed and added.
 
 1. The `rings` layout, `ring-by`, `ring-order` and `ring-sort`, with heading order.
 2. `<-type.property` in `card-fields`.

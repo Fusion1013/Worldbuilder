@@ -8,8 +8,8 @@ import { WB_FOLDER } from "../world.ts";
 
 export const RELATIONS_PATH = `${WB_FOLDER}/relations.yaml`;
 
-/** How layouts treat a kind (RELATIONS.md §6): a generation step, a union node, a group, a hierarchy. */
-export const LAYOUT_ROLES = ["descent", "union", "cluster", "hierarchy", "none"] as const;
+/** How layouts treat a kind (RELATIONS.md §6): a generation step, a union node, a group, a hierarchy, a band round what it names. */
+export const LAYOUT_ROLES = ["descent", "union", "cluster", "hierarchy", "band", "none"] as const;
 export type LayoutRole = (typeof LAYOUT_ROLES)[number];
 
 export interface RelationCategory { id: string; label: string; color?: string }
@@ -77,6 +77,7 @@ categories:
   political: { label: Political, color: "#457b9d" }
   economic: { label: Economic, color: "#e9c46a" }
   military: { label: Military, color: "#e63946" }
+  planar: { label: Planes, color: "#9d6fd1" }
   other: { label: Other, color: "#adb5bd" }
 
 kinds:
@@ -94,6 +95,13 @@ kinds:
   enemy: { label: "at war with", symmetric: true, category: military, valence: -3, roll-up: self, style: { color: "#e63946", dash: true, width: 3 } }
   vassal: { label: "vassal of", inverse: "liege of", category: political, layout: hierarchy, roll-up: self }
   trade: { label: "trades with", symmetric: true, category: economic, valence: 1, roll-up: self }
+  # between planes (PLANES.md §4.3)
+  echoes: { label: "echoes", inverse: "echoed by", category: planar, style: { color: "#7f8ea3" } }
+  encompasses: { label: "encompasses", inverse: "inside", category: planar, layout: band, style: { color: "#5fa8d3" } }
+  inside: { label: "a pocket of", inverse: "has pocket", category: planar, style: { color: "#7f8ea3" } }
+  touches: { label: "touches", symmetric: true, category: planar, style: { color: "#5fb3b3" } }
+  attuned: { label: "attuned to", symmetric: true, category: planar, style: { color: "#d4a017" } }
+  portals: { label: "portal", symmetric: true, category: planar, derived: true, style: { color: "#b07cf0", width: 2.2 } }
   related: { label: "related to", symmetric: true, category: other }
 
 reasons: [ ideals, history, trade, religion, territory, blood, honor ]

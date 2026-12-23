@@ -19,6 +19,8 @@ filters:
 spaces:
   world:
     units: km
+    # the plane this world is on, and every map inside it
+    plane: "[[The Waking World]]"
     # a rough latitude for the inspector: the equator runs south of the map
     equator: 3600
     pole-distance: 4000

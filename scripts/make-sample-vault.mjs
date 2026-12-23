@@ -131,6 +131,8 @@ filters:
 spaces:
   world:
     units: km
+    # the plane this world is on, and every map inside it
+    plane: "[[The Waking World]]"
     # a rough latitude for the inspector: the equator runs south of the map
     equator: 3600
     pole-distance: 4000
@@ -296,12 +298,23 @@ function environment(root, where) {
   // GM-only: a ley line under Merrow
   const [cx, cy] = where["Coral Reach"];
   // planes and portals (PLANES.md): one always open, one at the full moon and sealed during the war
+  note("Cosmology/The Waking World.md", { type: "plane", kind: "material" },
+    "# The Waking World\n\nThe plane [[Erathis]] is on. `config.yaml` says so, for the world's space and the maps inside it.\n");
+  note("Cosmology/The Pale Mirror.md", { type: "plane", kind: "material", echoes: "[[The Waking World]]" },
+    "# The Pale Mirror\n\nThe same land without its people. Nobody has found the way in.\n");
+  note("Cosmology/The Stillwater.md", { type: "plane", kind: "inner", touches: ["[[The Emberdeep]]"] },
+    "# The Stillwater\n\nA sea with no far shore. Where it meets [[The Emberdeep]] there is only steam.\n");
+  note("Cosmology/The Long Sleep.md", { type: "plane", kind: "transitive", encompasses: ["[[The Emberdeep]]", "[[The Stillwater]]"] },
+    "# The Long Sleep\n\nDreams pass through it on their way to the inner planes.\n");
+  write(root, "Boards/Cosmology.md", fm({ type: "board", scope: "type = plane", isolated: true, placeholders: false, card: "card", layout: "rings",
+    "ring-by": "kind", "ring-order": ["material", "inner", "transitive", "outer", "bubble", "minor"], "ring-beside": ["inside", "plane"] }) +
+    "# Cosmology\n\nThe planes, and what joins them at the time cursor. The way to [[The Emberdeep]] is always open. The one to [[The Stillwater]] opens with the full moon, at [[The Moon Gate]].\n");
   note("Cosmology/The Emberdeep.md", { type: "plane", kind: "inner" },
     "# The Emberdeep\n\nA plane of slow fire under the world. Its portals are listed with whether they are open now.\n");
   note("Places/Caldera Rift.md", { type: "portal", kind: "rift", coords: [1262, 1088], region: "[[Aldor]]", "leads-to": ["[[The Emberdeep]]"] },
     "# Caldera Rift\n\nA crack in the black basalt under [[Mount Ember]]. It has never closed.\n");
   const full = "phase Selune = full";
-  note("Places/The Moon Gate.md", { type: "portal", kind: "gate", coords: [3080, 1180], region: "[[Thessan Isles]]", "leads-to": ["[[The Emberdeep]]"],
+  note("Places/The Moon Gate.md", { type: "portal", kind: "gate", coords: [3080, 1180], region: "[[Thessan Isles]]", "leads-to": ["[[The Stillwater]]"],
     opens: full, "opens@0598-01-01": full, "opens@1036-05-01": "never", "opens@1039-08-20": full },
     "# The Moon Gate\n\nA ring of standing stones above [[Thessa]]. It opens when Selune is full. The Concord sealed it for the length of [[The Salt War]].\n");
   note("GM/The Ember Ley.md", { type: "zone", space: "world", shape: area("the-ember-ley", areaOf((x, y) => south(x, y) && Math.hypot(x - cx + 80, y - cy + 60) < 130, C, tol, 1000, 2)),
