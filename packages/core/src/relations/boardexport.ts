@@ -1,10 +1,9 @@
 /** A board as text (RELATIONS.md §10.9): its relations as CSV, or a Mermaid flowchart. What it shows is what goes out. */
+import { csvCell } from "../language/csv.ts";
 import type { Vault } from "../vault.ts";
 import type { BoardData } from "./board.ts";
 
-const quote = (s: string) => (/[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-/** A cell a spreadsheet won't run as a formula. */
-const cell = (v: unknown) => { const s = v === undefined || v === null ? "" : String(v); return quote(typeof v === "string" && /^[=+\-@\t]/.test(s) ? `'${s}` : s); };
+const cell = (v: unknown) => (typeof v === "string" ? csvCell(v) : v === undefined || v === null ? "" : String(v));
 
 export function boardCsv(vault: Vault, d: BoardData): string {
   const title = new Map(d.nodes.map((n) => [n.id, n.title]));

@@ -308,19 +308,24 @@ Share words map to numbers in config (`dominant` 90, `majority` 60, `common` 35,
 
 **B. Drawn speech areas.** A language note can have an area `shape`, temporal like any border (`shape@0905: "[[aldic.0905.geojson]]"`), for the cases a query can't express. Drawn and queried areas are unioned, as with distributions.
 
-**C. Place properties.** A region, city or other place can list its languages, which is the most specific and wins over A and B inside that place:
+**C. Place properties.** A region, city or other place can list its languages, commonest first, each with a share and what it is used for. This is the most specific source, and decides alone who speaks what natively there:
 
 ```yaml
 ---
 type: city
-languages: ["[[Aldic]]", "[[Thessan]]", "[[Salen Cant]]"]       # in order of prevalence
-language-shares: [70, 20, 10]                                  # optional, percent
-language-roles: [official, native, trade]                      # optional
-languages@1036: ["[[Aldic]]", "[[Salen Cant]]"]                # Thessans expelled in the Salt War
+languages:
+  - "[[Aldic]] 70% native official"
+  - "[[Thessan]] 20%"               # native when no use is given
+  - "[[Salen Cant]] 10% native trade"
+languages@0880:                      # the first dated list: nothing is known before it
+  - "[[Aldic]] 80% native official"
+  - "[[Thessan]] 20%"
+languages@1036: ["[[Aldic]] 90% native official"]   # Thessans expelled in the Salt War
+languages@1039: ["[[Aldic]] 70% native official", "[[Thessan]] 20%", "[[Salen Cant]] 10% native trade"]
 ---
 ```
 
-Parallel lists keep every value editable in Obsidian's Properties panel (flat keys, [DESIGN.md §4.3](DESIGN.md#43-reserved-properties)). The properties form hides this and shows one table: language, share, role.
+Each entry is one text, not three parallel lists: a dated version, or an entry players don't get, would shift shares to the wrong language. A share said with several uses is the native speakers'. The properties form shows each entry as a row: language, share, uses.
 
 **Resolution.** For a point P at time T, the engine collects every speech community whose area contains P, with its share and role, from sources C, then A and B, then inheritance from a parent space ([GEOGRAPHY.md §4.5](GEOGRAPHY.md#45-nested-spaces-inheritance)). Shares are normalized per role group (native shares sum to at most 100; trade and liturgical languages are listed separately because they are second languages). The result is a **language profile** for P:
 
@@ -634,8 +639,8 @@ lord-PL      swear-PST.3PL  over  stone-OBL
 | Field | Meaning |
 |---|---|
 | `id` | Stable ULID. |
-| `form` | Headword (lemma) in phonemic form; shown in the chosen orthography. |
-| `ipa` | Optional explicit pronunciation, when the orthography isn't reversible. |
+| `form` | Headword (lemma) as it is spelled in the main orthography. |
+| `ipa` | Its sounds, when the spelling doesn't say. |
 | `pos`, `class` | Part of speech and inflection class. |
 | `senses` | One or more: `gloss` (short), `definition` (long), semantic `fields`, `register` (formal, slang, poetic, taboo), example ids from texts. |
 | `etymon` | Where the word comes from ([§9.3](#93-etymologies)). |
@@ -643,7 +648,7 @@ lord-PL      swear-PST.3PL  over  stone-OBL
 | `irregular` | Overridden paradigm cells. |
 | `tags`, `notes` | Free tags and notes. |
 | `secret` | GM-only entry (a word of power, a cult's code word). |
-| `note` | Link to a word note, if the entry has one ([§9.6](#96-word-notes)). |
+| `variants` | Other spellings. |
 
 Senses can change over time (`senses` with `from`/`to` dates), which is how semantic shift is recorded ([§10.5](#105-beyond-sound-change)).
 
@@ -703,7 +708,7 @@ gloss: "lord"
 Literally "loaf-keeper": the lord was the one who kept the bread for the household...
 ```
 
-The entry and the note stay in sync (the entry links to the note; deleting the note doesn't delete the entry). Word notes can be linked from anywhere, and appear in search and the graph.
+The entry and the note stay in sync (the note names the entry by its id; deleting the note doesn't delete the entry). Word notes can be linked from anywhere, and appear in search and the graph.
 
 ---
 
@@ -725,6 +730,23 @@ flowchart LR
 
 For each inherited entry: take the ancestor's form at the split date, apply the descendant's rules in order, then apply overrides. Senses, part of speech and class are inherited unless overridden. The descendant's **own** entries (coinages, loans, derivations) are added. Each stage feeds the next, so a change to a Proto-Erathic root shows up in every descendant the moment it is saved.
 
+As built, a daughter takes part only once its file has an `evolution` part (*Take its words from …* in the Evolution tab), so a family that is already written out isn't suddenly full of words. A daughter leaves its ancestor when it starts (`fc-date`): what happens to the ancestor later doesn't reach it. A dialect goes on with its language. A word keeps its id in every stage. In the file:
+
+```json
+"evolution": {
+  "changes": ["[0720] ai > a", "[0800] i > e / _#   // endings weaken"],
+  "loans": ["ʎ > l"],
+  "tests": ["hlaif > hlaf"]
+},
+"lexicon": [
+  { "id": "…", "form": "", "over": true, "senses": [{ "gloss": "gem" }] },
+  { "id": "…", "form": "hlaf", "over": true, "locked": true },
+  { "id": "…", "form": "", "computed": true, "attested": "0720", "etymon": { "kind": "compound", "from": [{ "id": "…" }, { "id": "…" }] } }
+]
+```
+
+`over` holds only what is different from the inherited word; `computed` is a loan, compound or derived word whose form follows from its parts.
+
 ### 10.2 Sound change rules
 
 The notation is the one conlangers already use (SCA-style), so rules can be pasted in from other tools:
@@ -745,7 +767,7 @@ The notation is the one conlangers already use (SCA-style), so rules can be past
 - **Dates**: a date or span per rule. Rules without dates are spread evenly between the stage's start and end, so the "form at T" still works. Dates are the ordering key; rules with the same date apply in written order.
 - **Simultaneous** rule groups for chain shifts (`[ ] a > e; e > i; i > ai` applied at once).
 - **Exceptions** per rule (lexical exceptions or a tag: `! except tag:formal`).
-- **Rule notes** (why, where it came from) shown in the inspector and in the grammar book export.
+- **Rule notes** (why, where it came from) after `//`, or after a `#` set apart by spaces; shown with the rule and in the grammar book export.
 
 The notation is a registry entry ([§17](#17-extensibility-architecture)): a feature-based notation and a simple "find/replace" notation for beginners ship built in.
 
@@ -1208,10 +1230,10 @@ Each phase is usable on its own; casual features come first.
 
 | Phase | Scope | Done when |
 |---|---|---|
-| **L1. Language notes and the map** | `language`, `language-group` and `script` types; `spoken-in` where-queries with share and role; drawn areas; place `languages`; language profiles in the inspector; Languages map layer (dominant, all, family modes); Languages pane | A user can create Aldic and Thessan, say where they are spoken, and scrub the map to watch their areas change |
-| **L2. Sounds, writing and the generator** | Sidecar format; Sounds tab with IPA charts, classes, phonotactics, presets and plain-language view; orthographies; word and name generator, learn-from-examples; 🎲 on name fields | NPC and place names that fit the local language in one click |
-| **L3. Lexicon** | Entries, senses, semantic fields, search and reverse dictionary, concept lists and gaps, quick entry, word notes, CSV import/export, Markdown dictionary export, `wb-lexicon` embeds | A 1,000-word dictionary can be built and searched in an evening |
-| **L4. Evolution** | Sound change notation and engine, dates, trace, live preview, rule stats, test words, derived lexicons, overrides and locks, loans with adaptation, semantic shift, form at T | Proto-Erathic words flow into five daughters, and fixing a proto-root updates them all |
+| **L1. Language notes and the map** (built, [report](PHASEL1.md)) | `language`, `language-group` and `script` types; `spoken-in` where-queries with share and role; drawn areas; place `languages`; language profiles in the inspector; Languages map layer (dominant, all, family modes); Languages pane | A user can create Aldic and Thessan, say where they are spoken, and scrub the map to watch their areas change |
+| **L2. Sounds, writing and the generator** (built, [report](PHASEL2.md)) | Sidecar format; Sounds tab with IPA charts, classes, phonotactics, presets and plain-language view; orthographies; word and name generator, learn-from-examples; 🎲 on name fields | NPC and place names that fit the local language in one click |
+| **L3. Lexicon** (built, [report](PHASEL3.md)) | Entries, senses, semantic fields, search and reverse dictionary, concept lists and gaps, quick entry, word notes, CSV import/export, Markdown dictionary export, `wb-lexicon` embeds | A 1,000-word dictionary can be built and searched in an evening |
+| **L4. Evolution** (built, [report](PHASEL4.md)) | Sound change notation and engine, dates, trace, live preview, rule stats, test words, derived lexicons, overrides and locks, loans with adaptation, semantic shift, form at T | Proto-Erathic words flow into five daughters, and fixing a proto-root updates them all |
 | **L5. Grammar** | Typology, categories, inflection classes, paradigm engine, morphophonology, derivation, gloss blocks with auto-glossing, text notes, grammar book export | Paradigms are generated, glossed examples stay in sync with the lexicon |
 | **L6. Families and relations** | Linguistic relation kinds, family board with time axis, groups, dialect inheritance and detach, similarity and intelligibility matrices, contact view | The family tree is drawn automatically and stays right as languages are added |
 | **L7. Advanced map** | Isogloss maps, relation arcs and intelligibility choropleth, place names and exonyms, label language, speaker counts from population, spread notes, history strip | The map can be read as a linguistic atlas at any date |
@@ -1249,7 +1271,7 @@ Each phase is usable on its own; casual features come first.
 ## 22. Open questions
 
 1. **Inline word syntax**: `{Aldic|hlafwerd}`, a custom `lang:` link (`[[lang:Aldic/hlafwerd]]`, which Obsidian would show as a broken link), or HTML `<span lang="ald">`? The brace form reads best in Obsidian but may clash with other plugins.
-2. **Place language lists**: parallel lists (`languages`, `language-shares`, `language-roles`) are Obsidian-friendly but easy to misalign by hand. Is a single list of strings like `"[[Aldic]] 70% official"` better, if Obsidian keeps the links clickable inside such strings?
+2. **Place language lists**: settled in L1. One list of texts such as `"[[Aldic]] 70% official"` ([§3.6](#36-where-a-language-is-spoken)). Not checked: whether Obsidian keeps the link clickable inside such a text.
 3. **Undated rules**: spread them evenly over the stage's span (proposed), or treat them all as happening at the stage's end date?
 4. **Proto-language words**: always author in the oldest ancestor, or allow authoring in any stage and "pushing up" a word to its ancestor with a reconstructed form (via [§10.7](#107-reconstruction-help-later))?
 5. **Speaker shares for second languages**: are trade and liturgical languages given as shares of the population too, or just as present/absent?
@@ -1306,9 +1328,7 @@ root: "[[Proto-Erathic]]"       # genetic groups
 members: []                     # areal / custom groups
 
 # Place
-languages: ["[[Aldic]]", "[[Thessan]]"]
-language-shares: [70, 20]
-language-roles: [official, native]
+languages: ["[[Aldic]] 70% native official", "[[Thessan]] 20%"]   # share and uses are optional
 name-lang: "[[Old Aldic]]"
 name-etymology: ["græg", "ford"]
 name-meaning: "grey ford"

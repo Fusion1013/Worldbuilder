@@ -50,6 +50,8 @@ export interface WorldConfig {
   present?: string;
   /** Named dates shown on every time bar. */
   bookmarks: Record<string, string>;
+  /** What share words in `spoken-in` and `languages` stand for, in percent (LANGUAGES.md §3.6). */
+  speechShares: Record<string, number>;
   errors: string[];
 }
 
@@ -68,7 +70,7 @@ export function parseBox(v: unknown): Box | undefined {
 }
 
 export function parseConfig(text: string | null | undefined): WorldConfig {
-  const cfg: WorldConfig = { defaultSpace: "world", spaces: {}, filters: {}, secretFolders: [], secretProperties: [], obsidianTypes: true, bookmarks: {}, errors: [] };
+  const cfg: WorldConfig = { defaultSpace: "world", spaces: {}, filters: {}, secretFolders: [], secretProperties: [], obsidianTypes: true, bookmarks: {}, speechShares: {}, errors: [] };
   if (!text) return cfg;
   let raw: any;
   try { raw = parseYaml(text); } catch (e) { cfg.errors.push("config.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return cfg; }
@@ -108,6 +110,12 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
   if (raw.present !== undefined && raw.present !== null && raw.present !== "") cfg.present = String(raw.present);
   if (raw.bookmarks && typeof raw.bookmarks === "object") {
     for (const [k, v] of Object.entries(raw.bookmarks)) if (typeof v === "string" || typeof v === "number") cfg.bookmarks[k] = String(v);
+  }
+  if (raw["speech-shares"] && typeof raw["speech-shares"] === "object") {
+    for (const [k, v] of Object.entries(raw["speech-shares"])) {
+      if (typeof v === "number" && v >= 0 && v <= 100) cfg.speechShares[k.toLowerCase()] = v;
+      else cfg.errors.push(`speech-shares: ${k} should be a percentage from 0 to 100`);
+    }
   }
   // a parent cycle would make drill-down loop forever: cut it
   for (const name of Object.keys(cfg.spaces)) {

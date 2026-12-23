@@ -1,4 +1,4 @@
-import { backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { isLanguage, backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
@@ -36,6 +36,7 @@ interface Props {
   onTool: (t: Tool) => void;
   /** Open the battle view (or its setup) for a history note. */
   onOpenBattle?: (path: string) => void;
+  onEditLanguage?: (path: string) => void;
   /** Preview as players saw things at this session. */
   onPreviewAt?: (sessionPath: string) => void;
   /** Range layers shown on the map. */
@@ -126,6 +127,7 @@ export function NotePanel(p: Props) {
         </div>
         <div className="note-actions">
           {isMap && <button onClick={() => p.onOpenMap(note.path)}>Open map</button>}
+          {isLanguage(vault, note) && p.onEditLanguage && <button onClick={() => p.onEditLanguage!(note.path)} data-testid="open-language">Open language editor</button>}
           {vault.schemas.isA(note.type, "board") && p.onOpenBoard && <button onClick={() => p.onOpenBoard!(note.path)} data-testid="open-board">Open board</button>}
           {childSpaces.map((s) => (
             <button key={s.name} onClick={() => p.onOpenSpace(s.name)} title={`Open the ${s.name} map (${s.units ?? "no units"})`}>

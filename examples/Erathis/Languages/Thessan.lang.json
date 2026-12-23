@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "language": "Thessan",
+  "phonology": {
+    "inventory": [
+      { "symbol": "p", "weight": 3 },
+      { "symbol": "t", "weight": 4 },
+      { "symbol": "k", "weight": 3 },
+      { "symbol": "m", "weight": 6 },
+      { "symbol": "n", "weight": 7 },
+      { "symbol": "f", "weight": 2 },
+      { "symbol": "v", "weight": 4 },
+      { "symbol": "s", "weight": 7 },
+      { "symbol": "θ", "weight": 4 },
+      { "symbol": "l", "weight": 8 },
+      { "symbol": "r", "weight": 6 },
+      { "symbol": "h", "weight": 2 },
+      { "symbol": "j", "weight": 2 },
+      { "symbol": "a", "weight": 9 },
+      { "symbol": "e", "weight": 8 },
+      { "symbol": "i", "weight": 7 },
+      { "symbol": "o", "weight": 6 },
+      { "symbol": "u", "weight": 3 },
+      { "symbol": "aː", "weight": 2 },
+      { "symbol": "eː", "weight": 2 },
+      { "symbol": "ia", "weight": 2 },
+      { "symbol": "io", "weight": 1 }
+    ],
+    "classes": { "L": "l r", "N": "m n" },
+    "syllables": [
+      { "pattern": "(C:85)V" },
+      { "pattern": "CV" },
+      { "pattern": "CV(N:20)" }
+    ],
+    "words": { "2": 6, "3": 7, "4": 2 },
+    "never": ["VV", "np", "nk", "nm", "mn", "nl", "nr", "nj", "mt", "mk", "ml", "mr", "mθ", "ms", "mv", "mf", "ms", "mh"],
+    "onsets": [],
+    "codas": [],
+    "stress": "penultimate"
+  },
+  "orthographies": [
+    {
+      "id": "latin",
+      "label": "Latin letters",
+      "default": true,
+      "rules": ["θ > th", "aː > á", "eː > é", "j > y", "k > c / _[a o u aː l r]", "k > k"]
+    }
+  ],
+  "names": [
+    {
+      "id": "person",
+      "label": "People",
+      "kind": "person",
+      "starts": [],
+      "ends": ["a", "o", "ia"],
+      "parts": 35,
+      "examples": ["Merrow", "Sera", "Isra"]
+    },
+    {
+      "id": "place",
+      "label": "Places",
+      "kind": "place",
+      "starts": ["Porto = harbour"],
+      "ends": ["mar = sea", "isola = island", "essa = town"],
+      "examples": []
+    },
+    {
+      "id": "ship",
+      "label": "Ships",
+      "kind": "other",
+      "pattern": "The {name}",
+      "starts": [],
+      "ends": ["mar = sea"],
+      "examples": []
+    }
+  ],
+  "lexicon": [
+    { "id": "01MAG357YGBWVHJ4D7GT4XWXKW", "over": true, "senses": [{ "gloss": "sea", "fields": ["sea"] }] }
+  ],
+  "evolution": {
+    "changes": [
+      "[0580] z > 0 / _#",
+      "[0600] ai > e; au > o",
+      "[0610] h > 0 / #_C",
+      "[0620] w > v",
+      "[0650] u > a / _#",
+      "[0680] b > v / V_V",
+      "[0690] {b d g} > {p t k}",
+      "[0700] 0 > a / r_#"
+    ]
+  }
+}

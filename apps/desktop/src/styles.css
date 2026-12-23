@@ -1724,3 +1724,128 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 
 /* an echo's map: the picture of the one it echoes, tinted (PLANES.md §4.5) */
 .echo-map .leaflet-wbBg-pane, .echo-map .leaflet-wbArt-pane, .echo-map .wb-art { filter: saturate(.55) brightness(.85) hue-rotate(12deg); }
+
+/* languages (LANGUAGES.md §12) */
+.lg-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--line); flex: none; }
+.lg-legend { position: absolute; right: 10px; bottom: 40px; z-index: 500; max-width: 230px; max-height: 60%; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: #1d2126e0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 12px; }
+.lg-legend .dot { margin-right: 6px; }
+.lg-legend .on { font-weight: 600; }
+.lg-legend .off { opacity: 0.55; }
+.lg-here { border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; align-self: stretch; }
+.lg-label span { position: absolute; transform: translate(-50%, 45%); white-space: nowrap; font-size: 13px; font-style: italic; letter-spacing: 0.04em; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 4px #000; }
+.lg-ring { border-radius: 50%; mask: radial-gradient(circle, transparent 7.5px, #000 8.5px); }
+.lg-bar { display: flex; height: 7px; border-radius: 4px; overflow: hidden; background: var(--panel-2); margin: 2px 0 4px; }
+.lg-input { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.lg-entry { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.lg-entry .lg-share { width: 50px; }
+.lg-entry .link-chip { padding: 0 4px; font-size: 11.5px; }
+.lg-entry .lg-share.bad { border-color: #e76f51; }
+.lg-entry select { width: 66px; padding: 2px; }
+.lg-entry .link-chip + select { width: 34px; }
+
+.lg-family h3 { margin: 10px 0 2px; display: flex; align-items: center; gap: 6px; }
+.lg-family h3 .count { margin-left: 0; padding-left: 0; }
+.lg-row { display: flex; align-items: center; gap: 8px; }
+
+/* the language editor (LANGUAGES.md §5) */
+.name-dice { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.name-dice select { max-width: 170px; padding: 2px 6px; }
+.language-editor > header select { max-width: 200px; }
+.language-editor > header .seg button:not(:first-child):not(:last-child) { border-left: 0; }
+.language-editor h4 { margin: 14px 0 6px; font-weight: 600; }
+.language-editor h4 .muted, .language-editor h4 .linkish { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.language-editor fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.language-editor textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+.language-editor textarea:focus { outline: 1px solid var(--accent); }
+.language-editor textarea.le-rules { font-size: 14px; line-height: 1.5; }
+.le-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.le-line .grow { flex: 1 1 120px; }
+.le-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 24px; align-items: start; }
+.le-cols > * { min-width: 0; }
+.le-plain { margin: 4px 0 8px; padding-left: 18px; }
+.le-samples { margin: 4px 0 8px; } .le-samples dt { color: var(--muted); font-size: 12px; } .le-samples dd { margin: 0 0 6px; font-size: 14px; }
+.le-issue { color: #f5d08a; font-size: 12.5px; margin: 3px 0; }
+.le-weight { width: 110px; accent-color: var(--accent); }
+.le-class, .le-num { width: 16px; text-align: center; }
+.le-words { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 3px 14px; }
+.le-keys { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0; }
+.le-keys button, .ipa { min-width: 26px; padding: 1px 6px; font-size: 15px; font-family: "Segoe UI", "Charis SIL", "Noto Sans", system-ui, sans-serif; }
+.ipa { background: none; border-color: transparent; color: var(--muted); }
+.ipa.in { background: #3a3220; color: #ffe2a8; border-color: #6b5a33; }
+.ipa.sel { outline: 2px solid var(--accent); }
+.ipa:disabled { opacity: .35; }
+.ipa-chart { border-collapse: collapse; font-size: 12px; }
+.ipa-chart th { font-weight: 400; color: var(--muted); text-align: left; padding: 2px 6px 2px 0; white-space: nowrap; }
+.ipa-chart thead th { text-align: center; padding: 2px 4px; font-size: 11px; }
+.ipa-chart td { border: 1px solid var(--line); padding: 1px; text-align: center; white-space: nowrap; min-width: 56px; }
+.ipa-chart thead td { border: 0; min-width: 0; }
+.le-filter label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.le-filter label input { width: 56px; padding: 2px 6px; }
+.le-filter input.bad { border-color: #e76f51; }
+.le-made { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 14px; }
+.le-made li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.le-made li b { font-size: 14px; }
+.le-made li .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.le-made li .linkish { font-size: 12px; opacity: 0; }
+.le-made li:hover .linkish, .le-made li .linkish:focus-visible { opacity: 1; }
+.le-made .icon { background: none; border: 0; padding: 0 2px; }
+.le-form { display: grid; gap: 6px; }
+.le-form > label { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.le-form input[type=number] { width: 58px; }
+
+/* the lexicon (LANGUAGES.md §9) */
+.le-lex-box { height: 100%; container-type: inline-size; }
+.le-lex { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0 14px; }
+.le-lex.with-word { grid-template-columns: minmax(0, 1fr) 330px; }
+.le-lex-top, .le-gone { grid-column: 1 / -1; }
+.le-lex-top { margin-bottom: 6px; }
+.le-rows, .le-side, .le-gaps { overflow: auto; min-height: 0; min-width: 0; }
+.le-row-at { position: absolute; left: 0; right: 0; }
+.le-entry { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(60px, 0.8fr) 38px minmax(100px, 2.2fr) minmax(0, 0.8fr) auto auto; gap: 8px; align-items: baseline; width: 100%; height: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 3px 6px; }
+.le-entry:hover, .le-entry.on { background: var(--panel-2); }
+.le-entry.on { box-shadow: inset 2px 0 var(--accent); }
+.le-entry.faded b, .le-entry.faded .le-gloss { color: var(--muted); }
+.le-entry > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.le-entry .le-issue { margin: 0; }
+.le-about { font-size: 12px; }
+.wb-card .md-table td:first-child { white-space: nowrap; }
+.le-filter .chk input { width: auto; }
+.le-side { position: relative; border-left: 1px solid var(--line); padding-left: 14px; }
+.le-close { position: absolute; top: 0; right: 4px; }
+.le-word h3 { margin: 0; font-size: 18px; padding-right: 26px; }
+.le-word .wk-actions { margin: 12px 0; }
+.le-sense { display: grid; gap: 6px; border-left: 2px solid var(--line); padding-left: 8px; }
+.le-sense > label { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.le-sense .linkish { justify-self: end; }
+.le-form input:not([type]), .le-sense input:not([type]) { width: 100%; min-width: 0; }
+.le-tree ul { margin: 0; padding-left: 16px; }
+.le-gap-list { list-style: none; margin: 6px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 3px 18px; }
+.le-gap-list li { display: grid; grid-template-columns: minmax(0, 1fr) 110px 90px auto auto; gap: 6px; align-items: center; }
+.le-gap-list input { width: 100%; min-width: 0; }
+.le-gap-gloss, .le-gap-ipa { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.le-gap-ipa { font-size: 12px; }
+.le-gap-has { columns: 180px; list-style: none; padding: 0; }
+.le-import textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.search-words summary { color: var(--muted); padding: 4px 8px; cursor: pointer; }
+@container (max-width: 640px) {
+  .le-lex.with-word { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(120px, 1fr) minmax(0, 1.4fr) auto; }
+  .le-side { border-left: 0; border-top: 1px solid var(--line); padding: 8px 0 0; }
+  .le-entry { grid-template-columns: minmax(70px, 1fr) 34px minmax(90px, 2fr) auto auto; }
+  .le-entry .le-ipa, .le-entry .le-about { display: none; }
+}
+
+/* evolution (LANGUAGES.md §10) */
+.le-history { border-collapse: collapse; margin: 6px 0; max-width: 100%; }
+.le-history td { padding: 2px 12px 2px 0; vertical-align: baseline; }
+.le-history td:first-child { white-space: nowrap; }
+.le-history tr.stage td, .le-history tr.start td { border-top: 1px solid var(--line); }
+.le-history code, .le-steps code, .le-step code { font-size: 12.5px; }
+.le-steps { list-style: none; margin: 0; padding: 0; }
+.le-steps button { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 4px 6px; }
+.le-steps button:hover, .le-steps button.on { background: var(--panel-2); }
+.le-steps button.on { box-shadow: inset 2px 0 var(--accent); }
+.le-steps code { overflow-wrap: anywhere; }
+.le-step { border-left: 2px solid var(--line); padding: 6px 0 6px 10px; margin: 6px 0; }
+.le-help p { margin: 6px 0; }
+.le-evo-start { max-width: 560px; }
+.le-sense .le-line input { flex: 1; }

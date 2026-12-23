@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "language": "Old Aldic",
+  "lexicon": [
+    { "id": "01MAG35600HQK0ET8JSYAS7TVM", "over": true, "attested": "0420" },
+    { "id": "01MAG356Z8J428T7QJHKTNDNWP", "over": true, "attested": "0420" },
+    { "id": "01MAG35DT0EC86YP71DDXA2J8K", "form": "werd", "pos": "n", "senses": [{ "gloss": "keeper, guardian" }], "attested": "0450" },
+    { "id": "01MAG357YGBWVHJ4D7GT4XWXKW", "over": true, "senses": [{ "gloss": "lake", "fields": ["water"] }], "attested": "0420" },
+    { "id": "01MAG359X01HQZW210STPQBYTZ", "over": true, "attested": "0420" }
+  ],
+  "evolution": {
+    "changes": ["[0430] z > 0 / _#", "[0500] a > 0 / _#", "[0560] b > f / V_#", "[0620] u > i / _#    // the sound the priests still draw out"]
+  }
+}

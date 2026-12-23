@@ -31,6 +31,7 @@ import { atTimeOfYear, entryValues, resolveLocality, seasonalAttrs, shapeDist, z
 import type { Cursor } from "./time.ts";
 import type { NoteRecord, VaultPath } from "./types.ts";
 import type { Vault } from "./vault.ts";
+import { planeOfSpace } from "./planes/planes.ts";
 
 // ---------- evaluation contexts ----------
 
@@ -561,6 +562,11 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
       const yes = (space: string) => (space === v) === (op === "=");
       return { test: (l) => yes(l.space), exact: (ec) => !!ec.universe || !yes(ec.space), region: (ec, within) => (yes(ec.space) ? within ?? ec.universe ?? [] : []) };
     }
+    if (lw === "everywhere" && !nextIsCompare()) {
+      // the whole of the world the main map is in, with the maps inside it; other planes aren't part of it
+      const home = planeOfSpace(vault, vault.defaultSpace), yes = (space: string) => { const p = planeOfSpace(vault, space); return !p || p === home; };
+      return { test: (l) => yes(l.space), exact: (ec) => !!ec.universe || !yes(ec.space), region: (ec, within) => (yes(ec.space) ? within ?? ec.universe ?? [] : []) };
+    }
     if (FLAGS.includes(lw) && !nextIsCompare()) {
       switch (lw) {
         case "land": return landNode("land");
@@ -607,7 +613,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     }
     if (voc.attributes.has(w)) return fail(`${w} needs a comparison, like ${w} is …, or has ${w}`, t);
     for (const [a, def] of voc.attributes) if (def.parents.has(w)) return fail(`"${w}" on its own isn't a term; did you mean ${a} is ${w}?`, t);
-    const s = closest(w, [...FLAGS, "season", "month", ...voc.attributes.keys()]);
+    const s = closest(w, [...FLAGS, "everywhere", "season", "month", ...voc.attributes.keys()]);
     return fail(`"${w}" isn't a where-query term${s ? `; did you mean ${s}?` : ""}`, t);
   };
 
@@ -691,6 +697,15 @@ function distinctTimes(vault: Vault, answers: Answer[]): YearPoint[] {
   const out = new Map<string, YearPoint>();
   for (const w of yearPoints(vault.calendars.default)) { const k = answers.map((a) => a(w)).join(" "); if (!out.has(k)) out.set(k, w); }
   return [...out.values()];
+}
+
+/** The whole of a space, as far as its extent is known. */
+export const spaceArea = (vault: Vault, space: string, t: Cursor): MultiPoly => universeOf(vault, space, t) ?? [];
+
+/** Two dates with the same key give these queries the same answers: nothing dated changes between them, nor what they ask about the time of year. */
+export function whereKey(vault: Vault, queries: WhereQuery[], t: Cursor): string {
+  const now = t === null ? undefined : yearPointAt(vault.calendars.default, t), answers = now ? queries.flatMap((q) => queryAnswers(vault, q, t, new Set())) : [];
+  return `${bucket(vault, t)}\u0000${answers.map((a) => a(now!)).join(" ")}`;
 }
 
 /** Where the query holds in `space` at `t`, clipped to the space's extent. */

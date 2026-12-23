@@ -1,3 +1,4 @@
+import { NameDice } from "../language/NameDice.tsx";
 import { useMemo, useRef, useState } from "react";
 import { compileQuery, formatArea, formatLength, shapeArea, shapeLength, type Cursor, type Mutation, type NoteRecord, type NoteShape, type Vault } from "@worldbuilder/core";
 import { colorOf } from "../mapstyle.ts";
@@ -145,6 +146,7 @@ export function FeaturesPanel(p: Props) {
           <button className="primary" disabled={!newName.trim() || !!nameError} onClick={() => void create()} data-testid="new-feature-create"
             title={`Make a ${type} note on this map, then draw its ${isLine(vault, type) ? "course" : "shape"}`}>Create</button>
         </div>
+        <NameDice compact vault={vault} version={p.version} cursor={cursor} type={type} onName={setNewName} />
         {nameError && <div className="hint">{nameError}</div>}
       </div>
       <input className="fp-filter" value={filter} placeholder="Find a feature, or a query: within [[Aldor]]" aria-label="Find a feature" onChange={(e) => setFilter(e.target.value)} />

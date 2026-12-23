@@ -1,8 +1,9 @@
 import { Fragment, useMemo, useState } from "react";
 import {
   cellLabel, formatArea, formatLength, gridCell, historyHere, localityQueryParts, matchHere, nearbyNotes, typicalWeather, nearestPlace, isPortal, portalState, valuePath,
-  type AttrSource, type AttrValue, type Cursor, type DistMatch, type GridKind, type Pt, type Vault,
+  languageIndex, languageProfile, type AttrSource, type AttrValue, type Cursor, type DistMatch, type GridKind, type Pt, type Vault,
 } from "@worldbuilder/core";
+import { SpokenHere } from "./language/Spoken.tsx";
 import { colorOf } from "./mapstyle.ts";
 import { bleedText, portalLeads, portalText, StateMark } from "./planes/Portals.tsx";
 
@@ -37,7 +38,7 @@ interface Props {
   onCancelPick?: () => void;
 }
 
-type SectionId = "place" | "land" | "life" | "resources" | "hazards" | "nearby" | "history" | "query";
+type SectionId = "place" | "land" | "languages" | "life" | "resources" | "hazards" | "nearby" | "history" | "query";
 const FOUND_SECTIONS: { id: SectionId; label: string }[] = [{ id: "life", label: "Life" }, { id: "resources", label: "Resources" }, { id: "hazards", label: "Hazards" }];
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -61,10 +62,11 @@ export function LocalityPanel(p: Props) {
   const nearby = useMemo(() => nearbyNotes(vault, space, at, cursor, p.radius).filter((x) => x.note !== p.note).slice(0, 12), [vault, p.version, space, at, cursor, p.radius, p.note]);
   const hist = useMemo(() => historyHere(vault, space, at, p.radius), [vault, p.version, space, at, p.radius]);
   const found = useMemo(() => matchHere(vault, loc), [vault, p.version, loc]);
+  const spoken = useMemo(() => (languageIndex(vault).byPath.size ? languageProfile(vault, loc, p.note) : null), [vault, p.version, loc, p.note]);
   const weather = useMemo(() => typicalWeather(vault, loc), [vault, p.version, loc]);
   const parts = useMemo(() => localityQueryParts(vault, loc), [vault, p.version, loc]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const [open, setOpenRaw] = useState<Record<SectionId, boolean>>(() => ({ place: true, land: true, life: true, resources: true, hazards: true, nearby: true, history: true, query: false, ...store.get(`wb.locality:${p.root}`, {}) }));
+  const [open, setOpenRaw] = useState<Record<SectionId, boolean>>(() => ({ place: true, land: true, languages: true, life: true, resources: true, hazards: true, nearby: true, history: true, query: false, ...store.get(`wb.locality:${p.root}`, {}) }));
   const toggle = (s: SectionId) => { const next = { ...open, [s]: !open[s] }; setOpenRaw(next); store.set(`wb.locality:${p.root}`, next); };
   const [showUnknown, setShowUnknown] = useState(false);
 
@@ -193,6 +195,8 @@ export function LocalityPanel(p: Props) {
         )}
         {voc.errors.length > 0 && <div className="hint">environment.yaml: {voc.errors.join("; ")}</div>}
       </>)}
+
+      {spoken && section("languages", "Languages", undefined, <SpokenHere vault={vault} profile={spoken} link={link} onHighlight={p.onHighlight} onOpen={p.onOpen} />)}
 
       {FOUND_SECTIONS.map(({ id, label }) => {
         const mine = found.filter((m) => sectionOf(vault, m) === id);

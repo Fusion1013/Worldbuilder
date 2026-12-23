@@ -357,6 +357,7 @@ The GeoJSON uses the note's space units in place of longitude/latitude, and a `p
 | `*.geojson` | any note | Lines and areas | [§4.7](#47-shapes-lines-and-areas) |
 | `*.scenario.json` | a history note | Units, keyframes, phases, moving areas, annotations | [§9.6](#96-battles) |
 | `*.art.json` | a map note | Vector map art layers | [§7.9](#79-in-app-map-editing) |
+| `*.lang.json` | a language note | Sounds, spelling, names and words | [LANGUAGES.md §3.2](LANGUAGES.md#32-where-language-data-lives) |
 
 All sidecar files are pretty-printed with stable key order and one keyframe or vertex group per line, so they diff well in git. Each has a `format` version field for future migrations.
 

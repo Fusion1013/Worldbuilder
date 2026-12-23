@@ -264,6 +264,7 @@ export function validateNote(n: NoteRecord, schemas: SchemaSet, typeOf: (target:
     const bad = (message: string) => hints.push({ key: f.name, message });
     const checkLink = (x: unknown) => {
       if (typeof x === "string") x = x.replace(/\]\]\s*@\s*\S.*$/, "]]");   // journey stops: "[[Varn]] @ 1040-03"
+      if (typeof x === "string" && f.target?.includes("language")) x = x.replace(/\]\]\s*[^[\]]+$/, "]]");   // "[[Aldic]] 70% official": its share and role
       else if (x && typeof x === "object" && typeof (x as any).at === "string") x = (x as any).at;
       if (f.kind && typeof x === "string" && x.trim() && !LINK.test(x)) return;   // a relation with someone who has no note yet
       if (typeof x !== "string" || !LINK.test(x)) return bad(`${f.name} should be a link, like "[[Name]]"`);
@@ -404,6 +405,7 @@ color: "#8d99ae"
 fields:
   region: { type: link, target: [ region ], relation: "located in", temporal: step }
   shape: { type: shape, temporal: step }
+  languages: { type: links, target: [ language ], relation: "speaks", temporal: step }
 `,
   zone: `name: Zone
 extends: place
@@ -579,6 +581,56 @@ fields:
   succession: { type: enum, values: [ male-preference, absolute, agnatic, seniority, elective ] }
 expected: { fields: [ leader, seat ] }
 anchor: [ coords, seat, leader, <-ruler ]
+`,
+  language: `name: Language
+icon: scroll
+color: "#3d6fb6"
+dates: { start: First spoken, end: Last spoken }
+fields:
+  native-name: { type: text }
+  descends-from: { type: links, target: [ language ], relation: "descends from", temporal: step }
+  dialect-of: { type: link, target: [ language ], relation: "dialect of" }
+  mixed-from: { type: links, target: [ language ], relation: "mixed from" }
+  family: { type: link, target: [ language, language-group ], relation: "in the family" }
+  groups: { type: links, target: [ language-group ], relation: "in the group" }
+  status: { type: enum, values: [ living, endangered, dead, extinct, revived, liturgical, constructed ], temporal: step }
+  speakers: { type: number, temporal: linear }
+  # where-queries, each with a share and a role in front: [majority native], [70%], [trade]
+  spoken-in: { type: where, multiple: true, temporal: step }
+  not-spoken-in: { type: where, multiple: true, temporal: step }
+  official-in: { type: links, target: [ place, faction ], relation: "official in", temporal: step }
+  scripts: { type: links, target: [ script ], relation: "written in", temporal: step }
+  # its sounds, spelling and names: made by the language editor
+  lang-data: { type: text }
+  shape: { type: shape, temporal: step }
+  color: { type: text }
+map:
+  area: { hidden: true }
+`,
+  "language-group": `name: Language group
+icon: scroll
+color: "#6a4c93"
+fields:
+  kind: { type: enum, values: [ genetic, areal, political, custom ] }
+  root: { type: link, target: [ language ], relation: "starts from" }
+  members: { type: links, target: [ language ], relation: "has member" }
+  color: { type: text }
+`,
+  word: `name: Word
+icon: scroll
+color: "#7a8b5a"
+fields:
+  lang: { type: link, target: [ language ], relation: "a word of" }
+  # the word in the language's lexicon: made by the language editor
+  entry: { type: text }
+  gloss: { type: text }
+`,
+  script: `name: Script
+icon: scroll
+color: "#8a6d3b"
+fields:
+  kind: { type: enum, values: [ alphabet, abjad, abugida, syllabary, logography, mixed ] }
+  direction: { type: enum, values: [ ltr, rtl, ttb, boustrophedon ] }
 `,
   relationship: `name: Relationship
 icon: link

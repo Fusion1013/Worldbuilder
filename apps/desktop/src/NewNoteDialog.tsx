@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isPlane, type Vault } from "@worldbuilder/core";
+import { isPlane, type Cursor, type Vault } from "@worldbuilder/core";
 import { OpensPicker } from "./planes/Portals.tsx";
+import { NameDice } from "./language/NameDice.tsx";
 import { BAD_NAME, useEscape } from "./util.ts";
 
 export interface NewNoteRequest {
@@ -34,11 +35,13 @@ interface Props {
   isMap?: (type: string) => boolean;
   /** For a portal: where it can lead, and when it can open. */
   vault?: Vault;
+  /** The date of the map: what is spoken there then names the note. */
+  cursor?: Cursor;
   onCreate: (path: string, name: string, type: string, secret: boolean, props: Record<string, unknown>) => void;
   onCancel: () => void;
 }
 
-export function NewNoteDialog({ request, types, exists, templateFor, isMap, vault, onCreate, onCancel }: Props) {
+export function NewNoteDialog({ request, types, exists, templateFor, isMap, vault, cursor = null, onCreate, onCancel }: Props) {
   useEscape(onCancel);
   const placed = request.x !== undefined;
   const [name, setName] = useState(request.name ?? "");
@@ -65,6 +68,7 @@ export function NewNoteDialog({ request, types, exists, templateFor, isMap, vaul
       <form className="modal" onSubmit={submit} aria-label="New note">
         <h3>New note{placed ? ` at ${request.x}, ${request.y}` : ""}{request.what ? ` ${request.what}` : ""}</h3>
         <label>Name<input ref={ref} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        {vault && !request.linked && !isMap?.(type.trim()) && <NameDice vault={vault} version={vault.version} cursor={cursor} type={type.trim()} place={placed ? { space: request.space ?? vault.defaultSpace, x: request.x!, y: request.y! } : undefined} props={request.props} onName={setName} />}
         <label>Type<input value={type} onChange={(e) => pickType(e.target.value)} placeholder="note" list="wb-types" /></label>
         {portal && <>
           <label>Leads to<input value={leads} onChange={(e) => setLeads(e.target.value)} placeholder="a plane or a place" list="wb-portal-ends" data-testid="new-portal-to" /></label>

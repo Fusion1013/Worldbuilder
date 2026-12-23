@@ -27,13 +27,14 @@ import { useLayouts } from "./useLayouts.ts";
 import { imageSize, layersKey, loadLayers, MAP_BOUNDS, newMapSpace, store, DEFAULT_LINKS, RELATIONS_LAYER } from "./prefs.ts";
 import { winOff, winOn } from "./windows.ts";
 import type { RelationsLayerState } from "../relations/layerState.ts";
+import { LANGUAGES_LAYER, type LanguagesLayerState } from "../language/layerState.ts";
 
 export type Status = { text: string; kind: "info" | "error" } | null;
 /** The dock as the workspace sees it: the panels whose tabs are in front, the focused one, and its arrangement (`arrangementKey`, for the asterisk). */
 /** What the dock publishes: panel ids in front, open, and focused, and the arrangement's key. */
 export interface DockState { visible: string[]; open: string[]; active: string | null; key: string }
 /** Panels that take the keyboard themselves: the map's shortcuts stay quiet while one is focused (§5.5). */
-const KEYBOARD_PANELS = ["text", "timeline", "table", "graph", "calculators", "battle", "workbench", "almanac"];
+const KEYBOARD_PANELS = ["text", "timeline", "table", "graph", "calculators", "battle", "workbench", "almanac", "languages", "language"];
 
 export interface WorkspaceProps {
   vault: Vault; info: VaultInfo; version: number; loadInfo: string;
@@ -163,6 +164,8 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   useEffect(() => store.set(`wb.links:${info.root}`, links), [links, info.root]);
   const [relLayer, setRelLayer] = useState<RelationsLayerState>(() => ({ ...RELATIONS_LAYER, ...store.get(`wb.relations:${info.root}`, {}) }));
   useEffect(() => store.set(`wb.relations:${info.root}`, relLayer), [relLayer, info.root]);
+  const [langLayer, setLangLayer] = useState<LanguagesLayerState>(() => ({ ...LANGUAGES_LAYER, ...store.get(`wb.languages:${info.root}`, {}) }));
+  useEffect(() => store.set(`wb.languages:${info.root}`, langLayer), [langLayer, info.root]);
   const placedHere = useMemo(() => vault.placed(space), [vault, version, space]);
   // zones, regions and other notes drawn only as shapes have layers too
   const shapedHere = useMemo(() => vault.shapesIn(space, null).map((x) => x.n).filter((n) => !n.place), [vault, version, space]);
@@ -504,6 +507,13 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   };
   /** The type last used for a note made from a link in the Text view. */
   const lastLinkType = useRef<string | null>(null);
+  /** Open the language editor on a language. */
+  const editLanguage = useCallback((path: string, word?: string) => {
+    reveal("language", { focus: true });
+    const p = dockApi.current?.getPanel("language");
+    p?.api.updateParameters({ ...p.params, editor: { ...(p.params?.editor as object | undefined), language: path, ...(word && { tab: "lexicon", word }) } });
+  }, [reveal]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   /** New note for a link written in the Text view: the type last used there, else the commonest in the note's folder. */
   const createLinked = (name: string, done: () => void) => {
     const here = selected ? vault.get(selected) : undefined;
@@ -676,7 +686,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const configErrors = [...vault.config.errors.map((e) => (e.startsWith("config.yaml") ? e : `config.yaml: ${e}`)), ...vault.relationErrors(), ...(previewing ? [] : planeSpaceErrors(vault))];
 
   return {
-    jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+    langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
   };
 }
 

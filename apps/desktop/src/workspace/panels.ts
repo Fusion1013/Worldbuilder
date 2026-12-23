@@ -11,6 +11,8 @@ import { FeaturesPanelHost } from "./panels/FeaturesPanelHost.tsx";
 import { GraphPanel } from "./panels/GraphPanel.tsx";
 import { InspectorPanel } from "./panels/InspectorPanel.tsx";
 import { LocalityPanelHost } from "./panels/LocalityPanelHost.tsx";
+import { LanguagesPanel } from "./panels/LanguagesPanel.tsx";
+import { LanguageEditorPanel } from "./panels/LanguageEditorPanel.tsx";
 import { MapPanel } from "./panels/MapPanel.tsx";
 import { OutlinePanel } from "./panels/OutlinePanel.tsx";
 import { TablePanel } from "./panels/TablePanel.tsx";
@@ -62,6 +64,8 @@ export const PANELS: Record<string, PanelKind> = Object.fromEntries([
   k("calculators", "Calculators", "🧮", { component: CalculatorsPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true }),
   k("workbench", "Workbench", "🛠", { component: WorkbenchPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true, minWidth: 300 }),
   k("almanac", "Almanac", "🌙", { component: AlmanacPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true, minWidth: 300 }),
+  k("languages", "Languages", "🗣", { component: LanguagesPanel, defaultPlacement: { tabWith: "inspector" }, minWidth: 280 }),
+  k("language", "Language editor", "🔤", { component: LanguageEditorPanel, defaultPlacement: { tabWith: "map" }, gmOnly: true, minWidth: 320 }),
   k("text", "Text", "✎", { component: TextPanel, defaultPlacement: { tabWith: "map" }, keepAlive: true }),
   k("inspector", "Inspector", "ℹ", { component: InspectorPanel, defaultPlacement: { side: "right" }, multi: true, minWidth: 260 }),
   k("features", "Map features", "◆", { component: FeaturesPanelHost, defaultPlacement: { tabWith: "inspector" }, gmOnly: true, minWidth: 260 }),

@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
 import { SeasonTable, seasonTableKey } from "./SeasonTable.tsx";
 import { nextLabel, useFastPlay } from "./timeui.ts";
-import { compileWhere, describeRecurring, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause } from "@worldbuilder/core";
+import { LANGUAGES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import { OpensPicker, portalText } from "./planes/Portals.tsx";
+import { SpokenInput } from "./language/Spoken.tsx";
 import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
 
 interface Props {
@@ -171,7 +172,7 @@ export function PropertyInput({ vault, note, k, value, field, cursor, disabled, 
       break;
     case "number": input = <NumberInput k={k} value={value} disabled={disabled} placeholder={placeholder} onSet={set} />; break;
     case "link": input = <LinkInput vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} placeholder={placeholder} onSet={set} onOpen={onOpen} />; break;
-    case "links": input = <LinkChips vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} />; break;
+    case "links": input = base === LANGUAGES && field?.target?.includes("language") ? <SpokenInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : <LinkChips vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} />; break;
     case "date": input = <DateInput vault={vault} k={k} value={valueToText(value)} cal={vault.time.noteTime(note).calendar} cursor={cursor} disabled={disabled} placeholder={ghost ? "date" : undefined} onCommit={commitText} />; break;
     case "coords": input = <CoordsInput k={k} value={value} disabled={disabled} onSet={set} />; break;
     case "image": input = <ImageInput vault={vault} k={k} value={value} disabled={disabled} onSet={set} />; break;
@@ -283,7 +284,7 @@ function HistoryRow({ k, date, value, words, now, disabled, onDate, onValue, onD
 // ---------- where fields (GEOGRAPHY.md §7.2) ----------
 
 const WHERE_WORDS = ["within", "of", "and", "or", "not", "has", "is", "in", "ruled-by", "range", "landmass", "island-size", "on", "any", "space", "season", "month",
-  "land", "water", "sea", "lake", "coast", "island", "mainland", "river", "road"];
+  "land", "water", "sea", "lake", "coast", "island", "mainland", "river", "road", "everywhere"];
 
 /** Completions for the word being typed: note titles after [[, an attribute's values after "attr is", else terms. */
 function whereSuggestions(vault: Vault, before: string): { from: number; items: { label: string; insert: string }[] } | null {
@@ -313,8 +314,9 @@ function whereSuggestions(vault: Vault, before: string): { from: number; items: 
   return items.length ? { from: before.length - w.length, items } : null;
 }
 
-function ClauseInput({ vault, version, text, disabled, placeholder, onCommit, onRemove }: {
-  vault: Vault; version: number; text: string; disabled: boolean; placeholder?: string; onCommit: (t: string) => void; onRemove?: () => void;
+function ClauseInput({ vault, version, text, disabled, placeholder, speech, onCommit, onRemove }: {
+  /** The words in front say who speaks it, not how common it is. */
+  speech?: boolean; vault: Vault; version: number; text: string; disabled: boolean; placeholder?: string; onCommit: (t: string) => void; onRemove?: () => void;
 }) {
   const [draft, setDraft] = useState(text);
   const [caret, setCaret] = useState(text.length);
@@ -325,9 +327,10 @@ function ClauseInput({ vault, version, text, disabled, placeholder, onCommit, on
     if (!draft.trim()) return null;
     const { abundance, src } = splitClause(draft);
     const q = compileWhere(src, vault);
-    const ab = abundance && vault.environment.abundance.length && !vault.environment.abundance.includes(abundance) ? `[${abundance}] isn't in the abundance list (${vault.environment.abundance.join(", ")})` : null;
+    const unknown = speech && abundance ? parseSpeech(vault, abundance).unknown : [];
+    const ab = speech ? (unknown.length ? `[${unknown.join(" ")}] isn't a share or a use: try [70%], [majority native] or [trade]` : null) : abundance && vault.environment.abundance.length && !vault.environment.abundance.includes(abundance) ? `[${abundance}] isn't in the abundance list (${vault.environment.abundance.join(", ")})` : null;
     return { q, ab };
-  }, [draft, vault, version]);
+  }, [draft, vault, version, speech]);
   const sug = focused ? whereSuggestions(vault, draft.slice(0, caret)) : null;
   const accept = (ins: { insert: string }) => {
     if (!sug) return;
@@ -365,6 +368,7 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
   onSet: Props["onSet"]; onDelete: Props["onDelete"]; mapSpace?: string; ranges?: string[]; onRanges?: Props["onRanges"]; onPick?: () => void;
 }) {
   const list = (Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value]).map((x) => (typeof x === "string" ? x : valueToText(x)));
+  const speech = k.split("@")[0] === SPOKEN_IN, notHere = k.split("@")[0] === NOT_SPOKEN_IN;
   const multiple = field?.multiple || Array.isArray(value) || k === FOUND_IN || k === NOT_FOUND_IN;
   const write = (next: string[]) => {
     const xs = next.filter((x) => x.trim());
@@ -380,7 +384,7 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
   return (
     <div className={"prop-where" + (ghost ? " ghost" : "")} data-testid={`where-${k}`}>
       <div className="prop-row">
-        <label title={`${k}: where-queries; the note matches where any line holds. Start a line with [rare] etc. for its abundance.`}>{k}{field?.secret && <span className="gm">GM</span>}</label>
+        <label title={`${k}: where-queries; the note matches where any line holds. ${speech ? "Start a line with a share and a use, like [70% native] or [trade]." : notHere ? "" : "Start a line with [rare] etc. for its abundance."}`}>{k}{field?.secret && <span className="gm">GM</span>}</label>
         <div className="prop-input where-tools">
           {onPick && !disabled && <button className="chip" title="Click a point on the map to build a clause from what's there" onClick={onPick} data-testid={`pick-${k}`}>Pick from map</button>}
           {extra}
@@ -388,12 +392,12 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
         {ghost ? <span /> : <button className="icon" title={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
       </div>
       {list.map((c, i) => (
-        <ClauseInput key={i + ":" + list.length} vault={vault} version={version} text={c} disabled={disabled}
+        <ClauseInput key={i + ":" + list.length} vault={vault} version={version} text={c} disabled={disabled} speech={speech}
           onCommit={(t) => write(list.map((x, j) => (j === i ? t : x)))} onRemove={() => write(list.filter((_, j) => j !== i))} />
       ))}
       {(multiple || list.length === 0) && !disabled && (
-        <ClauseInput key={"new" + list.length} vault={vault} version={version} text="" disabled={disabled}
-          placeholder={list.length ? (k === NOT_FOUND_IN ? "or… (another place it isn't)" : "or… (another place it's found)") : k === NOT_FOUND_IN ? "e.g. within [[…]] or water" : "e.g. island and biome is jungle and within [[…]]"} onCommit={(t) => t && write([...list, t])} />
+        <ClauseInput key={"new" + list.length} vault={vault} version={version} text="" disabled={disabled} speech={speech}
+          placeholder={speech ? (list.length ? "and… (another place it's spoken)" : "e.g. [majority native] within [[…]]") : notHere ? "e.g. within [[…]]" : list.length ? (k === NOT_FOUND_IN ? "or… (another place it isn't)" : "or… (another place it's found)") : k === NOT_FOUND_IN ? "e.g. within [[…]] or water" : "e.g. island and biome is jungle and within [[…]]"} onCommit={(t) => t && write([...list, t])} />
       )}
       {range && (
         <div className="hint info where-range" data-testid="range-stats">

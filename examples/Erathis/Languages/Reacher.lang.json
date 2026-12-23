@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "language": "Reacher",
+  "evolution": {
+    "changes": ["[0820] {p t k} > {b d g} / V_V", "[0860] a > 0 / VC_#", "[0900] v > w"]
+  }
+}

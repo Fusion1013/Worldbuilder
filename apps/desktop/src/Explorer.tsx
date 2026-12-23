@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { compileQuery, fullTextSearch, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { compileQuery, findWords, fullTextSearch, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { NOTE_DRAG_TYPE } from "./MapView.tsx";
 
@@ -17,6 +17,8 @@ interface Props {
   onFilterMap: (query: string) => void;
   /** Focus the search tab (Ctrl+Shift+F). */
   searchNonce: number;
+  /** Open a word in the language editor (not while previewing). */
+  onOpenWord?: (lang: string, id: string) => void;
 }
 
 type Row =
@@ -50,7 +52,7 @@ function VirtualList({ rows, render, label }: { rows: Row[]; render: (r: Row) =>
   );
 }
 
-export function Explorer({ vault, version, selected, onOpen, onOpenText, onNewNote, match, onFilterMap, searchNonce }: Props) {
+export function Explorer({ vault, version, selected, onOpen, onOpenText, onNewNote, match, onFilterMap, searchNonce, onOpenWord }: Props) {
   const [tab, setTab] = useState<"files" | "types" | "search">("files");
   const [query, setQuery] = useState("");
   const [onlyMatching, setOnlyMatching] = useState(false);
@@ -162,7 +164,7 @@ export function Explorer({ vault, version, selected, onOpen, onOpenText, onNewNo
         <button className="icon" title="New note" onClick={onNewNote}>+</button>
       </div>
       {tab === "search"
-        ? <SearchTab vault={vault} version={version} selected={selected} onOpen={onOpen} onFilterMap={onFilterMap} inputRef={searchRef} />
+        ? <SearchTab vault={vault} version={version} selected={selected} onOpen={onOpen} onFilterMap={onFilterMap} inputRef={searchRef} onOpenWord={onOpenWord} />
         : (
           <>
             <div className="explorer-head">
@@ -196,14 +198,14 @@ function NoteRow({ n, depth, sub, vault, selected, onOpen, onOpenText }: { n: No
   );
 }
 
-function SearchTab({ vault, version, selected, onOpen, onFilterMap, inputRef }: {
-  vault: Vault; version: number; selected: string | null; onOpen: (p: string) => void; onFilterMap: (q: string) => void; inputRef: React.RefObject<HTMLInputElement | null>;
+function SearchTab({ vault, version, selected, onOpen, onFilterMap, inputRef, onOpenWord }: {
+  vault: Vault; version: number; selected: string | null; onOpen: (p: string) => void; onFilterMap: (q: string) => void; inputRef: React.RefObject<HTMLInputElement | null>; onOpenWord?: (lang: string, id: string) => void;
 }) {
   const [mode, setMode] = useState<"text" | "query">("text");
   const [text, setText] = useState("");
   const result = useMemo(() => {
     if (!text.trim()) return null;
-    if (mode === "text") return { kind: "text" as const, hits: fullTextSearch(vault.notes.values(), text) };
+    if (mode === "text") return { kind: "text" as const, hits: fullTextSearch(vault.notes.values(), text), words: findWords(vault, text) };
     const c = compileQuery(text, vault.queryContext());
     if (!c.ok) return { kind: "error" as const, error: c.error };
     return { kind: "query" as const, notes: [...vault.notes.values()].filter(c.test).sort((a, b) => a.title.localeCompare(b.title)) };
@@ -227,6 +229,9 @@ function SearchTab({ vault, version, selected, onOpen, onFilterMap, inputRef }: 
       </div>
       {result?.kind === "error" && <div className="banner error">{result.error}</div>}
       <div className="search-results">
+        {result?.kind === "text" && result.words.length > 0 && onOpenWord && <details className="search-words" open><summary>Words ({result.words.length === 40 ? "40+" : result.words.length})</summary>
+          {result.words.map((w) => <button key={w.lang + w.entry.id} className="hit" onClick={() => onOpenWord(w.lang, w.entry.id)} data-testid="word-hit"><div className="hit-title">{w.entry.form}<span className="sub">{vault.get(w.lang)?.title}</span></div><div className="snippet">{w.entry.senses.map((s) => s.gloss).filter(Boolean).join("; ")}</div></button>)}
+        </details>}
         {result?.kind === "text" && result.hits.map((h) => (
           <button key={h.note.path} className={"hit" + (h.note.path === selected ? " selected" : "")} onClick={() => onOpen(h.note.path)}>
             <div className="hit-title"><span className="dot" style={{ background: colorOf(vault, h.note.type) }} />{h.note.title}{vault.isSecret(h.note) && <span className="gm">GM</span>}</div>

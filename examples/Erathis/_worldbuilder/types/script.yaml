@@ -1,0 +1,6 @@
+name: Script
+icon: scroll
+color: "#8a6d3b"
+fields:
+  kind: { type: enum, values: [ alphabet, abjad, abugida, syllabary, logography, mixed ] }
+  direction: { type: enum, values: [ ltr, rtl, ttb, boustrophedon ] }

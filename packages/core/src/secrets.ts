@@ -27,6 +27,7 @@ import { eclipseWord, placedSkies } from "./almanac/sky.ts";
 import { lex, type Tok } from "./query.ts";
 import { deleteProperty, setProperty, splitNote } from "./frontmatter.ts";
 import type { FileContent, FileEntry, FileService, NoteRecord, VaultPath, WriteResult } from "./types.ts";
+import { LANG_DATA, PRESETS_FOLDER } from "./language/data.ts";
 import { CALENDARIUM_PATHS, isNotePath, isSidecarPath, isWorldFile, Vault } from "./vault.ts";
 import { CONFIG_PATH, WB_FOLDER } from "./world.ts";
 import { TYPES_FOLDER, withoutExpected } from "./schema.ts";
@@ -37,6 +38,10 @@ import { fnv1a } from "./memory-file-service.ts";
 import { ENVIRONMENT_PATH } from "./environment.ts";
 import { SEASONAL, providedKeys } from "./locality.ts";
 import { BLEED_RADIUS, BLEED_STRENGTH, BLEEDS_AS, PLANAR_BLEED, PLANAR_STRENGTH, hiddenBleedValues } from "./planes/bleed.ts";
+import { isLanguage } from "./language/languages.ts";
+import { blockTable, lexiconBlock } from "./language/wordio.ts";
+import { LANGUAGES, NOT_SPOKEN_IN, parseSpeech, splitEntry, SPOKEN_IN } from "./language/speech.ts";
+import { splitClause } from "./where.ts";
 import { isPortal } from "./planes/portals.ts";
 import { claimsOf, endId, heldBy, noteKind } from "./relations/perspective.ts";
 import { PROSE_PATH } from "./prose/settings.ts";
@@ -178,7 +183,7 @@ export class Redactor {
   /** Properties of this note players don't see. */
   secretKeys(n: NoteRecord): Set<string> {
     // sketches (MAP-EDITOR.md §8.6) are GM-only, and so is what the workbench was told a note goes without
-    const out = new Set<string>(["secret", "revealed-in", "sketches", NOT_NEEDED]);
+    const out = new Set<string>(["secret", "revealed-in", "sketches", LANG_DATA, NOT_NEEDED]);
     const reveal = this.revealedBy(n.data["revealed-in"]);
     // values of secret environment attributes (magic) are GM-only everywhere, revealed or not
     const envSecret = new Set(providedKeys(this.vault, n).filter((p) => this.vault.environment.attributes.get(p.attr)?.secret).map((p) => p.key));
@@ -271,6 +276,12 @@ export class Redactor {
   /** The note's body, for players. */
   redactBody(n: NoteRecord, body: string): string {
     let b = body.replace(/%%[\s\S]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "");
+    // players have no language files: the words a block shows go out as a table, without the secret ones
+    b = b.replace(/^([ \t]*)```wb-lexicon[^\n]*\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/gm, (_, _in: string, code: string) => {
+      const hidden = (p: VaultPath) => { const l = this.vault.get(p); return !l || this.isHidden(l); };
+      const w = lexiconBlock(this.vault, n.path, code, { players: { cutoff: this.info.cutoff } });
+      return typeof w === "string" || hidden(w.lang) ? "" : blockTable(this.vault, { ...w, words: w.words.filter((x) => !hidden(x.lang)) }, hidden);
+    });
     // secret callouts: the whole `>` block
     const lines = b.split("\n");
     const out: string[] = [];
@@ -319,6 +330,23 @@ export class Redactor {
     return v;
   }
 
+  /**
+   * Where languages are spoken, without languages and places players don't know, and without anything in a
+   * `secret` role. Undefined: the property isn't about that. It is emptied rather than removed: without a
+   * dated value the one before it would seem to go on.
+   */
+  private redactSpeech(n: NoteRecord, base: string, v: unknown): unknown {
+    const list = base === LANGUAGES, clause = isLanguage(this.vault, n) && (base === SPOKEN_IN || base === NOT_SPOKEN_IN);
+    if (!list && !clause) return undefined;
+    const known = (x: unknown): unknown => {
+      if (typeof x !== "string") return this.redactValue(x);
+      if (list) { const e = splitEntry(x); return this.redactLinks(x) !== x || (e && parseSpeech(this.vault, e.words).roles.includes("secret")) ? undefined : x; }
+      const { abundance, src } = splitClause(x);
+      return this.tellsHidden(src) || parseSpeech(this.vault, abundance ?? "").roles.includes("secret") ? undefined : x;
+    };
+    return Array.isArray(v) ? v.map(known).filter((x) => x !== undefined) : known(v) ?? "";
+  }
+
   /** A zone's values by season, without the properties players don't get. */
   private redactSeasonal(n: NoteRecord, v: unknown): unknown {
     if (!v || typeof v !== "object" || Array.isArray(v)) return v;
@@ -353,6 +381,8 @@ export class Redactor {
       // a condition about something players don't know goes as a whole, in every dated version
       const cond = conditionKey(this.vault, n, baseKey(k));
       if (cond && typeof v === "string" && this.tellsHidden(v)) { text = cond.instead === undefined ? deleteProperty(text, k) : setProperty(text, k, cond.instead); continue; }
+      const speech = this.redactSpeech(n, baseKey(k), v);
+      if (speech !== undefined) { if (JSON.stringify(speech) !== JSON.stringify(v)) text = setProperty(text, k, speech); continue; }
       const r = this.redactValue(baseKey(k) === SEASONAL ? this.redactSeasonal(n, v) : this.hideTruths(n, k, v));
       if (r === undefined) text = deleteProperty(text, k);
       else if (JSON.stringify(r) !== JSON.stringify(v)) text = setProperty(text, k, r);
@@ -554,13 +584,13 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
     if (isNotePath(path)) continue;
     if (path === CONFIG_PATH) { files.set(path, r.redactConfig(c.text)); continue; }
     if (path === ENVIRONMENT_PATH) { files.set(path, r.redactEnvironment(c.text)); continue; }
-    if (path === WORKBENCH_PATH || path === PROSE_PATH) continue;   // they can name secrets
+    if (path === WORKBENCH_PATH || path === PROSE_PATH || path.startsWith(PRESETS_FOLDER + "/")) continue;   // they can name secrets
     if (path === SKY_PATH) { files.set(path, r.redactSky(c.text)); continue; }
     if (path.startsWith(CALENDARS_FOLDER + "/")) { files.set(path, r.redactCalendar(c.text)); continue; }
     // what a type expects is a note to the GM: its questions can give things away
     if (isWorldFile(path)) { files.set(path, path.startsWith(TYPES_FOLDER + "/") ? withoutExpected(c.text) : c.text); continue; }
     if (isSidecarPath(path)) {
-      if (!owners.has(path) || r.secretAsset(path) || /\.sketch\.geojson$/i.test(path)) continue;
+      if (!owners.has(path) || r.secretAsset(path) || /\.(sketch\.geojson|lang\.json)$/i.test(path)) continue;   // GM-only
       const out = /\.art\.json$/i.test(path) ? r.redactArt(c.text) : /\.scenario\.json$/i.test(path) ? r.redactScenario(path, c.text, owners.get(path)) : /\.board\.json$/i.test(path) ? r.redactBoard(c.text) : c.text;
       if (out !== null) { files.set(path, out); if (/\.art\.json$/i.test(path)) for (const m of out.matchAll(/"src":\s*"([^"]+)"/g)) refs.add(m[1]); }
     }

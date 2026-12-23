@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "language": "Marcher",
+  "lexicon": [
+    { "id": "01MAG37K4R7G597QV40DDNHGFN", "form": "brock", "pos": "n", "senses": [{ "gloss": "stream", "fields": ["water"] }, { "gloss": "border", "fields": ["water"] }] },
+    { "id": "01MAG37H68PKNW1E885C4KX5QD", "form": "", "senses": [], "gone": true }
+  ],
+  "evolution": {
+    "changes": ["[0870] a > e / _n", "[0880] a > o / _f"]
+  }
+}

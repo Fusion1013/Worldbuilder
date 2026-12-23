@@ -1,0 +1,8 @@
+name: Word
+icon: scroll
+color: "#7a8b5a"
+fields:
+  lang: { type: link, target: [ language ], relation: "a word of" }
+  # the word in the language's lexicon: made by the language editor
+  entry: { type: text }
+  gloss: { type: text }

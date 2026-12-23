@@ -16,7 +16,7 @@ export const Dialogs = memo(function Dialogs() {
   return (
     <>
       {newNote && <NewNoteDialog key={newNoteKey} request={newNote} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
-        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} vault={vault} onCreate={(path, name, type, secret, own) => {
+        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} vault={vault} cursor={mapCursor} onCreate={(path, name, type, secret, own) => {
           const { secret: _, ...props } = newNote.props ?? {};
           void create(path, name, type, { ...newNote, props: { ...props, ...own, ...(secret && { secret: true }) } });
         }} onCancel={() => { const done = newNote.onDone; setNewNote(null); done?.(); }} />}

@@ -11,6 +11,7 @@ import { memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { splitLink, splitNote, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { renderDataview } from "../DataviewView.ts";
 import { SettlementCard } from "../calc/SettlementCard.tsx";
+import { LexiconCard } from "../language/LexiconCard.tsx";
 
 export interface MdContext {
   vault: Vault;
@@ -158,6 +159,7 @@ function renderBlock(b: Block, ctx: MdContext, key: string): ReactNode {
     case "fence":
       if (b.lang === "dataview") return <Dataview key={key} ctx={ctx} q={b.code} />;
       if (b.lang === "wb-population") return <SettlementCard key={key} vault={ctx.vault} note={ctx.note} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
+      if (b.lang === "wb-lexicon") return <LexiconCard key={key} vault={ctx.vault} note={ctx.note?.path} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
       if (b.lang === "dataviewjs") return ctx.gm ? <pre key={key} className="md-code" title="DataviewJS isn't run here"><code>{b.code}</code></pre> : null;
       return <pre key={key} className="md-code"><code>{b.code}</code></pre>;
     case "heading": {

@@ -27,6 +27,8 @@ import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Voca
 import { bleedIssues } from "./planes/bleed.ts";
 import { journeyIssues } from "./planes/journeys.ts";
 import { echoAt, echoErrors, echoIssues, type EchoView } from "./planes/echo.ts";
+import { languageDataIssues } from "./language/data.ts";
+import { languageIssues, SPOKEN_IN } from "./language/speech.ts";
 import { providedKeys, resolveLocality, seasonalBlocks, seasonalIssues, type Locality } from "./locality.ts";
 import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
 import { NOT_NEEDED, parseWorkbench, WORKBENCH_PATH, type WorkbenchSettings } from "./workbench/settings.ts";
@@ -44,8 +46,8 @@ export const isNotePath = (p: VaultPath) => /\.md$/i.test(p) && !p.startsWith(WB
 /** Settings files the vault keeps as text: config, schemas, calendars... */
 export const isWorldFile = (p: VaultPath) => p.startsWith(WB_FOLDER + "/") && /\.(ya?ml|json)$/i.test(p) && !p.startsWith(WB_FOLDER + "/assets/");
 
-/** Shapes, map art, scenarios and boards: text files next to the notes that own them (`*.geojson`, `*.art.json`, `*.board.json`). */
-export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json|board\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
+/** Shapes, map art, scenarios, boards and languages: text files next to the notes that own them (`*.geojson`, `*.art.json`, `*.lang.json`). */
+export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json|board\.json|lang\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
 /** Files the vault keeps as text besides notes: world settings and sidecars. Edits to them are undoable. */
 export const isTextFile = (p: VaultPath) => isWorldFile(p) || isSidecarPath(p);
 
@@ -971,7 +973,7 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n)];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...languageDataIssues(this, n)];
   }
 
   private occursHints(n: NoteRecord): Hint[] {
@@ -1009,7 +1011,7 @@ export class Vault {
         if (x === null || x === undefined || x === "") continue;
         if (typeof x !== "string") { out.push({ key: k, message: `${base} should be a where-query in quotes, or a list of them` }); continue; }
         const { abundance, src } = splitClause(x);
-        if (abundance && this.environment.abundance.length && !this.environment.abundance.includes(abundance)) out.push({ key: k, message: `[${abundance}] isn't in the vocabulary's abundance list (${this.environment.abundance.join(", ")})` });
+        if (abundance && base !== SPOKEN_IN && this.environment.abundance.length && !this.environment.abundance.includes(abundance)) out.push({ key: k, message: `[${abundance}] isn't in the vocabulary's abundance list (${this.environment.abundance.join(", ")})` });
         const q = compileWhere(src, this);
         if (!q.ok) out.push({ key: k, message: `${base}: ${q.error}${src.length > 40 ? "" : ` in "${src}"`}` });
         else for (const w of q.warnings) out.push({ key: k, message: `${base}: ${w}` });

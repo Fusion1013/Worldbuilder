@@ -1,0 +1,8 @@
+name: Language group
+icon: scroll
+color: "#6a4c93"
+fields:
+  kind: { type: enum, values: [ genetic, areal, political, custom ] }
+  root: { type: link, target: [ language ], relation: "starts from" }
+  members: { type: links, target: [ language ], relation: "has member" }
+  color: { type: text }

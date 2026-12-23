@@ -17,6 +17,7 @@ import { measureText, syncEditShape, TOOL_IMPLS } from "./editor/tools.ts";
 import { PAINT_IMPLS } from "./editor/painttools.ts";
 import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
 import { STRUCT_IMPLS } from "./editor/structtools.ts";
+import { NameDice } from "./language/NameDice.tsx";
 import { duplicateFeature, placeTool, placeTypes, renameMutations, typeName } from "./editor/extras.ts";
 import { bleedZones, layerAt, translateLayer } from "@worldbuilder/core";
 import { EditNotices, ShapeOpOptions, SplitOptions, SubdivideOptions, TimeToggles } from "./editor/StructOptions.tsx";
@@ -808,6 +809,7 @@ function RenameInput({ c }: { c: ToolCtx }) {
       <span>Rename</span>
       <input autoFocus value={r.name} aria-label="New name" data-testid="rename-input" onChange={(e) => { r.name = e.target.value; c.refresh(); }}
         onKeyDown={(e) => { if (e.key === "Enter") void save(); if (e.key === "Escape") close(); e.stopPropagation(); }} />
+      <NameDice compact vault={c.vault} version={c.vault.version} cursor={c.cursor} type={n.type} note={n.path} onName={(x) => { r.name = x; c.refresh(); }} />
       <button className="primary" onClick={() => void save()}>Rename</button>
       <button onClick={close}>Cancel</button>
     </div>

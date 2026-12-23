@@ -455,6 +455,7 @@ Where-queries reuse the filter language's parser, operators and look (DESIGN.md 
 | `attr <, <=, >, >= n` | Numeric comparison, or ordered-enum comparison. | `elevation > 2000`, `climate >= temperate` |
 | `has attr` | Attribute is known here. | `has rainfall` |
 | `land`, `water`, `sea`, `lake`, `coast`, `island`, `mainland` | Flags from landmass, island and water-body zones ([§3.2](#32-zones)). `island` is true only inside a note the user marked as an island; `mainland` is land that isn't. `coast` uses `coast-width`. | `island and coast` |
+| `everywhere` | The whole world the main map is in, with the maps inside it. Maps of other planes aren't part of it. | `everywhere` |
 | `river`, `road` | Within the default corridor width of a river or route note. | `river` |
 | `within [[X]]` | Inside X's shape at T (same meaning as in filters). | `within [[Thessan Isles]]` |
 | `within N of [[X]]` | Within distance N (space units, or with a unit suffix `40km` checked against the space) of X's point or shape. | `within 40 of [[Mount Ember]]` |
