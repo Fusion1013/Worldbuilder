@@ -25,6 +25,7 @@ import { queryRelations } from "./relations/relquery.ts";
 import { claimsOf, isHiddenRelationship, TRUTH, type Perspective } from "./relations/perspective.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { bleedIssues } from "./planes/bleed.ts";
+import { journeyIssues } from "./planes/journeys.ts";
 import { echoAt, echoErrors, echoIssues, type EchoView } from "./planes/echo.ts";
 import { providedKeys, resolveLocality, seasonalBlocks, seasonalIssues, type Locality } from "./locality.ts";
 import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
@@ -858,6 +859,7 @@ export class Vault {
       if (n.type === "session") sessions.push(n);
       if (time.neverOccurs(n)) out.push({ note: n, kind: "recurring", text: nt.pattern ? `repeats on a date that no year of ${nt.calendar.name} has` : `its condition never holds: ${nt.occurs}` });
       for (const x of portalIssues(this, n)) out.push({ note: n, kind: "portal", text: x.message });
+      for (const x of journeyIssues(this, n)) out.push({ note: n, kind: "portal", text: x.message, related: x.portal });
       const sky = placedSkyIssue(this, n);
       if (sky) out.push({ note: n, kind: "sky", text: sky });
       // a temporal property whose plain value disagrees with the dated value in force at the present

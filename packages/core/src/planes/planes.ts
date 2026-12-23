@@ -97,6 +97,12 @@ export function planeMapPlan(vault: Vault, plane: NoteRecord, o: { title: string
   };
 }
 
+/** The place a portal says it is at. */
+export const portalHost = (vault: Vault, n: NoteRecord, t: Cursor): VaultPath | undefined => linked(vault, vault.time.valueAt(n, "at", t))?.path;
+
+/** The region it says it is in. */
+export const regionOf = (vault: Vault, n: NoteRecord, t: Cursor): VaultPath | undefined => linked(vault, vault.time.valueAt(n, "region", t))?.path;
+
 /** The plane a place is on: its own `plane`, else that of the space it is in. On other notes `plane` means something else. */
 export function planeOf(vault: Vault, n: NoteRecord, t: Cursor): VaultPath | undefined {
   if (isPlane(vault, n)) return n.path;

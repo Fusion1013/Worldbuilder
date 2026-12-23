@@ -68,7 +68,7 @@ Size: **M** is one or two phases, **L** three or more. Value is for Avasar speci
 | 1 | World workbench | High | M | New |
 | 2 | Prose to structure | High | M–L | New |
 | 3 | Sky, seasons and almanac | High | M–L | Seasons designed, rest new |
-| 4 | Planes and portals | High | L | C0 to C5 built, rest designed ([PLANES.md](PLANES.md)) |
+| 4 | Planes and portals | High | L | C0 to C6 built ([PLANES.md](PLANES.md)) |
 | 5 | Languages | High | L | Designed |
 | 6 | Finish geography (7c, 7d) | Medium–high | L | Designed |
 | 7 | Goods, trade and economy | Medium–high | L | Partly built (grain only) |
@@ -133,7 +133,7 @@ Size: **M** is one or two phases, **L** three or more. Value is for Avasar speci
 
 ### 4. Planes and portals
 
-*Designed in [PLANES.md](PLANES.md), as phases C0 to C6. C0 (fixes), C1 (portals), C2 (the cosmology board), C3 (planes with maps), C4 (planar bleed) and C5 (echo planes) are built.*
+*Designed in [PLANES.md](PLANES.md), as phases C0 to C6. C0 (fixes), C1 (portals), C2 (the cosmology board), C3 (planes with maps), C4 (planar bleed), C5 (echo planes) and C6 (journeys, sources and trade) are built. Portals in route finding wait for 7d.*
 
 **Problem.** Planes are central to Avasar but are ordinary notes. Spaces assume a parent and a footprint (a city inside a world). Tenebris isn't *inside* anything; it touches the world at a rift in Odverg.
 

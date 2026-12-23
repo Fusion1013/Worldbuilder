@@ -91,6 +91,10 @@ export interface TradeSettings {
   snapKm: number;
   /** Settlements this close trade overland without a road. */
   overlandKm: number;
+  /** Grain goes through portals, unless one says `trade: false`. Off: only through those that say `trade: true`. */
+  portals: boolean;
+  /** A portal carries grain to and from settlements this close to its ends: a day's haul. */
+  portalKm: number;
 }
 
 /** A people with its own needs and growth (§10.1). */
@@ -383,6 +387,8 @@ trade:
   max-cost: 4000
   snap-km: 5                # this close to a route or river is on it
   overland-km: 60           # settlements this close trade without a road
+  portals: false            # true: grain goes through portals (one with trade: true or false decides for itself)
+  portal-km: 30             # a settlement this close to a portal can use it
 
 # Peoples (§10.1). A settlement's species: { human: 0.7, elf: 0.2 } mixes them. kcal and growth multiply
 # food energy and natural increase; life is life expectancy at birth, maturity the age of adulthood.
@@ -586,7 +592,7 @@ const defaultGrowth = (): GrowthSettings => ({
 });
 const defaultTrade = (): TradeSettings => ({
   caps: { land: 0.02, road: 0.05, river: 0.3, coast: 0.5, port: 0.6, "major-port": 0.9 },
-  costs: { sea: 1, river: 5, road: 20, land: 40 }, maxCost: 4000, snapKm: 5, overlandKm: 60,
+  costs: { sea: 1, river: 5, road: 20, land: 40 }, maxCost: 4000, snapKm: 5, overlandKm: 60, portals: false, portalKm: 30,
 });
 const defaultRegions = (): RegionSettings => ({ marketSpacingKm: 30, marketAbove: 1000, migrationRate: 0.01, rankTolerance: 2 });
 
@@ -609,7 +615,9 @@ function readTrade(raw: any, t: TradeSettings, E: string[]) {
   t.maxCost = posOf(raw["max-cost"], "max-cost", "trade", E) ?? t.maxCost;
   t.snapKm = posOf(raw["snap-km"], "snap-km", "trade", E) ?? t.snapKm;
   t.overlandKm = posOf(raw["overland-km"], "overland-km", "trade", E) ?? t.overlandKm;
-  for (const k of Object.keys(raw)) if (!["caps", "costs", "max-cost", "snap-km", "overland-km"].includes(k)) E.push(`trade: "${k}" isn't a trade setting`);
+  if (raw.portals !== undefined) { if (typeof raw.portals === "boolean") t.portals = raw.portals; else E.push("trade.portals should be true or false"); }
+  t.portalKm = posOf(raw["portal-km"], "portal-km", "trade", E) ?? t.portalKm;
+  for (const k of Object.keys(raw)) if (!["caps", "costs", "max-cost", "snap-km", "overland-km", "portals", "portal-km"].includes(k)) E.push(`trade: "${k}" isn't a trade setting`);
 }
 
 function readRegions(raw: any, r: RegionSettings, E: string[]) {

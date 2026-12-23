@@ -378,6 +378,7 @@ function distributions(root, where) {
   note("Life/Ash beetle.md", { type: "species", kind: "animal", "found-in": "within 90 of [[Mount Ember]]", "not-found-in": "geology = basalt" },
     "# Ash beetle\n\nLives in the ash soils around [[Mount Ember]], but not on the bare basalt of the caldera.\n");
   note("Life/Ember basalt.md", { type: "resource", "found-in": "geology = basalt" }, "# Ember basalt\n\nBuilding stone from [[The Ember Caldera]].\n");
+  note("Life/Emberglass.md", { type: "resource", plane: "[[The Emberdeep]]", abundance: "rare" }, "# Emberglass\n\nBlack glass that never cools, cut at [[Cinderhold]]. Its page says which portals lead to where it is found.\n");
   note("Life/Ashfall.md", { type: "hazard", "found-in": "within 140 of [[Mount Ember]]", abundance: "rare" }, "# Ashfall\n\nWhen [[Mount Ember]] stirs, ash falls this far.\n");
   note("Life/Jungle fever.md", { type: "hazard", "found-in": "biome is jungle or biome is wetland", abundance: "uncommon" }, "# Jungle fever\n\nCaught in [[Emberwood]] and the fens.\n");
   note("GM/Ley moth.md", { type: "species", kind: "monster", "found-in": "magic > 7" },
@@ -449,6 +450,8 @@ function writeHistory(root, where) {
   note("History/Treaty of Thessa.md", { type: "treaty", at: "[[Thessa]]", "fc-date": "1039-08-20", affects: ["[[Port Salen]]", "[[Greyford]]"], participants: ["[[Queen Isra]]", "[[Doge Merrow]]"] }, "# Treaty of Thessa\n\nEnds [[The Salt War]]. [[Port Salen]] passes to [[The Silver Concord]].\n");
   note("History/Isra's Exile.md", { type: "journey", travelers: ["[[Queen Isra]]"], "fc-date": "1009-02", "fc-end": "1011-11",
     stops: ["[[Varn]] @ 1009-02-10", "[[Kestrel Hold]]", "[[Duskmere]]", "[[Port Salen]] @ 1010-06", "[[Thessa]] @ 1011-03", "[[Varn]] @ 1011-11-20"] }, "# Isra's Exile\n\nBanished by her grandfather, the young Isra fled north and then by sea to [[Thessa]].\n");
+  note("History/The Glass Road.md", { type: "journey", "fc-date": "1039-10-01", "fc-end": "1040-01-20",
+    stops: ["[[Varn]] @ 1039-10-01", "[[Cinderhold]] @ 1039-11-10", "[[Varn]] @ 1040-01-20"] }, "# The Glass Road\n\nThe first cutters went from [[Varn]] to [[Cinderhold]] for [[Emberglass]], and came back. The route breaks at [[Caldera Rift]] and goes on, on the other map.\n");
   // a steady trickle of local history (seeded, so the vault is the same every time)
   const kinds = ["Fire", "Plague", "Trade fair", "Riot", "Great harvest", "Wedding", "Storm", "Market charter"];
   const places = ["Varn", "Greyford", "Port Salen", "Thessa", "Duskmere", "Brannock", "Coral Reach", "Kestrel Hold", "Ostry", "Saltcliff"];

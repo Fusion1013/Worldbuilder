@@ -533,6 +533,7 @@ fields:
   needs: { type: text, temporal: step }
   bleed-radius: { type: number, temporal: step }
   bleed-strength: { type: number, temporal: step }
+  trade: { type: bool }
 expected: { fields: [ leads-to ] }
 `,
   plane: `name: Plane
@@ -679,6 +680,7 @@ locality: { section: life, group-by: kind }
 icon: gem
 color: "#e9c46a"
 fields:
+  plane: { type: links, target: [ plane ], relation: "found on" }
   found-in: { type: where, multiple: true }
   not-found-in: { type: where, multiple: true }
   abundance: { type: enum, values-from: abundance }

@@ -8,7 +8,7 @@ import { blockedAt, round, tradeFor, type Cursor, type NoteRecord, type Vault } 
 interface Props { vault: Vault; version: number; cursor: Cursor; note: NoteRecord; onSelect: (path: string) => void }
 
 const fmt = (x: number) => Math.round(x).toLocaleString("en-US");
-const MODE: Record<string, string> = { sea: "by sea", river: "by river", road: "by road", land: "overland" };
+const MODE: Record<string, string> = { sea: "by sea", river: "by river", road: "by road", land: "overland", portal: "through a portal" };
 
 export function TradePanel({ vault, version, cursor, note, onSelect }: Props) {
   const t = cursor ?? vault.present() ?? 0;
@@ -35,7 +35,7 @@ export function TradePanel({ vault, version, cursor, note, onSelect }: Props) {
           <tr key={f.from + f.cost}>
             <td>{f.fromSea ? <>The sea, landed at {link(f.from)}</> : <>{link(f.from)}'s exports</>}</td>
             <td className="num">{fmt(f.people)}</td>
-            <td className="muted small">{f.route.length > 1 ? <>{f.route.map((p, i) => <span key={p}>{i ? " → " : ""}{title(p)}</span>)} · {f.modes.map((m) => MODE[m]).join(", ")}</> : "here"} · cost {fmt(f.cost)}</td>
+            <td className="muted small">{f.route.length > 1 ? <>{f.route.map((p, i) => <span key={p}>{i ? " → " : ""}{title(p)}</span>)} · {f.modes.filter((m) => m !== "portal").map((m) => MODE[m]).join(", ")}{f.portals.map((p) => <span key={p}>{f.modes.length > f.portals.length || p !== f.portals[0] ? ", " : ""}through {link(p)}</span>)}</> : "here"} · cost {fmt(f.cost)}</td>
           </tr>
         ))}</tbody></table> : <div className="muted small">{node.need > 0 ? "Nothing reaches it." : "It imports nothing (set imports on the note to bring grain in)."}</div>}
         <h4>Who depends on it</h4>
@@ -43,7 +43,7 @@ export function TradePanel({ vault, version, cursor, note, onSelect }: Props) {
           <tr key={d.path}><td>{link(d.path)}</td><td className="num">{fmt(d.people)}</td><td className="muted small">people's worth of grain a year through {note.title}, {round(d.share * 100)} % of its food</td></tr>
         ))}</tbody></table> : <div className="muted small">No other settlement's grain passes through {note.title}.</div>}
         {blocks.length > 0 && <div className="muted small">Closed at this date: {blocks.map((b, i) => <span key={b.event}>{i ? ", " : ""}{link(b.node)} ({link(b.event)})</span>)}.</div>}
-        <div className="muted small">Grain is carried {Object.entries(vault.population.trade.costs).map(([k, c]) => `${k} ${c}`).join(", ")} a km, up to {fmt(vault.population.trade.maxCost)}: the cheapest sources first. A port is a note tagged <code>port</code>; a note's <code>import-cap</code> overrides its cap. A siege or blockade at a settlement closes it to the trade that passes through.</div>
+        <div className="muted small">Grain is carried {Object.entries(vault.population.trade.costs).map(([k, c]) => `${k} ${c}`).join(", ")} a km, up to {fmt(vault.population.trade.maxCost)}: the cheapest sources first. A port is a note tagged <code>port</code>; a note's <code>import-cap</code> overrides its cap. A siege or blockade at a settlement closes it to the trade that passes through. {vault.population.trade.portals ? <>Portals carry it too, unless one says <code>trade: false</code>.</> : <>It goes through no portal, unless one says <code>trade: true</code>.</>}</div>
       </>}
     </div>
   );

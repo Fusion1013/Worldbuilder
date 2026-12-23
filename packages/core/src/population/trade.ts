@@ -7,17 +7,21 @@
  * importer takes its grain from the cheapest sources first (the sea at a port, or a settlement that
  * exports), within the cost grain can bear. A siege or blockade (an event whose imports effect is 0)
  * closes a settlement: the sea can't reach the land through it, and no trade passes it.
+ *
+ * Portals carry grain only where the author says so (`trade.portals`, or `trade` on the portal): between
+ * the settlement nearest each end, in the years it opens (PLANES.md C6).
  */
 import { resolveLocality } from "../locality.ts";
 import type { Cursor } from "../time.ts";
 import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
+import { portalAt, portalOpenings, portals } from "../planes/portals.ts";
 import { capacityOf, noteInputs, populationKind, resolveCoefficients, round } from "./model.ts";
 import type { Access } from "./profile.ts";
 import { unitsPerKm } from "./rings.ts";
 import { eventKind } from "./simulate.ts";
 
-export type TradeMode = "sea" | "river" | "road" | "land";
+export type TradeMode = "sea" | "river" | "road" | "land" | "portal";
 export interface TradeNode {
   path: VaultPath;
   title: string;
@@ -41,7 +45,7 @@ export interface TradeNode {
   /** Closed by a siege or blockade. */
   blocked?: { path: VaultPath; title: string };
 }
-export interface TradeEdge { a: number; b: number; mode: TradeMode; km: number; cost: number; via?: VaultPath }
+export interface TradeEdge { a: number; b: number; mode: TradeMode; km: number; cost: number; via?: VaultPath; /** Grain only goes from a to b. */ oneWay?: boolean }
 export interface ImportFlow {
   to: VaultPath;
   /** The port the sea's grain lands at, or the exporting settlement. */
@@ -53,6 +57,8 @@ export interface ImportFlow {
   /** Settlements on the way, from the source to the importer. */
   route: VaultPath[];
   modes: TradeMode[];
+  /** The portals it comes through. */
+  portals: VaultPath[];
 }
 export interface TradeNet {
   t: number;
@@ -104,6 +110,24 @@ export function blockedAt(vault: Vault, day: number): Map<VaultPath, TradeBlock>
   return out;
 }
 
+// ---------- portals ----------
+
+const portalCache = new WeakMap<Vault, { version: number; list: NoteRecord[]; years: Map<number, NoteRecord[]> }>();
+
+/** The portals that carry grain and are open on some day of the year `t` is in (cached per vault version). */
+export function tradePortals(vault: Vault, t: number): NoteRecord[] {
+  let c = portalCache.get(vault);
+  if (!c || c.version !== vault.version) {
+    c = { version: vault.version, years: new Map(), list: portals(vault).filter((n) => (typeof n.data.trade === "boolean" ? n.data.trade : vault.population.trade.portals)) };
+    portalCache.set(vault, c);
+  }
+  if (!c.list.length) return c.list;
+  const cal = vault.calendars.default, year = cal.fromWorld(Math.floor(t)).year;
+  let open = c.years.get(year);
+  if (!open) { const a = cal.daysBeforeYear(year) + (cal.def.epochOffset ?? 0), b = a + cal.daysInYear(year) - 1; c.years.set(year, open = c.list.filter((n) => portalOpenings(vault, n, a, b).length > 0)); }
+  return open;
+}
+
 // ---------- the network ----------
 
 function segDist(p: [number, number], a: [number, number], b: [number, number]): { d: number; u: number } {
@@ -139,8 +163,9 @@ const netCache = new WeakMap<Vault, { version: number; key: string; net: TradeNe
  */
 export function tradeNetwork(vault: Vault, t: number, blocked: Map<VaultPath, TradeBlock> = blockedAt(vault, t)): TradeNet {
   const Y = vault.calendars.default.meanYear;
-  // the network's shape changes slowly: cache by decade and by which settlements are closed
-  const key = `${Math.floor(t / (10 * Y))}|${[...blocked.keys()].sort().join(",")}`;
+  // the network's shape changes slowly: cache by decade, by which settlements are closed and by the portals open
+  const gates = tradePortals(vault, t);
+  const key = `${Math.floor(t / (10 * Y))}|${[...blocked.keys()].sort().join(",")}|${gates.map((n) => n.path).join(",")}`;
   const cached = netCache.get(vault)?.find((c) => c.version === vault.version && c.key === key);
   if (cached) return cached.net;
   const ts = vault.population.trade;
@@ -203,11 +228,24 @@ export function tradeNetwork(vault: Vault, t: number, blocked: Map<VaultPath, Tr
     const km = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) / kmIn(nodes[i].space);
     if (km <= ts.overlandKm) edges.push({ a: i, b: j, mode: "land", km, cost: km * ts.costs.land });
   }
+  // through portals, between the settlement nearest each end
+  for (const g of gates) {
+    const p = portalAt(vault, g, t);
+    if (!p.near || !p.far) continue;
+    const nearest = (at: { space: string; x: number; y: number }) => {
+      let best = { i: -1, km: ts.portalKm };
+      nodes.forEach((nd, i) => { if (nd.space !== at.space) return; const km = Math.hypot(nd.x - at.x, nd.y - at.y) / kmIn(at.space); if (km < best.km || (best.i < 0 && km <= best.km)) best = { i, km }; });
+      return best;
+    };
+    const a = nearest(p.near), b = nearest(p.far), km = a.km + b.km;
+    if (a.i >= 0 && b.i >= 0 && a.i !== b.i) edges.push({ a: a.i, b: b.i, mode: "portal", km, cost: km * ts.costs.land, via: g.path, ...(p.oneWay ? { oneWay: true } : {}) });
+  }
   const adj: { to: number; e: TradeEdge }[][] = nodes.map(() => []);
-  for (const e of edges) { adj[e.a].push({ to: e.b, e }); adj[e.b].push({ to: e.a, e }); }
+  // followed from an importer to its sources, against the way the grain goes
+  for (const e of edges) { if (!e.oneWay) adj[e.a].push({ to: e.b, e }); adj[e.b].push({ to: e.a, e }); }
 
   // each importer: the cheapest way to every source (no passing a closed settlement)
-  interface Cand { imp: number; src: number; sea: boolean; cost: number; route: number[]; modes: TradeMode[] }
+  interface Cand { imp: number; src: number; sea: boolean; cost: number; route: number[]; modes: TradeMode[]; portals: VaultPath[] }
   const cands: Cand[] = [];
   nodes.forEach((nd, i) => {
     if (!(nd.need > 0) || nd.blocked) { if (nd.need > 0 && nd.blocked) hint(nd.path, `${nd.blocked.title} closes it: no grain comes in.`); return; }
@@ -224,11 +262,11 @@ export function tradeNetwork(vault: Vault, t: number, blocked: Map<VaultPath, Tr
     }
     for (let k = 0; k < nodes.length; k++) {
       if (dist[k] === Infinity || nodes[k].blocked) continue;
-      const route: number[] = [], modes: TradeMode[] = [];
-      for (let c = k; c >= 0; c = prev[c]) { route.push(c); if (how[c]) modes.push(how[c]!.mode); }
+      const route: number[] = [], modes: TradeMode[] = [], through: VaultPath[] = [];
+      for (let c = k; c >= 0; c = prev[c]) { route.push(c); const e = how[c]; if (e) { modes.push(e.mode); if (e.mode === "portal") through.push(e.via!); } }
       // walking back from the source gives the route (and its modes) from the source to the importer
-      if (nodes[k].sea) cands.push({ imp: i, src: k, sea: true, cost: dist[k], route, modes });
-      if (k !== i && nodes[k].exports > 0) cands.push({ imp: i, src: k, sea: false, cost: dist[k], route, modes });
+      if (nodes[k].sea) cands.push({ imp: i, src: k, sea: true, cost: dist[k], route, modes, portals: through });
+      if (k !== i && nodes[k].exports > 0) cands.push({ imp: i, src: k, sea: false, cost: dist[k], route, modes, portals: through });
     }
   });
   // the cheapest first, until each importer has what it needs (the sea never runs out)
@@ -241,7 +279,7 @@ export function tradeNetwork(vault: Vault, t: number, blocked: Map<VaultPath, Tr
     if (!(take > 0)) continue;
     left[c.imp] -= take;
     if (!c.sea) stock[c.src] -= take;
-    flows.push({ to: nodes[c.imp].path, from: nodes[c.src].path, fromSea: c.sea, people: take, cost: c.cost, route: c.route.map((k) => nodes[k].path), modes: c.modes });
+    flows.push({ to: nodes[c.imp].path, from: nodes[c.src].path, fromSea: c.sea, people: take, cost: c.cost, route: c.route.map((k) => nodes[k].path), modes: c.modes, portals: c.portals });
   }
   const delivered = new Map<VaultPath, number>();
   nodes.forEach((nd, i) => {

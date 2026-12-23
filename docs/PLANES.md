@@ -345,7 +345,10 @@ export function echoOf(vault: Vault, space: string): { of: string; keeps: Set<st
 export function echoed(vault: Vault, space: string, t: Cursor): NoteRecord[];   // after replacing and removing
 
 // ways.ts
-export function waysToGet(vault: Vault, material: VaultPath, t: Cursor): { plane: VaultPath; portal: VaultPath; place?: VaultPath; state: PortalState }[];
+export function waysToGet(vault: Vault, material: NoteRecord, t: Cursor): { plane: VaultPath; home: boolean; ways: { portal: VaultPath; place?: { how: "at" | "in" | "to"; note: VaultPath }; state: PortalState }[] }[];
+
+// journeys.ts
+export function journeyPath(vault: Vault, journey: NoteRecord, t: Cursor): { pieces: JourneyPiece[]; crossings: Crossing[] };
 ```
 
 `nextOpening` and `portalOpenings` cross `opens@…` dates: each stretch is searched with the line that applied then, and cut to the time the portal exists.
@@ -577,6 +580,8 @@ The leak scan gains a vault with a secret plane, linked from a portal, a space, 
 *Done when:* an echo with no notes shows the parent's land and rivers but no towns; moving a coast in the parent moves it in the echo; and a removed river is gone from the echo, its locality and its ranges, and still there in the parent.
 
 ### C6. Journeys, sources and trade
+
+*Status: built* (2026-12-23, see [PHASEC6.md](PHASEC6.md)), except step 4, which waits for 7d.
 
 1. Journeys break where they leave a space, and pass through a portal if one joins the two stops' spaces or places. A crossing on a day the portal is closed is a warning in Checks, not an error.
 2. **How to get it** on a metal or other material with a `plane`: its plane, the portals that lead there, the places that hold them, and their state now. Avasar: Targath → Tenebris → Fractured Abyss → Odverg.

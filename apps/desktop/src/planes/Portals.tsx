@@ -1,6 +1,6 @@
 /** Portals (PLANES.md §6): their state in words, on their page, on the page of the plane they lead to, and what `opens` can be. */
 import { useMemo, useState } from "react";
-import { echoChoices, bleedAt, formatLength, exitSpaces, isPlane, isPortal, planeMapPlan, planeSpaces, setSpacePlane, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type Mutation, type NoteRecord, type Place, type PortalState, type Vault } from "@worldbuilder/core";
+import { echoChoices, bleedAt, journeyPath, portalHost, waysToGet, formatLength, exitSpaces, isPlane, isPortal, planeMapPlan, planeSpaces, setSpacePlane, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type Mutation, type NoteRecord, type Place, type PortalState, type Vault } from "@worldbuilder/core";
 import { worldRange } from "../timeui.ts";
 
 export const PORTAL_STATES: Record<PortalState, string> = { open: "Open", needs: "Open if", unpredictable: "Unpredictable", closed: "Closed", sometimes: "Opens at times", unknown: "Unknown", gone: "Not there" };
@@ -120,12 +120,11 @@ function PlaneMaps({ vault, version, note, onOpenMap, run }: SectionProps) {
 function PlaneSection({ vault, version, note, cursor, onOpen }: SectionProps) {
   const list = useMemo(() => portalsTo(vault, note.path, cursor), [vault, version, note, cursor]);
   if (!list.length) return null;
-  const where = (n: NoteRecord) => { const at = typeof n.data.at === "string" ? vault.resolve(/\[\[([^\]|#]+)/.exec(n.data.at)?.[1].trim() ?? n.data.at) : undefined; return at ? vault.get(at) : undefined; };
   return (
     <section className="note-portal" data-testid="plane-portals">
       <h3>Portals</h3>
       {list.map(({ n, portal }) => {
-        const at = where(n);
+        const host = portalHost(vault, n, cursor), at = host && vault.get(host);
         return (
           <div key={n.path} className="time-row">
             <StateMark state={portal.state} />
@@ -139,9 +138,49 @@ function PlaneSection({ vault, version, note, cursor, onOpen }: SectionProps) {
   );
 }
 
+/** On a material's page: the planes it is found on, and the portals that lead there. */
+function WaysSection({ vault, version, note, cursor, onOpen }: SectionProps) {
+  const list = useMemo(() => waysToGet(vault, note, cursor), [vault, version, note, cursor]);
+  if (!list.length) return null;
+  const link = (p: string) => <button className="link" onClick={() => onOpen(p)}>{vault.get(p)!.title}</button>;
+  return (
+    <section className="note-portal" data-testid="note-ways">
+      <h3>How to get it</h3>
+      {list.map((s) => (
+        <div key={s.plane} data-testid="way-plane">
+          <div className="time-row"><span className="muted">Found on</span>{link(s.plane)}{s.home ? <span className="muted">the plane of your main map</span> : !s.ways.length && <span className="muted">no known portal leads there</span>}</div>
+          {s.ways.map((w) => {
+            const portal = vault.get(w.portal)!;
+            return <div key={w.portal} className="time-row way-row"><StateMark state={w.state} />{link(w.portal)}{w.place && <><span className="muted">{w.place.how}</span>{link(w.place.note)}</>}<span className="muted">{portalText(vault, portal, cursor)}</span></div>;
+          })}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** On a journey's page: where it leaves one map for another. */
+function JourneySection({ vault, version, note, cursor, onOpen }: SectionProps) {
+  const list = useMemo(() => journeyPath(vault, note, cursor).crossings, [vault, version, note, cursor]);
+  if (!list.length) return null;
+  const link = (p: string) => <button className="link" onClick={() => onOpen(p)}>{vault.get(p)!.title}</button>;
+  return (
+    <section className="note-portal" data-testid="note-crossings">
+      <h3>Between maps</h3>
+      {list.map((c, i) => (
+        <div key={i} className="time-row">
+          {link(c.from)}<span className="muted">to</span>{link(c.to)}
+          {c.portal ? <><span className="muted">through</span>{link(c.portal)}</> : <span className="muted">by no portal that is known</span>}
+          {c.shut && !vault.player ? <span className="bad-text">{c.shut === "gone" ? "it isn't there then" : "it is closed then"}</span> : c.day !== undefined && <span className="muted">about {vault.calendars.format(Math.floor(c.day))}</span>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 interface SectionProps { vault: Vault; version: number; note: NoteRecord; cursor: Cursor; onOpen: (path: string) => void; onJump?: (day: number) => void; onShowOnMap?: (path: string, at?: Place) => void; onOpenMap?: (path: string) => void; /** The map in view. */ mapSpace?: string; run?: (label: string, ms: Mutation[]) => Promise<boolean> }
 export function NotePortals(p: SectionProps) {
-  return isPortal(p.vault, p.note) ? <PortalSection {...p} /> : isPlane(p.vault, p.note) ? <><PlaneSection {...p} /><PlaneMaps key={p.note.path} {...p} /></> : null;
+  return isPortal(p.vault, p.note) ? <PortalSection {...p} /> : isPlane(p.vault, p.note) ? <><PlaneSection {...p} /><PlaneMaps key={p.note.path} {...p} /></> : p.vault.schemas.isA(p.note.type, "journey") ? <JourneySection {...p} /> : <WaysSection {...p} />;
 }
 
 /** Ready-made values for `opens`; anything else is typed as a condition. */

@@ -21,6 +21,8 @@ export * from "./planes/portals.ts";
 export * from "./planes/planes.ts";
 export * from "./planes/bleed.ts";
 export * from "./planes/echo.ts";
+export * from "./planes/journeys.ts";
+export * from "./planes/ways.ts";
 export * from "./time.ts";
 export * from "./dataview.ts";
 export * from "./geometry.ts";

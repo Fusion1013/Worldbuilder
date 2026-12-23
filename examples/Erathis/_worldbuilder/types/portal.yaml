@@ -12,4 +12,5 @@ fields:
   needs: { type: text, temporal: step }
   bleed-radius: { type: number, temporal: step }
   bleed-strength: { type: number, temporal: step }
+  trade: { type: bool }
 expected: { fields: [ leads-to ] }

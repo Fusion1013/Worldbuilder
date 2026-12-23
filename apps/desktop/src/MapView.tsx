@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "./leafletPopout.ts";
-import { journeyStops, routeProgress, type Cursor, type MapInfo, type NoteRecord, type Place, type Vault } from "@worldbuilder/core";
+import { journeyPath, planeOfSpace, routeProgress, type Cursor, type MapInfo, type NoteRecord, type Place, type Vault } from "@worldbuilder/core";
 import { bleedZones, isPlane, isPortal, planeOf, portalAt, portalEndsOn, portals, portalState } from "@worldbuilder/core";
 import { portalLeads, portalText } from "./planes/Portals.tsx";
 import { roundCoord } from "./util.ts";
@@ -861,27 +861,28 @@ function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, l
       if (!ok && f.filterMode === "hide" && n.path !== f.selected) continue;
       const linger = lingerFn(n);
       if (cursor !== null && !time.exists(n, cursor, linger)) continue;
-      const { stops } = journeyStops(n, time);
-      const pts = stops.map((st) => ({ st, pl: where(st.target) })).filter((x): x is { st: typeof x.st; pl: Place } => !!x.pl);
-      if (pts.length < 2) continue;
-      const color = f.styleOf(n.type).color;
+      const color = f.styleOf(n.type).color, sel = n.path === f.selected;
       const alpha = time.alpha(n, cursor, linger) * (ok ? 1 : 0.3);
-      const lls = pts.map((x) => toLL(x.pl.x, x.pl.y));
-      const sel = n.path === f.selected;
-      L.polyline(lls, { renderer: s.renderer, color, weight: sel ? 3 : 2, opacity: 0.35 * alpha, dashArray: "4 6", interactive: true, bubblingMouseEvents: false })
-        .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history).bringToBack();   // under the markers: a route mustn't swallow clicks on the places it passes
-      const prog = routeProgress(pts.map((x) => x.st.day), cursor);
-      if (!prog) continue;
-      const done = [...lls.slice(0, prog.leg + 1)];
-      const a = lls[prog.leg], b = lls[Math.min(prog.leg + 1, lls.length - 1)];
-      const here = L.latLng(a.lat + (b.lat - a.lat) * prog.f, a.lng + (b.lng - a.lng) * prog.f);
-      done.push(here);
-      L.polyline(done, { renderer: s.renderer, color, weight: sel ? 4 : 3, opacity: 0.95 * alpha, interactive: true, bubblingMouseEvents: false })
-        .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history).bringToBack();   // under the markers: a route mustn't swallow clicks on the places it passes
-      if (alpha > 0.5) {
-        const travelers = (Array.isArray(n.data.travelers) ? n.data.travelers : []).map((x) => String(x).replace(/^\[\[|\]\]$/g, "").split("|")[0]);
-        token(here, color, `${travelers.length ? travelers.join(", ") : n.title}${cursor !== null ? " · " + vault.calendars.format(cursor) : ""}`, n.path);
-      }
+      // each stretch on this map by itself: between them it is on another map
+      const { pieces } = journeyPath(vault, n, cursor, (x) => { const p = pos.get(x.path); return p && !p.echo ? p : time.placeAt(x, cursor); });
+      pieces.forEach((piece, i) => {
+        if (piece.space !== space || pieces.length === 1 && piece.pts.length < 2) return;
+        const lls = piece.pts.map((p) => toLL(p.x, p.y)), days = piece.pts.map((p) => p.day);
+        const line = (at: L.LatLng[], o: L.PolylineOptions) => L.polyline(at, { renderer: s.renderer, color, interactive: true, bubblingMouseEvents: false, ...o })
+          .bindTooltip(`${n.title} · ${spanLabel(vault, n)}`, { sticky: true, className: "wb-tip" }).on("click", () => open(n.path)).addTo(s.history).bringToBack();   // under the markers: a route mustn't swallow clicks on the places it passes
+        if (lls.length > 1) line(lls, { weight: sel ? 3 : 2, opacity: 0.35 * alpha, dashArray: "4 6" });
+        const prog = routeProgress(days, cursor);
+        if (!prog) return;
+        const a = lls[prog.leg], b = lls[Math.min(prog.leg + 1, lls.length - 1)];
+        const here = L.latLng(a.lat + (b.lat - a.lat) * prog.f, a.lng + (b.lng - a.lng) * prog.f);
+        if (lls.length > 1) line([...lls.slice(0, prog.leg + 1), here], { weight: sel ? 4 : 3, opacity: 0.95 * alpha });
+        const next = pieces[i + 1]?.pts.find((p) => p.day !== undefined)?.day;
+        const left = i < pieces.length - 1 && (cursor === null || next === undefined || cursor >= next);   // the travelers have gone on to another map
+        if (alpha > 0.5 && !left) {
+          const travelers = (Array.isArray(n.data.travelers) ? n.data.travelers : []).map((x) => String(x).replace(/^\[\[|\]\]$/g, "").split("|")[0]);
+          token(here, color, `${travelers.length ? travelers.join(", ") : n.title}${cursor !== null ? " · " + vault.calendars.format(cursor) : ""}`, n.path);
+        }
+      });
     }
     if (kind === "change" && cursor !== null) {
       const nt = time.noteTime(n);
@@ -899,18 +900,26 @@ function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, l
 
   // the party's route: places of the sessions played so far, in order
   const sessions = time.sessions(vault.notes.values()).filter((n) => n.data.flashback !== true && (cursor === null || time.noteTime(n).from <= cursor));
-  const route: { ll: L.LatLng; session: NoteRecord }[] = [];
+  const route: { ll: L.LatLng; session: NoteRecord }[][] = [[]];   // in stretches: cut where they go to another map
+  let away = false;
   for (const ses of sessions) {
     for (const pl of Array.isArray(ses.data.places) ? ses.data.places : []) {
-      const w = typeof pl === "string" ? where(pl.replace(/^\[\[|\]\]$/g, "").split("|")[0]) : undefined;
-      if (!w) continue;
+      const path = typeof pl === "string" ? vault.resolve(pl.replace(/^\[\[|\]\]$/g, "").split("|")[0]) : undefined, n = path ? vault.get(path) : undefined;
+      const w = n && where(n.path);
+      if (!w) {
+        const at = n && time.placeAt(n, cursor);
+        if (at && at.space !== space) { if (route.at(-1)!.length) route.push([]); away = planeOf(vault, n, cursor) !== planeOfSpace(vault, space); }
+        continue;
+      }
+      away = false;
       const ll = toLL(w.x, w.y);
-      if (!route.length || !route.at(-1)!.ll.equals(ll)) route.push({ ll, session: ses });
+      if (!route.at(-1)!.at(-1)?.ll.equals(ll)) route.at(-1)!.push({ ll, session: ses });
     }
   }
-  if (route.length && !f.hidden.has("session")) {
-    if (route.length > 1) L.polyline(route.map((r) => r.ll), { renderer: s.renderer, color: "#ffd166", weight: 2.5, opacity: 0.85, dashArray: "1 6", lineCap: "round", interactive: false }).addTo(s.history);
-    const last = route.at(-1)!;
-    token(last.ll, "#ffd166", `The party · after ${last.session.title}`, last.session.path, true);
+  const stretches = route.filter((x) => x.length);
+  if (stretches.length && !f.hidden.has("session")) {
+    for (const x of stretches) if (x.length > 1) L.polyline(x.map((r) => r.ll), { renderer: s.renderer, color: "#ffd166", weight: 2.5, opacity: 0.85, dashArray: "1 6", lineCap: "round", interactive: false }).addTo(s.history);
+    const last = stretches.at(-1)!.at(-1)!;
+    if (!away) token(last.ll, "#ffd166", `The party · after ${last.session.title}`, last.session.path, true);
   }
 }

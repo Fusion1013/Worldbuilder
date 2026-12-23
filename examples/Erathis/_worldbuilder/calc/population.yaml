@@ -200,6 +200,8 @@ trade:
   max-cost: 4000
   snap-km: 5                # this close to a route or river is on it
   overland-km: 60           # settlements this close trade without a road
+  portals: false            # true: grain goes through portals (one with trade: true or false decides for itself)
+  portal-km: 30             # a settlement this close to a portal can use it
 
 # Peoples (§10.1). A settlement's species: { human: 0.7, elf: 0.2 } mixes them. kcal and growth multiply
 # food energy and natural increase; life is life expectancy at birth, maturity the age of adulthood.
