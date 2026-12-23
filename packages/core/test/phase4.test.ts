@@ -5,8 +5,8 @@ import { MemoryFileService } from "../src/memory-file-service.ts";
 import { STARTER_SCHEMAS } from "../src/schema.ts";
 import { compileQuery } from "../src/query.ts";
 import {
-  bbox, cellLabel, difference, gridCell, inShape, labelPoint, lineLength, niceLength, parseShapeFile, polyArea, roughen,
-  shapeArea, simplify, strokeArea, union, writeShapeFile, type MultiPoly, type Pt,
+  bbox, cellLabel, difference, distToLine, gridCell, inPoly, inShape, labelPoint, labelPointOf, lineLength, niceLength, parseShapeFile, polyArea, roughen,
+  shapeArea, simplify, strokeArea, union, writeShapeFile, type MultiPoly, type Poly, type Pt, type Shape,
 } from "../src/geometry.ts";
 import { addItem, calibrate, calibrateDistance, eraseAt, hitItem, newArt, paintArea, parseArt, scatter, writeArt } from "../src/art.ts";
 
@@ -39,6 +39,47 @@ test("GeoJSON shapes: read polygons, holes and lines; write stable, diffable fil
   assert.equal(line.shape.kind === "line" && lineLength(line.shape.lines[0]), 11);
   assert.match(parseShapeFile("{").error!, /JSON/);
   assert.match(parseShapeFile('{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]}}').error!, /no polygons/);
+});
+
+test("label points: the early exit finds the same point as a full search, and shapes remember theirs", () => {
+  // the search as it was, measuring every edge for every candidate
+  const full = (poly: Poly): Pt => {
+    const [x0, y0, x1, y1] = bbox({ kind: "area", polys: [poly] });
+    const edge = (p: Pt) => Math.min(...poly.map((r) => distToLine(p, r, true)));
+    let best: Pt = [(x0 + x1) / 2, (y0 + y1) / 2], bestD = inPoly(best, poly) ? edge(best) : -1;
+    let step = Math.max(x1 - x0, y1 - y0) / 16, cx = best[0], cy = best[1], span = Math.max(x1 - x0, y1 - y0) / 2;
+    for (let round = 0; round < 4 && step > 0; round++) {
+      for (let x = cx - span; x <= cx + span; x += step) for (let y = cy - span; y <= cy + span; y += step) {
+        if (!inPoly([x, y], poly)) continue;
+        const d = edge([x, y]);
+        if (d > bestD) { bestD = d; best = [x, y]; }
+      }
+      cx = best[0]; cy = best[1]; span = step * 2; step /= 4;
+    }
+    return bestD >= 0 ? best : poly[0][0];
+  };
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 30; k++) {
+    const n = 3 + Math.floor(rnd() * 40);
+    const poly: Poly = [Array.from({ length: n }, (_, i): Pt => { const a = (i / n) * Math.PI * 2, r = 20 + rnd() * 80; return [Math.cos(a) * r, Math.sin(a) * r]; })];
+    if (k % 3 === 0) poly.push(sq(-5, -5, 5, 5));
+    const s: Shape = { kind: "area", polys: [poly] };
+    const want = full(poly);
+    assert.deepEqual(labelPoint(s), want);
+    assert.deepEqual(labelPointOf(s), want);
+    labelPointOf(s)![0] = 1e9;
+    assert.deepEqual(labelPointOf(s), want, "a caller changing its copy leaves the remembered one alone");
+  }
+  // remembered per object: the same shape isn't searched again, a new one (an edited file) is
+  let reads = 0;
+  const watched = { kind: "area" as const, get polys() { reads++; return [[sq(0, 0, 10, 10)]]; } };
+  assert.deepEqual(labelPointOf(watched), [5, 5]);
+  const once = reads;
+  assert.deepEqual(labelPointOf(watched), [5, 5]);
+  assert.equal(reads, once);
+  assert.deepEqual(labelPointOf({ kind: "area", polys: [[sq(10, 10, 20, 20)]] }), [15, 15]);
+  assert.equal(labelPointOf({ kind: "area", polys: [] }), null);
 });
 
 test("geometry helpers: labels inside, booleans, brushes, simplify, grids, scale bars", () => {

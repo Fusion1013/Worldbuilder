@@ -14,7 +14,7 @@ import { Calendar, CALENDARS_FOLDER, parseCalendarYaml, type CalendarDef } from 
 import { CalendarSet, TimeEngine, type Cursor } from "./time.ts";
 import { parseArt, type ArtDoc } from "./art.ts";
 import { compileScenario, parseScenario, scenarioLinks, unitAt, type Compiled, type Scenario } from "./scenario.ts";
-import { inShape, labelPoint, parseShapeFile, shapeArea, union, type MultiPoly, type Pt, type Shape, type ShapeFile } from "./geometry.ts";
+import { inShape, labelPointOf, parseShapeFile, shapeArea, union, type MultiPoly, type Pt, type Shape, type ShapeFile } from "./geometry.ts";
 import { parseSketches, SKETCH_KEY, type SketchFile } from "./edit/sketch.ts";
 import { fnv1a } from "./memory-file-service.ts";
 import type { Place } from "./types.ts";
@@ -718,7 +718,7 @@ export class Vault {
     const pl = this.time.placeAt(n, t);
     if (pl) return { space: pl.space, p: [pl.x, pl.y] };
     const s = this.shapeAt(n, t);
-    const lp = s ? labelPoint(s.shape) : null;
+    const lp = s ? labelPointOf(s.shape) : null;
     return s && lp ? { space: s.space, p: lp } : undefined;
   }
 

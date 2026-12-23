@@ -10,7 +10,7 @@
 import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Cursor } from "../time.ts";
 import type { Vault } from "../vault.ts";
-import { labelPoint } from "../geometry.ts";
+import { labelPointOf } from "../geometry.ts";
 
 export interface MapAnchor {
   /** The placed note the anchor ends at (the note itself when it has a place). */
@@ -65,7 +65,7 @@ export class AnchorFinder {
     }
     if (step === "shape") {
       const s = vault.shapeAt(n, at);
-      const p = s && labelPoint(s.shape);
+      const p = s && labelPointOf(s.shape);
       return p ? { place: n.path, space: s!.space, x: p[0], y: p[1], via: [] } : undefined;
     }
     if (step.startsWith("<-")) return this.follow(n, step, this.pointingAt(n.path, step.slice(2).trim()));

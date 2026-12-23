@@ -154,7 +154,15 @@ export function labelPoint(s: Shape): Pt | null {
   if (!s.polys.length) return null;
   const poly = s.polys.reduce((a, b) => (polyArea(b) > polyArea(a) ? b : a));
   const [x0, y0, x1, y1] = bbox({ kind: "area", polys: [poly] });
-  const edge = (p: Pt) => Math.min(...poly.map((r) => distToLine(p, r, true)));
+  // distance to the nearest edge; gives up (with some distance ≤ `floor`) once it can't beat `floor`
+  const edge = (p: Pt, floor = -Infinity) => {
+    let d = Infinity;
+    for (const r of poly) {
+      for (let i = 1; i < r.length; i++) { d = Math.min(d, segDist(p, r[i - 1], r[i])); if (d <= floor) return d; }
+      if (r.length > 2) d = Math.min(d, segDist(p, r.at(-1)!, r[0]));
+    }
+    return d;
+  };
   let best: Pt = [(x0 + x1) / 2, (y0 + y1) / 2], bestD = inPoly(best, poly) ? edge(best) : -1;
   let step = Math.max(x1 - x0, y1 - y0) / 16;
   let cx = best[0], cy = best[1], span = Math.max(x1 - x0, y1 - y0) / 2;
@@ -162,12 +170,24 @@ export function labelPoint(s: Shape): Pt | null {
     for (let x = cx - span; x <= cx + span; x += step) for (let y = cy - span; y <= cy + span; y += step) {
       const p: Pt = [x, y];
       if (!inPoly(p, poly)) continue;
-      const d = edge(p);
+      const d = edge(p, bestD);
       if (d > bestD) { bestD = d; best = p; }
     }
     cx = best[0]; cy = best[1]; span = step * 2; step /= 4;
   }
   return bestD >= 0 ? best : poly[0][0];
+}
+
+const labelPoints = new WeakMap<Shape, Pt | null>();
+/**
+ * `labelPoint`, remembered per shape object: for shapes that are never changed in place, such as those
+ * from `vault.shapeAt` (an edited file gives a new object). The search is far too slow to repeat for
+ * every shape on every frame while history plays.
+ */
+export function labelPointOf(s: Shape): Pt | null {
+  let p = labelPoints.get(s);
+  if (p === undefined) { p = labelPoint(s); labelPoints.set(s, p); }
+  return p && [p[0], p[1]];
 }
 
 // ---------- editing helpers ----------

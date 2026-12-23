@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import L from "leaflet";
 import {
-  cellLabel, formatArea, formatLength, gridCell, labelPoint, lineLength, newArt, niceLength, rangeOf, shapeArea,
+  cellLabel, formatArea, formatLength, gridCell, labelPoint, labelPointOf, lineLength, newArt, niceLength, rangeOf, shapeArea,
   type ArtDoc, type Cursor, type MapInfo, type Mutation, type NoteRecord, type Pt, type Shape, type Vault,
 } from "@worldbuilder/core";
 import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
@@ -267,7 +267,7 @@ export function MapEditor(p: Props) {
       layer.addTo(ls.features);
       layer.bringToBack();
       // area labels, when the area is big enough on screen
-      const lp = labelPoint(s.shape);
+      const lp = labelPointOf(s.shape);
       if (lp && s.shape.kind === "area") {
         const [x0, y0, x1, y1] = bboxOf(s.shape);
         if ((x1 - x0) * sc > n.title.length * 9 && (y1 - y0) * sc > 18) {
