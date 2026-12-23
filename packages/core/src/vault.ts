@@ -26,6 +26,9 @@ import { claimsOf, isHiddenRelationship, TRUTH, type Perspective } from "./relat
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { bleedIssues } from "./planes/bleed.ts";
 import { journeyIssues } from "./planes/journeys.ts";
+import { FIELD_FILE, fieldIssues, fieldNotes, parseFieldFile, type FieldGrid } from "./geography/fields.ts";
+import { encounterIssues } from "./geography/encounters.ts";
+import { decodePng, type GrayImage } from "./geography/png.ts";
 import { echoAt, echoErrors, echoIssues, type EchoView } from "./planes/echo.ts";
 import { languageDataIssues } from "./language/data.ts";
 import { languageIssues, SPOKEN_IN } from "./language/speech.ts";
@@ -50,8 +53,8 @@ export const isNotePath = (p: VaultPath) => /\.md$/i.test(p) && !p.startsWith(WB
 /** Settings files the vault keeps as text: config, schemas, calendars... */
 export const isWorldFile = (p: VaultPath) => p.startsWith(WB_FOLDER + "/") && /\.(ya?ml|json)$/i.test(p) && !p.startsWith(WB_FOLDER + "/assets/");
 
-/** Shapes, map art, scenarios, boards and languages: text files next to the notes that own them (`*.geojson`, `*.art.json`, `*.lang.json`, `*.glyphs.json`). */
-export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json|board\.json|lang\.json|glyphs\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
+/** Shapes, map art, scenarios, boards and languages: text files next to the notes that own them (`*.geojson`, `*.art.json`, `*.lang.json`, `*.glyphs.json`, `*.field.json`). */
+export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json|board\.json|lang\.json|glyphs\.json|field\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
 /** Files the vault keeps as text besides notes: world settings and sidecars. Edits to them are undoable. */
 export const isTextFile = (p: VaultPath) => isWorldFile(p) || isSidecarPath(p);
 
@@ -578,6 +581,51 @@ export class Vault {
     return r;
   }
 
+  // ---------- fields (GEOGRAPHY.md §3.3) ----------
+
+  private fieldCache = new Map<VaultPath, { hash: string; grid?: FieldGrid; error?: string }>();
+  /** A painted field, parsed (cached by content). */
+  fieldFile(path: VaultPath): { grid?: FieldGrid; error?: string } {
+    const c = this.files.get(path);
+    if (!c) return { error: "doesn't exist" };
+    const hit = this.fieldCache.get(path);
+    if (hit && hit.hash === c.hash) return hit;
+    const r = { hash: c.hash, ...parseFieldFile(c.text) };
+    this.fieldCache.set(path, r);
+    return r;
+  }
+
+  private fieldImages = new Map<VaultPath, { mtime: number; image?: GrayImage; error?: string }>();
+  private fieldLoading: Promise<void> | null = null;
+  /** A field's picture, once it is read; nothing while it isn't. */
+  fieldImage(path: VaultPath): { image?: GrayImage; error?: string } | undefined { return this.fieldImages.get(path); }
+
+  /** Read the pictures of field notes that are new or changed. The vault changes once when they are in. */
+  private readFieldImages() {
+    if (this.fieldLoading) return;
+    const want = new Map<VaultPath, number>();
+    for (const n of fieldNotes(this)) for (const [k, v] of Object.entries(n.data)) {
+      if (k.split("@")[0] !== "data" || typeof v !== "string") continue;
+      const p = this.resolveAsset(v), m = p && !FIELD_FILE.test(p) ? this.assetMtime.get(p) ?? 0 : undefined;
+      if (m !== undefined && this.fieldImages.get(p!)?.mtime !== m) want.set(p!, m);
+    }
+    if (!want.size) return;
+    this.fieldLoading = (async () => {
+      for (const [p, mtime] of want) {
+        try {
+          let bytes: Uint8Array;
+          if (this.fs.readBinary) bytes = await this.fs.readBinary(p);
+          else { const r = await fetch(this.assetUrl(p)); if (!r.ok) throw new Error("can't be read"); bytes = new Uint8Array(await r.arrayBuffer()); }
+          this.fieldImages.set(p, { mtime, image: await decodePng(bytes) });
+        } catch (e) { this.fieldImages.set(p, { mtime, error: e instanceof Error && !(e instanceof TypeError) ? e.message : "can't be read" }); }
+      }
+      this.fieldLoading = null;
+      this.emit({ source: "external", changed: [], removed: [], world: true });
+    })();
+  }
+  /** Resolves when no field's picture is still being read. */
+  async fieldsReady(): Promise<void> { while (this.fieldLoading) await this.fieldLoading; }
+
   /** The `shape` key in force at `t` (timeless: the plain one, else the latest dated one). */
   shapeKeyAt(n: NoteRecord, t: Cursor): string | undefined {
     const k = this.time.effectiveKey(n, "shape", t);
@@ -978,7 +1026,7 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...(this.schemas.isA(n.type, "language") ? understandsIssues(this, n) : []), ...languageDataIssues(this, n), ...scriptIssues(this, n), ...placeNameIssues(this, n), ...speakerIssues(this, n)];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...fieldIssues(this, n), ...encounterIssues(this, n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...(this.schemas.isA(n.type, "language") ? understandsIssues(this, n) : []), ...languageDataIssues(this, n), ...scriptIssues(this, n), ...placeNameIssues(this, n), ...speakerIssues(this, n)];
   }
 
   private occursHints(n: NoteRecord): Hint[] {
@@ -1305,5 +1353,6 @@ export class Vault {
   private emit(c: VaultChange) {
     this.version++;
     for (const fn of this.listeners) fn(c);
+    this.readFieldImages();
   }
 }

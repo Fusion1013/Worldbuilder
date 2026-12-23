@@ -11,8 +11,12 @@ import { useFastPlay } from "./timeui.ts";
 import type { LayerState } from "./MapView.tsx";
 import { artMutations } from "./shapeedit.ts";
 import { bboxOf } from "./editor/geom.ts";
-import { newSession, PAINT_TOOLS, type ArtTool, type Draw, type EditSession, type OtherPane, type PaintToolKind, type Tool, type ToolCtx, type ToolImpl, type ToolPointer } from "./editor/tool.ts";
+import { newSession, PAINT_TOOLS, type ArtTool, type Draw, type Inspected, type EditSession, type OtherPane, type PaintToolKind, type Tool, type ToolCtx, type ToolImpl, type ToolPointer } from "./editor/tool.ts";
 import { paneBus, usePaneBus } from "./MapPanes.tsx";
+import { fieldAttr } from "@worldbuilder/core";
+import { FieldOptions } from "./editor/FieldOptions.tsx";
+import { fieldBrushTool, paintedField } from "./editor/fieldtool.ts";
+import { MeasureBar } from "./editor/MeasureBar.tsx";
 import { measureText, syncEditShape, TOOL_IMPLS } from "./editor/tools.ts";
 import { PAINT_IMPLS } from "./editor/painttools.ts";
 import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
@@ -50,9 +54,11 @@ interface Props {
   inspectOnly?: boolean;
   checks: number;
   /** The inspector's pin, drawn when it is on this space. */
-  pin?: { space: string; at: Pt } | null;
+  pin?: ({ space: string } & Inspected) | null;
   /** Inspect a point (the note, if a marker was clicked); null clears the pin. */
-  onInspect?: (x: { at: Pt; note?: string } | null) => void;
+  onInspect?: (x: Inspected | null) => void;
+  /** Show an attribute on the map, while its field is painted. */
+  onShowField?: (attr: string) => void;
   /** A note whose shape is outlined (the zone behind a locality value). */
   highlight?: string | null;
   /** Distribution notes whose ranges are drawn (GEOGRAPHY.md §9.1), with their colors. */
@@ -94,7 +100,7 @@ const NO_LOCKS = new Set<string>();
 const GOLD = "#ffd166";
 
 /** The tool rail: feature tools first, art below a divider. */
-const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | "place" | PaintToolKind; icon: string; key: string; title: string }[] = [
+const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | "place" | "field-brush" | PaintToolKind; icon: string; key: string; title: string }[] = [
   { tool: "select", icon: "↖", key: "V", title: "Select: pick a feature, move, rotate or scale it" },
   { tool: "edit-shape", icon: "⬚", key: "A", title: "Direct select: drag the points of a feature" },
   { tool: "draw", icon: "✎", key: "P", title: "Pen: click the points of the selected feature's shape" },
@@ -107,6 +113,7 @@ const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "
   { tool: "reshape", icon: "⟲", key: "R", title: "Reshape: draw from a border out and back; the stretch between is replaced (shared borders change on both sides)" },
   { tool: "knife", icon: "✂", key: "K", title: "Knife: draw across a feature to split it into parts" },
   { tool: "place", icon: "📍", key: "T", title: "Place markers: click, click, click to make numbered notes of one type" },
+  { tool: "field-brush", icon: "⛰", key: "H", title: "Field brush: paint heights, rainfall and other numbers" },
   { tool: "measure", icon: "📏", key: "M", title: "Measure distances" },
   { tool: "inspect", icon: "🔍", key: "I", title: "Inspect: what is at a point" },
 ];
@@ -161,7 +168,7 @@ export function MapEditor(p: Props) {
       return q.run(label, artMutations(q.vault, path, q.cursor, next));
     },
     artPreview: (fn) => layersRef.current?.art.setPreview(fn),
-    onInspect: p.onInspect, pin: p.pin,
+    onInspect: p.onInspect, pin: p.pin, showField: p.onShowField,
     version: p.version, active: p.active ?? null,
     setActive: (path) => { const c = ctxRef.current; if (c) c.active = path; props.current.onActive?.(path); },
     viewBox: () => { const b = handle.map.getBounds(); const a = fromLL(b.getNorthWest()), z = fromLL(b.getSouthEast()); return [Math.min(a[0], z[0]), Math.min(a[1], z[1]), Math.max(a[0], z[0]), Math.max(a[1], z[1])]; },
@@ -176,7 +183,7 @@ export function MapEditor(p: Props) {
   const busHint = bus.req && handle && bus.wants(vault, p.paneId ?? "main", space) ? `Click to pick: ${bus.req.label}` : "";
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
-  const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : t.kind === "place" ? placeTool : TOOL_IMPLS[t.kind] ?? PAINT_IMPLS[t.kind] ?? STRUCT_IMPLS[t.kind] ?? null);
+  const implOf = (t: Tool): ToolImpl | null => (t.kind === "none" ? null : t.kind === "art" ? artTool : t.kind === "place" ? placeTool : t.kind === "field-brush" ? fieldBrushTool : TOOL_IMPLS[t.kind] ?? PAINT_IMPLS[t.kind] ?? STRUCT_IMPLS[t.kind] ?? null);
   const impl = implOf(tool);
 
   // direct select edits a working copy of the shape in force at the edit date
@@ -190,7 +197,7 @@ export function MapEditor(p: Props) {
     session.stroke = null; session.preview = null; session.fillHover = null; session.snapHit = null;
     session.split = null; session.opPreview = null; session.shared = null; session.part = null; session.numeric = ""; session.wand.hover = null;
     if (tool.kind !== "subdivide") session.seeds = [];
-    if (tool.kind !== "measure") session.measure = { pts: [], done: false };
+    if (tool.kind !== "measure") session.measure = { pts: [], done: false, mode: session.measure.mode };
   }
   useEffect(() => { if (tool.kind === "art") setArtOpen(true); }, [tool.kind]);
 
@@ -316,6 +323,8 @@ export function MapEditor(p: Props) {
       d.dot(p.pin.at, { radius: 9, color: "#111", weight: 4, opacity: 0.5, fill: false });
       d.dot(p.pin.at, { radius: 9, color: GOLD, weight: 2, fillColor: GOLD, fillOpacity: 0.25 });
       d.dot(p.pin.at, { radius: 2.5, color: GOLD, fillColor: "#111", fillOpacity: 1, weight: 1.5 });
+      if (p.pin.area) d.area(p.pin.area, { color: GOLD, weight: 2, dashArray: "6 4", fillColor: GOLD, fillOpacity: 0.08 });
+      if (p.pin.compare) { d.line([p.pin.at, p.pin.compare], { color: "#111", weight: 4, opacity: 0.5 }); d.line([p.pin.at, p.pin.compare], { color: "#8fd3ff", weight: 1.5, dashArray: "5 5" }); d.dot(p.pin.compare, { radius: 9, color: "#8fd3ff", weight: 2, fillColor: "#8fd3ff", fillOpacity: 0.25 }); d.text(p.pin.at, "A", "wb-cell-label"); d.text(p.pin.compare, "B", "wb-cell-label"); }
     }
     if (p.editMode && session.onion) {
       const o = onionLayers(c, (tool.kind === "edit-shape" && tool.path) || c.active || c.selected);
@@ -588,6 +597,7 @@ export function MapEditor(p: Props) {
         if (k === "k") { q.setTool({ kind: "knife" }); return; }
         if (k === "r") { q.setTool({ kind: "reshape" }); return; }
         if (k === "t") { startPlace(c); return; }
+        if (k === "h") { startField(c); return; }
         const paintKey: Record<string, PaintToolKind> = { b: "brush", g: "fill", l: "lasso", x: "eraser", n: "line-brush", w: "wand" };
         if (paintKey[k]) { startPaint(c, paintKey[k]); return; }
       }
@@ -644,13 +654,14 @@ export function MapEditor(p: Props) {
   );
 
   const brushTool = tool.kind === "art" && AREA_BRUSHES.has(tool.tool);
-  const paintRing = tool.kind === "brush" || tool.kind === "eraser" ? session.paint.size : 0;
+  const paintRing = tool.kind === "brush" || tool.kind === "eraser" || tool.kind === "field-brush" ? session.paint.size : 0;
   const railOn = (t: (typeof RAIL)[number]["tool"]) => tool.kind === t;
   const pickRail = (t: (typeof RAIL)[number]["tool"]) => {
     if (!ctx) return;
     if (t === "draw") startPen(ctx);
     else if ((PAINT_TOOLS as string[]).includes(t)) startPaint(ctx, t as PaintToolKind);
     else if (t === "place") startPlace(ctx);
+    else if (t === "field-brush") startField(ctx);
     else if (t === "edit-shape") p.setTool({ kind: "edit-shape", path: p.selected && vault.get(p.selected) ? p.selected : undefined });
     else if (t === "inspect" && !p.onInspect) return;
     else p.setTool(tool.kind === t && t !== "select" ? { kind: "select" } : { kind: t } as Tool);
@@ -663,7 +674,7 @@ export function MapEditor(p: Props) {
       <div className="map-editor-ui map-tools" role="toolbar" aria-label="Map tools">
         {!p.editMode && inspectButton}
         {!p.editMode && <button className={tool.kind === "measure" ? "on" : ""} title="Measure distances (M)" aria-pressed={tool.kind === "measure"}
-          onClick={() => p.setTool(tool.kind === "measure" ? { kind: "none" } : { kind: "measure" })}>📏 Measure</button>}
+          onClick={(e) => { e.currentTarget.blur(); p.setTool(tool.kind === "measure" ? { kind: "none" } : { kind: "measure" }); }}>📏 Measure</button>}
         {!p.editMode && p.extraTools}
         {p.onEditMode && <button className={p.editMode ? "on" : ""} aria-pressed={!!p.editMode} data-testid="edit-mode"
           title="Edit mode: select and reshape features, draw new ones, paint map art (E)" onClick={() => p.onEditMode!(!p.editMode)}>✎ {p.editMode ? "Editing" : "Edit"}</button>}
@@ -700,10 +711,11 @@ export function MapEditor(p: Props) {
 
       {artOn && ctx && <ArtPanel c={ctx} artPath={artInfo.path} errors={artInfo.errors} mapPath={mapPath} version={p.version} onClose={() => { setArtOpen(false); p.setTool({ kind: p.editMode ? "select" : "none" }); }} />}
       {brushTool && <div ref={ring} className="map-editor-ui brush-ring" style={{ width: a.brush, height: a.brush, marginLeft: -a.brush / 2, marginTop: -a.brush / 2 }} />}
-      {!brushTool && paintRing > 0 && <div ref={ring} className={"map-editor-ui brush-ring" + (tool.kind === "eraser" ? " erase" : "") + (session.paint.shape === "square" ? " square" : "")}
+      {!brushTool && paintRing > 0 && <div ref={ring} className={"map-editor-ui brush-ring" + (tool.kind === "eraser" ? " erase" : "") + (session.paint.shape === "square" && tool.kind !== "field-brush" ? " square" : "")}
         style={{ width: paintRing, height: paintRing, marginLeft: -paintRing / 2, marginTop: -paintRing / 2 }} />}
       {ctx && <LabelInput c={ctx} />}
       {ctx && session.renaming && <RenameInput c={ctx} />}
+      {ctx && tool.kind === "measure" && <MeasureBar c={ctx} />}
       {(hint || mText) && <div className="map-editor-ui tool-hint">{mText && <b>{mText}</b>}{mText && hint ? " · " : ""}{hint}</div>}
       {readoutEl}
     </>
@@ -717,6 +729,13 @@ function startPen(c: ToolCtx) {
   const line = ["river", "route"].some((t) => c.vault.schemas.isA(n.type, t));
   c.setTool({ kind: "draw", path: n.path, shape: line ? "line" : "area" });
   if (c.vault.shapeAt(n, c.editCursor)) c.status(`The pen redraws ${n.title}'s shape at the edit date (Ctrl+Z undoes it)`);
+}
+
+/** The field brush, showing on the map what it paints. */
+function startField(c: ToolCtx) {
+  c.setTool({ kind: "field-brush" });
+  const n = paintedField(c), attr = n && fieldAttr(n);
+  if (attr) c.showField?.(attr);
 }
 
 /** The Place tool, with the type of the selected marker (or the last type used, or village). */
@@ -739,6 +758,7 @@ function ToolOptions({ c }: { c: ToolCtx }) {
   const t = c.tool;
   const n = (path?: string | null) => (path ? c.vault.get(path) : undefined);
   if (t.kind === "art") return <ArtOptions c={c} />;
+  if (t.kind === "field-brush") return <FieldOptions c={c} />;
   if ((PAINT_TOOLS as string[]).includes(t.kind)) return <PaintOptionsBar c={c} />;
   if (t.kind === "draw") {
     const f = n(t.path);

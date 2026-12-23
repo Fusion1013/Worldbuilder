@@ -139,5 +139,7 @@ export class NodeFileService implements FileService {
     return () => { w.close(); if (timer) clearTimeout(timer); };
   }
 
+  async readBinary(path: VaultPath): Promise<Uint8Array> { return new Uint8Array(await fsp.readFile(this.abs(path))); }
+
   assetUrl(path: VaultPath) { return this.assetBase + encodeURIComponent(path); }
 }

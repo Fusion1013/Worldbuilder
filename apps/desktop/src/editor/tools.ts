@@ -1,4 +1,4 @@
-import { dist, edgesBetween, formatLength, inShape, insertVertex, lineLength, moveVertices, removeVertices, verticesAt, type Pt, type Shape, type TopoFeature, type VertexRef } from "@worldbuilder/core";
+import { dist, edgesBetween, formatLength, inShape, insertVertex, labelPoint, lassoArea, lineLength, moveVertices, removeVertices, verticesAt, type Pt, type Shape, type TopoFeature, type VertexRef } from "@worldbuilder/core";
 import { alsoText, layerMates, otherVersionEdits, shareTol, sharedFlags } from "./topo.ts";
 import { writeShapes } from "./write.ts";
 import { bboxOf, dedupe, hitVertex, moveVertex, ringsOf, rotate, roundShape, scale, translate, withoutVertex, withVertex } from "./geom.ts";
@@ -68,7 +68,7 @@ function numericDot(c: ToolCtx, last: Pt | undefined, d: { line: (p: Pt[], o: an
 export const measureTool: ToolImpl = {
   down(e, c) {
     const m = c.session.measure;
-    c.session.measure = m.done ? { pts: [e.pt], done: false } : { ...m, pts: [...m.pts, e.pt] };
+    c.session.measure = m.done ? { pts: [e.pt], done: false, mode: m.mode } : { ...m, pts: [...m.pts, e.pt] };
     c.refresh();
     return true;
   },
@@ -77,7 +77,7 @@ export const measureTool: ToolImpl = {
   key(e, c) {
     const m = c.session.measure;
     if (!m.done && numericKey(e, c, m.pts.at(-1), (p) => { c.session.measure = { ...m, pts: [...m.pts, p] }; })) return true;
-    if (e.key === "Escape" && m.pts.length) { c.session.measure = { pts: [], done: false }; c.refresh(); return true; }
+    if (e.key === "Escape" && m.pts.length) { c.session.measure = { pts: [], done: false, mode: m.mode }; c.refresh(); return true; }
     if (e.key === "Enter") { c.session.measure = { ...m, done: true, hover: undefined }; c.refresh(); return true; }
     return false;
   },
@@ -106,8 +106,34 @@ export function measureText(c: ToolCtx): string | null {
 // ---------------------------------------------------------------- inspect
 
 export const inspectTool: ToolImpl = {
-  down(e, c) { c.session.inspectDown = e.px; return false; },   // a click inspects; a drag still pans
+  // a click inspects and a drag pans; with Shift a click compares and a drag goes round an area
+  down(e, c) {
+    c.session.inspectSkip = false;
+    c.session.inspectDown = e.px;
+    if (!e.shift) return false;
+    try { c.container.setPointerCapture(e.pointerId); } catch { /* a pointer the browser doesn't track */ }
+    c.session.stroke = { pts: [e.pt], pressure: [0.5], subtract: false, lastPx: e.px };
+    return true;
+  },
+  move(e, c) {
+    const st = c.session.stroke;
+    if (!st || st.lastPx.distanceTo(e.px) < 3) return;
+    st.pts.push(e.pt); st.lastPx = e.px;
+    c.refresh();
+  },
+  up(e, c) {
+    const st = c.session.stroke;
+    if (!st) return;
+    c.session.stroke = null; c.session.inspectDown = null; c.session.inspectSkip = true;
+    const pin = c.pin && c.pin.space === c.space ? c.pin : null;
+    if (st.pts.length > 3) { const area = lassoArea(st.pts); if (area.length) { const at = labelPoint({ kind: "area", polys: area }) ?? st.pts[0]; c.onInspect?.({ at, area }); } }
+    else if (pin && !pin.area) c.onInspect?.({ at: pin.at, note: pin.note, compare: markerAt(c, e.px)?.at ?? e.pt });
+    else c.onInspect?.({ at: e.pt });
+    c.refresh();
+  },
+  overlay(c, d) { const st = c.session.stroke; if (st && st.pts.length > 1) { d.line(st.pts, { color: "#111", weight: 4, opacity: 0.6 }); d.line(st.pts, { color: "#ffd166", weight: 2, dashArray: "5 4" }); } },
   click(e, c) {
+    if (c.session.inspectSkip) { c.session.inspectSkip = false; return true; }
     const d0 = c.session.inspectDown;
     c.session.inspectDown = null;
     if (d0 && d0.distanceTo(e.px) > 5) return true;   // that was a pan
@@ -117,7 +143,7 @@ export const inspectTool: ToolImpl = {
     return true;
   },
   key(e, c) { if (e.key === "Escape" && c.pin) { c.onInspect?.(null); return true; } return false; },
-  hint: () => "Click a point to see what is there · drag to pan · Esc clears the pin · I to stop",
+  hint: () => "Click a point to see what is there · Shift+click compares a second one · Shift+drag goes round an area · drag to pan · Esc clears the pin · I to stop",
 };
 
 // ---------------------------------------------------------------- snapping (MAP-EDITOR.md §7)

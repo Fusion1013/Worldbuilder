@@ -45,3 +45,49 @@ coast-width: 5
 abundance: [abundant, common, uncommon, rare, very-rare]
 defaults:
   climate: temperate
+
+# worked out where no zone or field says it, from the top; the first rule that gives a value holds
+rules:
+  - name: high mountains
+    when: elevation >= 1500
+    set: { climate: highland }
+  - name: far north
+    when: abs(latitude) >= 74
+    set: { climate: polar }
+  - name: the north
+    when: abs(latitude) >= 62
+    set: { climate: continental }
+  - name: high ground
+    when: land and elevation >= 1500
+    set: { terrain: mountains }
+  # a lookup table after Whittaker: rain across, climate down
+  - name: biome by rain and climate
+    when: land
+    table:
+      x: rainfall
+      y: climate
+      breaks: [250, 750, 1500, 2500]
+      cells:
+        tropical: [hot-desert, savanna, savanna, jungle, tropical-jungle]
+        arid: [hot-desert, steppe-grass, savanna, forest, jungle]
+        temperate: [cold-desert, prairie, broadleaf, mixed, temperate-forest]
+        continental: [cold-desert, steppe-grass, taiga, taiga, mixed]
+        polar: [cold-desert, alpine, taiga, taiga, taiga]
+        highland: [alpine, alpine, taiga, cloud-forest, cloud-forest]
+      set: biome
+
+# km a day on easy ground, and how many times longer other ground takes (* is every other way of travelling)
+travel:
+  modes:
+    walk: 30
+    horse: 50
+    cart: 25
+    ship: { speed: 120, on: water }
+  costs:
+    rough: { "*": 1.5, cart: 2 }
+    mountains: { walk: 2.5, horse: 3, cart: impassable }
+    wet: { walk: 3, horse: 4, cart: impassable }
+    forest: { walk: 1.25, horse: 1.5, cart: 2 }
+    jungle: { walk: 2.5, horse: impassable, cart: impassable }
+  road: 0.75
+  road-width: 5

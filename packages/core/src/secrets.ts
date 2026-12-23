@@ -20,6 +20,8 @@
  * - with `hideFuture`, everything after the lens's session: later notes and sessions, later dated
  *   values and end dates.
  */
+import { fieldAttr, isField } from "./geography/fields.ts";
+import { isEncounterTable } from "./geography/encounters.ts";
 import { CALENDARS_FOLDER } from "./calendar.ts";
 import { parseDocument, stringify, visit } from "yaml";
 import { parseSky, SKY_PATH } from "./almanac/influences.ts";
@@ -132,6 +134,8 @@ export class Redactor {
     h = false;
     this.hidden.set(n.path, false);   // notes can name each other
     if (this.vault.isSecret(n) && !this.revealedBy(n.data["revealed-in"])) h = true;
+    // encounter tables are the GM's, and a field of a secret attribute shows nothing else
+    if (!h && (isEncounterTable(this.vault, n) || (isField(this.vault, n) && this.vault.environment.attributes.get(fieldAttr(n) ?? "")?.secret))) h = true;
     const si = this.order.get(n.path);
     if (!h && si !== undefined && this.lens.session && si > this.info.index) h = true;   // a later session
     if (!h && this.info.cutoff !== null) {
@@ -472,6 +476,18 @@ export class Redactor {
       if (attrs && typeof (attrs as any).delete === "function") (attrs as any).delete(name);
       if (doc.hasIn(["defaults", name])) doc.deleteIn(["defaults", name]);
     }
+    // rules, travel costs and the description's text, without what players don't get
+    const secret = (a: string | undefined) => !!a && !!this.vault.environment.attributes.get(a)?.secret, hiddenValue = (v: string) => { const as = [...this.vault.environment.attributes.values()].filter((a) => a.parents.has(v)); return as.length > 0 && as.every((a) => a.secret); };
+    const rules = doc.get("rules") as any, runs = new Map(this.vault.environment.rules.map((r) => [r.at, r]));
+    let cut = false;
+    if (rules && Array.isArray(rules.items)) {
+      const keep = rules.items.filter((_: unknown, i: number) => { const r = runs.get(i); return !!r && !(r.when && this.tellsHidden(r.when)) && !this.tellsHidden(JSON.stringify(r.name)) && !Object.keys(r.set ?? {}).some(secret) && !secret(r.table?.x) && !secret(r.table?.y) && !secret(r.table?.set); });
+      cut = keep.length < rules.items.length;
+      rules.items = keep;
+    }
+    for (const v of this.vault.environment.travel.costs.keys()) if (hiddenValue(v) && doc.hasIn(["travel", "costs", v])) { doc.deleteIn(["travel", "costs", v]); cut = true; }
+    if (typeof doc.get("describe") === "string" && (this.redactLinks(String(doc.get("describe"))) !== doc.get("describe") || [...this.vault.environment.attributes.values()].some((a) => a.secret && String(doc.get("describe")).includes(a.name)))) { doc.delete("describe"); cut = true; }
+    if (cut) { doc.comment = doc.commentBefore = null; visit(doc, { Node: (_, n) => { n.comment = null; n.commentBefore = null; } }); }
     const gone = hiddenBleedValues(this.vault, (n) => this.isHidden(n)), at = ["attributes", PLANAR_BLEED];
     if (gone.size && doc.hasIn(at)) {
       // what is listed under one that goes moves up in its place
@@ -633,7 +649,10 @@ export function playerFiles(vault: Vault, lens: Lens): { files: Map<VaultPath, s
 export async function playerVault(vault: Vault, lens: Lens): Promise<Vault> {
   const { files, assets } = playerFiles(vault, lens);
   const v = new Vault(new PlayerFileService(files, assets, (p) => vault.assetUrl(p)), { player: true, defaultSpace: vault.defaultSpace });
+  const read = vault.fs.readBinary?.bind(vault.fs);
+  if (read) v.fs.readBinary = (p) => (assets.has(p) ? read(p) : Promise.reject(new Error("can't be read")));
   await v.load();
+  await v.fieldsReady();   // an export shouldn't miss what a height map says
   return v;
 }
 

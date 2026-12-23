@@ -1,4 +1,4 @@
-import { display, runDataview, type DvLink, type DvResult, type DvValue, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { display, noteHere, runDataview, type DvLink, type DvResult, type DvValue, type NoteRecord, type Vault } from "@worldbuilder/core";
 
 const isLink = (v: unknown): v is DvLink => !!v && typeof v === "object" && (v as DvLink).kind === "link";
 
@@ -15,7 +15,7 @@ export function renderDataview(vault: Vault, self: NoteRecord, query: string, js
     return box;
   }
   const t0 = performance.now();
-  const r: DvResult = runDataview(query, { notes: vault.notes.values(), resolve: (x) => vault.resolve(x), get: (p) => vault.get(p), backlinks: (p) => vault.backlinks(p) }, self);
+  const r: DvResult = runDataview(query, { notes: vault.notes.values(), resolve: (x) => vault.resolve(x), get: (p) => vault.get(p), here: (p, a) => noteHere(vault, vault.get(p), a, vault.present())?.value, backlinks: (p) => vault.backlinks(p) }, self);
   const ms = performance.now() - t0;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
     const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e;

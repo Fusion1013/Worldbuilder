@@ -1,10 +1,11 @@
 /**
  * Localities (GEOGRAPHY.md §4): everything Worldbuilder knows about one point of a space at one time.
  *
- * Sources, in this phase (7a): zone notes (area shapes, or line shapes with a `buffer`, whose schema
+ * Sources: zone notes (area shapes, or line shapes with a `buffer`, whose schema
  * fields `provide` an attribute, or with `env-*` keys), landmass, island and water-body notes,
  * regions, derived geometry (coast, river and road distance, latitude), the parent space at the
- * anchor (nested maps), and the vocabulary's defaults. Map art is never read.
+ * anchor (nested maps), and the vocabulary's defaults; fields (geography/fields.ts) and rules
+ * (geography/rules.ts) as well. Map art is never read.
  *
  * Everything here is pure given the vault's state: the same code serves the inspector, the player
  * view and the tests. A player vault (secrets already removed) also drops secret attributes.
@@ -20,10 +21,15 @@ import type { Cursor } from "./time.ts";
 import type { Vault } from "./vault.ts";
 import { echoAt } from "./planes/echo.ts";
 import { bleedZones } from "./planes/bleed.ts";
+import { fieldEntries, sampleField } from "./geography/fields.ts";
+import { applyRules, timedRuleAttrs } from "./geography/rules.ts";
 
 export type AttrSource =
   /** `season`: the zone says this only then (its `seasonal` block). */
   | { kind: "zone"; note: VaultPath; key: string; season?: string }
+  | { kind: "field"; note: VaultPath }
+  /** A rule of environment.yaml: its name and place in the list. */
+  | { kind: "rule"; name: string; at: number }
   | { kind: "derived"; what: string }
   | { kind: "parent"; space: string; from: AttrSource }
   | { kind: "default" };
@@ -161,8 +167,12 @@ function seasonalValue(vault: Vault, n: NoteRecord, attr: string, key: string, t
 }
 
 const seasonalCache = new WeakMap<Vault, { version: number; attrs: Set<string> }>();
-/** The attributes that some zone gives by season. */
+/** The attributes that some zone or rule gives by season. */
 export function seasonalAttrs(vault: Vault): Set<string> {
+  const byRule = timedRuleAttrs(vault), byZone = zoneSeasonal(vault);
+  return byRule.size ? new Set([...byZone, ...byRule]) : byZone;
+}
+function zoneSeasonal(vault: Vault): Set<string> {
   const c = seasonalCache.get(vault);
   if (c && c.version === vault.version) return c.attrs;
   const attrs = new Set<string>();
@@ -345,12 +355,23 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
     if (r) loc.attrs.set(attr, r);
   }
 
+  // fields: a number for every point
+  for (const f of fieldEntries(vault, space, t)) {
+    const def = voc.attributes.get(f.attr)!, value = def.sources.includes("fields") ? sampleField(f.grid, p) : undefined;
+    if (value === undefined) continue;
+    const v: AttrValue = { value, source: { kind: "field", note: f.n.path }, ...(f.secret && { secret: true }) }, cur = loc.attrs.get(f.attr);
+    // zones come first unless the attribute says otherwise; of two fields, the smaller one
+    if (cur && !(cur.source.kind !== "field" && def.sources.indexOf("fields") < def.sources.indexOf("zones"))) cur.others = [...(cur.others ?? []), v];
+    else loc.attrs.set(f.attr, cur ? { ...v, others: [{ ...cur, others: undefined }, ...(cur.others ?? [])] } : v);
+  }
+
   // land and water: the most specific landmass, island or water body decides
   const surf = inside.find((z) => z.kind === "landmass" || z.kind === "island" || z.kind === "water");
   if (surf) loc.surface = { value: surf.kind === "water" ? "water" : "land", source: { kind: "zone", note: surf.n.path, key: "type" } };
   else {
-    const d = vault.spaceDef(space).surface;
-    if (d) loc.surface = { value: d, source: { kind: "default" } };
+    const { surface: d, seaLevel } = vault.spaceDef(space), high = seaLevel === undefined ? undefined : loc.attrs.get(ELEVATION);
+    if (typeof high?.value === "number") loc.surface = { value: high.value < seaLevel! ? "water" : "land", source: high.source };
+    else if (d) loc.surface = { value: d, source: { kind: "default" } };
   }
   const lm = inside.find((z) => z.kind === "landmass" || z.kind === "island");
   if (lm) loc.landmass = { note: lm.n.path, island: lm.kind === "island", area: lm.area };
@@ -406,8 +427,10 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
 
   if (depth === 0 && t !== null) loc.season = seasonAt(vault.calendars.default, t, loc.south);
 
-  // world-wide defaults last
-  if (depth === 0) for (const [attr, v] of Object.entries(voc.defaults)) if (!loc.attrs.has(attr)) loc.attrs.set(attr, { value: v, source: { kind: "default" } });
+  // world-wide defaults last; a rule can go by one, and stands before it
+  for (const [attr, v] of Object.entries(voc.defaults)) if (!loc.attrs.has(attr)) loc.attrs.set(attr, { value: v, source: { kind: "default" } });
+
+  applyRules(vault, loc, opts.allYear);
 
   // secrets: players never get a secret attribute; the GM sees it marked
   for (const [attr, v] of [...loc.attrs]) {
@@ -418,6 +441,9 @@ export function resolveLocality(vault: Vault, space: string, p: Pt, t: Cursor, d
   }
   return loc;
 }
+
+/** Compared with a space's `sea-level`. */
+export const ELEVATION = "elevation";
 
 const inSeason = new WeakMap<Locality, Map<string, Locality>>();
 /** A locality with no date, at one time of year. */
@@ -444,7 +470,7 @@ export function zoneValues(vault: Vault, n: NoteRecord, attr: string, key: strin
 }
 
 function sourceSecret(vault: Vault, s: AttrSource): boolean {
-  if (s.kind === "zone") { const n = vault.get(s.note); return !!n && vault.isSecret(n); }
+  if (s.kind === "zone" || s.kind === "field") { const n = vault.get(s.note); return !!n && vault.isSecret(n); }
   if (s.kind === "parent") return sourceSecret(vault, s.from);
   return false;
 }
@@ -512,7 +538,7 @@ export function compass(from: Pt, to: Pt): string {
   return DIRS[(Math.round(a / (Math.PI / 4)) + 8) % 8];
 }
 
-function nearestOnLine(p: Pt, l: Pt[]): Pt {
+export function nearestOnLine(p: Pt, l: Pt[]): Pt {
   let best: Pt = l[0], bd = Infinity;
   for (let i = 1; i < l.length; i++) {
     const a = l[i - 1], b = l[i], dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;

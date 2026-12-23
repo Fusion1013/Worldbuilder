@@ -840,9 +840,11 @@ gantt
 *Done when:* *Emberleaf* with `found-in: "island and biome is jungle and within [[Thessan Isles]]"` shows in the inspector on the isles and nowhere else, its range layer matches the jungle on the isles, redrawing *Emberwood* updates the range within a second, and `type = village and here(biome is jungle)` filters the map.
 
 **7c. Fields, rules and thematic layers.** Field notes (image and painted), field brushes, rules and lookup tables, thematic layers, richness and coverage overlays, area inspection and statistics, compare view, table-view attribute columns, `wb-range` blocks, vocabulary editor with safe renames.
+*Status: built* (2026-12-24, see [PHASE7C.md](PHASE7C.md)).
 *Done when:* importing a heightmap and a rainfall field into a world with no biome zones produces a biome thematic map through the Whittaker table, and the inspector names the rule behind each value.
 
 **7d. Encounters, seasons and travel.** Encounter tables and rolls; calendar seasons and season terms; terrain movement costs, travel-time breakdowns and suggested routes; hex cell inspection and hex key export; describe-this-place templates; the Environment section on notes.
+*Status: built* (2026-12-24, see [PHASE7D.md](PHASE7D.md)).
 *Done when:* a GM can click a jungle coast at night in summer, roll an encounter that respects the table's where and when columns, and measure a 4-day overland route with a terrain breakdown.
 
 ---

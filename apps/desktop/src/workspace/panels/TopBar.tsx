@@ -11,7 +11,7 @@ import { layoutMenu, windowMenu } from "../menus.ts";
 import { chosenName } from "../layouts.ts";
 
 export const TopBar = memo(function TopBar() {
-  const { chosen, configErrors, currentView, drift, filter, gm, gmVersion, importLayout, info, layout, layoutModified, lensLbl, link, mapInfo, onOpenVault, placedHere, players, previewing, pv, queryError, redo, reveal, selected, setAssets, setCalendarEditor, setCanvasImport, setGedcomImport, setFilter, setPlayers, setSchemaEditor, setSentView, setStatus, setSwitcher, switcher, timeErrors, title, undo, vault, version } = useWs();
+  const { chosen, configErrors, currentView, drift, filter, gm, gmVersion, importLayout, info, layout, layoutModified, lensLbl, link, mapInfo, onOpenVault, placedHere, players, previewing, pv, queryError, redo, reveal, selected, setAssets, setCalendarEditor, setEnvironmentEditor, setCanvasImport, setGedcomImport, setFilter, setPlayers, setSchemaEditor, setSentView, setStatus, setSwitcher, switcher, timeErrors, title, undo, vault, version } = useWs();
   const importRef = useRef<HTMLInputElement>(null);
   const snapshot = useWorkspaceStore().getState;
   return (
@@ -24,6 +24,7 @@ export const TopBar = memo(function TopBar() {
           { label: "Types…", testid: "world-types", title: "Type schemas", onClick: () => setSchemaEditor(selected ? vault.get(selected)?.type ?? "" : "") },
           { label: "Icons…", testid: "world-icons", title: "Marker icons for this world", onClick: () => setAssets(true) },
           { label: "Calendars…", testid: "world-calendars", title: "Calendars of this world", onClick: () => setCalendarEditor(true) },
+          { label: "Environment…", testid: "world-environment", title: previewing ? "Not while previewing as a player" : "Biomes, climates, heights: their values, the rules that work them out, and travel", disabled: previewing, onClick: () => setEnvironmentEditor(true) },
           { label: "Import a canvas…", testid: "world-canvas", title: previewing ? "Not while previewing as a player" : "Turn an Obsidian canvas of a family or of relations into notes", disabled: previewing, onClick: () => setCanvasImport(true) },
           { label: "Import a family tree…", testid: "world-gedcom", title: previewing ? "Not while previewing as a player" : "Read a GEDCOM file from a genealogy program", disabled: previewing, onClick: () => setGedcomImport(true) },
         ]} />

@@ -7,6 +7,7 @@
  * blocks, tables, rules, footnotes, %% comments %%, note and image embeds, wikilinks, Markdown links
  * and images, bold, italic, strikethrough, highlight, inline code, tags and block ids.
  */
+import { RangeCard } from "../geography/RangeCard.tsx";
 import { memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { INLINE_WORD, splitLink, splitNote, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { renderDataview } from "../DataviewView.ts";
@@ -162,6 +163,7 @@ function renderBlock(b: Block, ctx: MdContext, key: string): ReactNode {
     case "fence":
       if (b.lang === "dataview") return <Dataview key={key} ctx={ctx} q={b.code} />;
       if (b.lang === "wb-population") return <SettlementCard key={key} vault={ctx.vault} note={ctx.note} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
+      if (b.lang === "wb-range") return <RangeCard key={key} vault={ctx.vault} note={ctx.note?.path} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
       if (b.lang === "wb-lexicon") return <LexiconCard key={key} vault={ctx.vault} note={ctx.note?.path} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
       if (b.lang === "wb-script") return <ScriptCard key={key} vault={ctx.vault} note={ctx.note?.path} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;
       if (b.lang === "gloss") return <GlossCard key={key} vault={ctx.vault} note={ctx.note?.path} info={b.info} code={b.code} onOpen={ctx.onOpen} version={ctx.version} />;

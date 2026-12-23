@@ -3,7 +3,8 @@
  * attributes a world uses (terrain, biome, climate…), their taxonomies, how overlapping zones
  * combine, and world-wide defaults. A world without the file gets the starter vocabulary in memory.
  *
- * Rules (§4.6) are read and kept, but not run yet: they come with fields in Phase 7c.
+ * It also holds the rules that work out values from others (§4.6, run in geography/rules.ts), how fast
+ * people travel through what (§9.9), and the text of "Describe this place" (§9.8).
  */
 import { parse as parseYaml } from "yaml";
 import { WB_FOLDER } from "./world.ts";
@@ -31,6 +32,37 @@ export interface AttributeDef {
   combine: CombineRule;
   unit?: string;
   range?: [number, number];
+  /** What is asked first for a value: zones, then fields, then rules, unless it says otherwise. */
+  sources: ValueSource[];
+}
+
+export type ValueSource = "zones" | "fields" | "rules";
+export const VALUE_SOURCES: readonly ValueSource[] = ["zones", "fields", "rules"];
+
+/** A rule: where `when` holds, or by a table, it gives values (GEOGRAPHY.md §4.6). */
+export interface RuleDef {
+  /** Its place in the file's list. */
+  at: number;
+  name: string;
+  when?: string;
+  set?: Record<string, string | number>;
+  /** Also over values that zones and fields give. */
+  override: boolean;
+  table?: TableDef;
+}
+/** A lookup table: x by its breaks, y by its value (or by breaks, when it is a number too). */
+export interface TableDef { x: string; breaks: number[]; y?: string; yBreaks?: number[]; /** By y value, or one row for each step of y; "" without y. */ rows: Map<string, (string | number | null)[]>; set: string }
+
+/** `on`: what it moves over. `speed`: km a day on open ground. */
+export interface TravelMode { name: string; speed: number; on: "land" | "water" | "air" }
+export interface TravelSettings {
+  modes: TravelMode[];
+  /** Attribute value → mode (or "*" for all) → how many times longer it takes; null: no way through. */
+  costs: Map<string, Record<string, number | null>>;
+  /** The same on a road, instead of what the land costs. */
+  road: number;
+  /** How near a road one has to be to be on it, in km. */
+  roadWidth: number;
 }
 
 export interface Vocabulary {
@@ -41,8 +73,13 @@ export interface Vocabulary {
   abundance: string[];
   /** World-wide fallbacks, lowest priority. */
   defaults: Record<string, string | number>;
-  /** Rules as written (run from Phase 7c). */
-  rules: unknown[];
+  /** Rules in the order they run; those that can't be read are in `errors`. */
+  rules: RuleDef[];
+  travel: TravelSettings;
+  /** The template of "Describe this place", when the world has its own. */
+  describe?: string;
+  /** How far around a note of a type its Environment section looks, in space units. */
+  around: Record<string, number>;
   /** True when there was no environment.yaml and the starter vocabulary stands in. */
   starter: boolean;
   errors: string[];
@@ -94,6 +131,24 @@ defaults:
   climate: temperate
 `;
 
+/** Travel when environment.yaml doesn't say: km a day on open ground, and what slows it. */
+export const STARTER_TRAVEL = `modes:
+  walk: 30
+  horse: 50
+  cart: 25
+  ship: { speed: 120, on: water }
+costs:
+  rough: { "*": 1.5, cart: 2 }
+  mountains: { walk: 2.5, horse: 3, cart: impassable }
+  wet: { walk: 3, horse: 4, cart: impassable }
+  ice: { "*": 2 }
+  sand: { walk: 1.5, horse: 1.5, cart: 2.5 }
+  forest: { walk: 1.25, horse: 1.5, cart: 2 }
+  jungle: { walk: 2.5, horse: impassable, cart: impassable }
+road: 0.75
+road-width: 2
+`;
+
 const asCombine = (v: unknown): CombineRule | undefined => (typeof v === "string" && (COMBINE_RULES as readonly string[]).includes(v) ? (v as CombineRule) : undefined);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -117,9 +172,62 @@ function readTaxonomy(node: unknown, parent: string | undefined, out: Map<string
   } else if (typeof node === "string") add(node);
 }
 
+function readRules(raw: unknown[], errors: string[]): RuleDef[] {
+  return raw.flatMap((r: any, at): RuleDef[] => {
+    const name = typeof r?.name === "string" && r.name.trim() ? r.name.trim() : `rule ${at + 1}`, bad = (m: string) => { errors.push(`rules: ${name}: ${m}`); return []; };
+    if (!r || typeof r !== "object") return bad("should have a name, and when and set, or a table");
+    const def: RuleDef = { at, name, override: r.override === true };
+    if (r.when !== undefined) { if (typeof r.when !== "string" || !r.when.trim()) return bad("when should be a where-query in quotes"); def.when = r.when.trim(); }
+    if (r.table !== undefined) {
+      const t = r.table, nums = (v: unknown): v is number[] => Array.isArray(v) && v.length > 0 && v.every(isNum) && v.every((x, i) => !i || x > v[i - 1]);
+      if (!t || typeof t.x !== "string" || typeof t.set !== "string") return bad("a table needs x (the attribute it goes by) and set (the one it gives)");
+      if (!nums(t.breaks)) return bad("breaks should be numbers in rising order");
+      const rows = new Map<string, (string | number | null)[]>(), y = typeof t.y === "string" ? t.y : undefined, yBreaks = t["y-breaks"];
+      if (yBreaks !== undefined && !nums(yBreaks)) return bad("y-breaks should be numbers in rising order");
+      const given: [string, unknown][] = !y ? [["", t.cells]] : Array.isArray(t.cells) ? t.cells.map((c: unknown, i: number) => [String(i), c]) : t.cells && typeof t.cells === "object" ? Object.entries(t.cells) : [];
+      if (!given.length) return bad("a table needs cells");
+      if (yBreaks && (!Array.isArray(t.cells) || t.cells.length !== yBreaks.length + 1)) return bad(`cells need ${yBreaks.length + 1} rows, one for each step of ${y}`);
+      for (const [k, c] of given) {
+        if (!Array.isArray(c) || c.length !== t.breaks.length + 1) return bad(`${k && !yBreaks ? `${k} needs` : "a row needs"} ${t.breaks.length + 1} cells, one for each step of ${t.x}`);
+        rows.set(k, c.map((v: unknown) => (typeof v === "string" || isNum(v) ? v : null)));
+      }
+      def.table = { x: t.x, breaks: t.breaks, y, yBreaks, rows, set: t.set };
+      return [def];
+    }
+    if (!r.set || typeof r.set !== "object" || Array.isArray(r.set)) return bad("needs set, like set: { climate: polar }");
+    if (def.when === undefined) return bad("needs when: the places it is for");
+    def.set = {};
+    for (const [k, v] of Object.entries(r.set)) { if (typeof v === "string" || isNum(v)) def.set[k] = v; else return bad(`${k} should be one value`); }
+    return [def];
+  });
+}
+
+const IMPASSABLE = new Set(["impassable", "none", "no"]);
+function readTravel(raw: any, errors: string[]): TravelSettings {
+  const base = parseYaml(STARTER_TRAVEL), t = raw && typeof raw === "object" ? raw : {};
+  const out: TravelSettings = { modes: [], costs: new Map(), road: isNum(t.road) && t.road > 0 ? t.road : base.road, roadWidth: isNum(t["road-width"]) && t["road-width"] >= 0 ? t["road-width"] : base["road-width"] };
+  if (t.road !== undefined && !(isNum(t.road) && t.road > 0)) errors.push("travel: road should be a number above 0");
+  for (const [name, m] of Object.entries<any>(t.modes && typeof t.modes === "object" ? t.modes : base.modes)) {
+    const speed = isNum(m) ? m : m?.speed, on = m?.on ?? "land";
+    if (!isNum(speed) || speed <= 0) errors.push(`travel: ${name} needs a speed in km a day`);
+    else if (on !== "land" && on !== "water" && on !== "air") errors.push(`travel: ${name}: on should be land, water or air`);
+    else out.modes.push({ name, speed, on });
+  }
+  for (const [value, c] of Object.entries<any>(t.costs && typeof t.costs === "object" ? t.costs : base.costs)) {
+    const row: Record<string, number | null> = {};
+    for (const [mode, x] of Object.entries<any>(c && typeof c === "object" ? c : { "*": c })) {
+      if (isNum(x) && x > 0) row[mode] = x;
+      else if (typeof x === "string" && IMPASSABLE.has(x.toLowerCase())) row[mode] = null;
+      else errors.push(`travel: ${value}: ${mode} should be a number above 0, or impassable`);
+    }
+    out.costs.set(value, row);
+  }
+  return out;
+}
+
 export function parseEnvironment(text: string | null | undefined): Vocabulary {
   const starter = text === null || text === undefined;
-  const v: Vocabulary = { attributes: new Map(), combineDefault: "most-specific", coastWidth: 5, abundance: [], defaults: {}, rules: [], starter, errors: [] };
+  const v: Vocabulary = { attributes: new Map(), combineDefault: "most-specific", coastWidth: 5, abundance: [], defaults: {}, rules: [], travel: readTravel(undefined, []), around: {}, starter, errors: [] };
   let raw: any;
   try { raw = parseYaml(starter ? STARTER_ENVIRONMENT : text) ?? {}; } catch (e) { v.errors.push("environment.yaml can't be read: " + (e instanceof Error ? e.message : String(e))); return v; }
   if (typeof raw !== "object") return v;
@@ -128,7 +236,11 @@ export function parseEnvironment(text: string | null | undefined): Vocabulary {
   if (isNum(raw["coast-width"]) && raw["coast-width"] >= 0) v.coastWidth = raw["coast-width"];
   if (Array.isArray(raw.abundance)) v.abundance = raw.abundance.filter((x: unknown) => typeof x === "string");
   if (raw.defaults && typeof raw.defaults === "object") for (const [k, d] of Object.entries(raw.defaults)) if (typeof d === "string" || isNum(d)) v.defaults[k] = d;
-  if (Array.isArray(raw.rules)) v.rules = raw.rules;
+  if (Array.isArray(raw.rules)) v.rules = readRules(raw.rules, v.errors);
+  else if (raw.rules !== undefined && raw.rules !== null) v.errors.push("rules should be a list");
+  if (raw.travel !== undefined && raw.travel !== null) v.travel = readTravel(raw.travel, v.errors);
+  if (typeof raw.describe === "string" && raw.describe.trim()) v.describe = raw.describe.trim();
+  if (raw.around && typeof raw.around === "object") for (const [k, r] of Object.entries(raw.around)) { if (isNum(r) && r >= 0) v.around[k] = r; else v.errors.push(`around: ${k} should be a distance`); }
   const attrs = raw.attributes && typeof raw.attributes === "object" ? raw.attributes : {};
   for (const [name, d] of Object.entries<any>(attrs)) {
     const type = d?.type === "number" ? "number" : "enum";
@@ -137,8 +249,13 @@ export function parseEnvironment(text: string | null | undefined): Vocabulary {
       name, type, parents: new Map(), values: [], multi: d?.multi === true, secret: d?.secret === true,
       inherit: typeof d?.inherit === "boolean" ? d.inherit : type === "enum",
       combine: asCombine(d?.combine) ?? (d?.multi === true ? "all" : type === "number" ? "max" : v.combineDefault),
-      unit: typeof d?.unit === "string" ? d.unit : undefined,
+      unit: typeof d?.unit === "string" ? d.unit : undefined, sources: [...VALUE_SOURCES],
     };
+    if (d?.sources !== undefined) {
+      const s = (Array.isArray(d.sources) ? d.sources : [d.sources]).map(String), wrong = s.find((x: string) => !(VALUE_SOURCES as readonly string[]).includes(x));
+      if (wrong !== undefined) v.errors.push(`${name}: sources: "${wrong}" isn't one of ${VALUE_SOURCES.join(", ")}`);
+      else def.sources = [...new Set(s)] as ValueSource[];
+    }
     if (d?.combine !== undefined && !asCombine(d.combine)) v.errors.push(`${name}: combine "${d.combine}" isn't one of ${COMBINE_RULES.join(", ")}`);
     if (Array.isArray(d?.range) && d.range.length === 2 && d.range.every(isNum)) def.range = [d.range[0], d.range[1]];
     if (type === "enum" && d?.values !== undefined) readTaxonomy(d.values, undefined, def.parents, def.values, v.errors, name);

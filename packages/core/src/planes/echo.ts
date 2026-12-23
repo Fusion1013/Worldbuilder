@@ -14,7 +14,7 @@ import { planeOfSpace } from "./planes.ts";
 
 export const REPLACES = "replaces";
 /** What an echo keeps when it doesn't say: land and water, no towns or borders. */
-export const ECHO_KEEPS = ["landmass", "island", "water-body", "river", "biome", "geology", "climate-zone", "landmark"];
+export const ECHO_KEEPS = ["landmass", "island", "water-body", "river", "biome", "geology", "climate-zone", "field", "landmark"];
 
 export interface Echo { space: string; of: string; keeps: (type: string) => boolean }
 

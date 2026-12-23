@@ -1,5 +1,5 @@
 import type L from "leaflet";
-import type { Affine, KnockOn, ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, ShapeIssue, SnapHit, Vault, VertexRef } from "@worldbuilder/core";
+import type { Affine, FieldOp, KnockOn, ArtDoc, Cursor, MapInfo, MultiPoly, Mutation, NoteRecord, PaintMode, Pt, RoadStyle, Shape, ShapeIssue, SnapHit, Vault, VertexRef } from "@worldbuilder/core";
 import type { View } from "../artdraw.ts";
 import type { LayerState } from "../MapView.tsx";
 
@@ -18,6 +18,8 @@ export type Tool =
   | { kind: "draw"; path: string; shape: "area" | "line" }
   | { kind: "edit-shape"; path?: string }
   | { kind: PaintToolKind }
+  /** Paint a field: elevation, rainfall… */
+  | { kind: "field-brush" }
   | { kind: "knife" }
   | { kind: "reshape" }
   | { kind: "subdivide"; path: string }
@@ -64,7 +66,9 @@ export interface ToolPointer { pt: Pt; px: L.Point; alt: boolean; shift: boolean
 /** Options and transient state of every tool, kept in one mutable object (see `refresh`). */
 export interface EditSession {
   // measure
-  measure: { pts: Pt[]; hover?: Pt; done: boolean };
+  measure: { pts: Pt[]; hover?: Pt; done: boolean; /** The way of travelling, for times. */ mode?: string; /** The points are a suggested route. */ suggested?: boolean };
+  /** Field brush: the field painted, what a stroke does, and the value under the pointer. */
+  field: { note: string | null; op: FieldOp; amount: number; mask: MaskKind; here: string };
   // pen
   draft: Pt[];
   hover: Pt | null;
@@ -78,6 +82,8 @@ export interface EditSession {
   xform: null | { path: string; kind: "move" | "rotate" | "scale"; start: Pt; startPx: L.Point; orig: Shape; center: Pt; preview: Shape | null; moved: boolean };
   // inspect: where the press started (a drag pans instead)
   inspectDown: L.Point | null;
+  /** The next click belongs to a drag that is over. */
+  inspectSkip: boolean;
   // art
   art: ArtState;
   // paint tools
@@ -148,9 +154,10 @@ export interface ArtState {
   drag: null | { kind: "item" | "image" | "image-scale"; start: Pt; orig: any; moved: boolean };
 }
 
+const savedMode = () => { try { return localStorage.getItem("wb.travel-mode") ?? undefined; } catch { return undefined; } };
 export function newSession(): EditSession {
   return {
-    measure: { pts: [], done: false }, draft: [], hover: null, editShape: null, editKey: "", vertexDrag: null, part: null, xform: null, inspectDown: null,
+    measure: { pts: [], done: false, mode: savedMode() }, field: { note: null, op: "raise", amount: 200, mask: "none", here: "" }, draft: [], hover: null, editShape: null, editKey: "", vertexDrag: null, part: null, xform: null, inspectDown: null, inspectSkip: false,
     paint: { size: 40, shape: "round", edge: "smooth", mode: "take", mask: "default", detail: "normal", pressure: true },
     stroke: null, preview: null, fillHover: null, snap: { on: true, sources: new Set(["layer", "coast"]), tolPx: 8 }, snapHit: null, lastPt: null,
     shared: null, otherVersions: false, versionChoice: new Map(), choiceAt: undefined, pending: null, eventOffer: null, regionOffer: null, liveIssues: [],
@@ -162,6 +169,9 @@ export function newSession(): EditSession {
     },
   };
 }
+
+/** What the inspector looks at: a point, a second one to compare it with, or an area. */
+export interface Inspected { at: Pt; note?: string; compare?: Pt; area?: MultiPoly }
 
 /** What a tool can see and do. Rebuilt every render; handlers always get the current one. */
 export interface ToolCtx {
@@ -196,8 +206,10 @@ export interface ToolCtx {
   saveArt: (next: ArtDoc, label: string) => Promise<boolean>;
   artPreview: (fn: ((g: CanvasRenderingContext2D, v: View) => void) | null) => void;
   // inspect
-  onInspect?: (x: { at: Pt; note?: string } | null) => void;
-  pin?: { space: string; at: Pt } | null;
+  onInspect?: (x: Inspected | null) => void;
+  pin?: ({ space: string } & Inspected) | null;
+  /** Show this attribute on the map (while its field is painted). */
+  showField?: (attr: string) => void;
   // paint
   /** The vault's version (caches of masks and snap targets go by it). */
   version: number;

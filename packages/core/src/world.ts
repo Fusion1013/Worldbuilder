@@ -24,6 +24,8 @@ export interface SpaceDef {
   /** y of the equator and the distance from it to a pole, for a rough latitude. */
   equator?: number;
   poleDistance?: number;
+  /** Where no landmass or water body says, a point is under water below this elevation (GEOGRAPHY.md §3.4). */
+  seaLevel?: number;
   /** The plane it is on, as a link target (PLANES.md §4.4). Spaces inside it are on the same one. */
   plane?: string;
   /** The space whose land it shows (PLANES.md §4.5), and the types it takes from there. */
@@ -91,6 +93,8 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
         else if (d.surface !== undefined) cfg.errors.push(`space "${name}": surface should be land or water`);
         if (typeof d.equator === "number" && Number.isFinite(d.equator)) def.equator = d.equator;
         if (typeof d["pole-distance"] === "number" && d["pole-distance"] > 0) def.poleDistance = d["pole-distance"];
+        if (typeof d["sea-level"] === "number" && Number.isFinite(d["sea-level"])) def.seaLevel = d["sea-level"];
+        else if (d["sea-level"] !== undefined) cfg.errors.push(`space "${name}": sea-level should be a number`);
         if (typeof d["echo-of"] === "string" && d["echo-of"].trim()) def.echoOf = d["echo-of"].trim();
         if (Array.isArray(d["echo-keeps"])) def.echoKeeps = d["echo-keeps"].filter((x: unknown): x is string => typeof x === "string" && !!x.trim()).map((x: string) => x.trim());
         else if (d["echo-keeps"] !== undefined) cfg.errors.push(`space "${name}": echo-keeps should be a list of types`);
@@ -138,7 +142,7 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
     const wrong = d.echoOf === d.name ? "can't echo itself" : d.parent ? "is inside another, so it can't be an echo" : raw.spaces[d.echoOf]?.["echo-of"] ? `echoes "${d.echoOf}", which is an echo itself` : undefined;
     if (wrong) { cfg.errors.push(`space "${d.name}" ${wrong}`); d.echoOf = undefined; continue; }
     if (of && d.units && d.units !== of.units) cfg.errors.push(`space "${d.name}" is measured in ${of.units ?? "the units"} of "${of.name}", which it echoes; its own units are ignored`);
-    if (of) Object.assign(d, { units: of.units, surface: d.surface ?? of.surface, equator: of.equator, poleDistance: of.poleDistance });
+    if (of) Object.assign(d, { units: of.units, surface: d.surface ?? of.surface, equator: of.equator, poleDistance: of.poleDistance, seaLevel: of.seaLevel });
     if (d.bounds) { cfg.errors.push(`space "${d.name}" has the bounds of "${d.echoOf}", which it echoes; its own are ignored`); d.bounds = undefined; }
   }
   return cfg;

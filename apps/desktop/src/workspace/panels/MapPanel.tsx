@@ -6,6 +6,7 @@ import { memo, useEffect, useMemo, useRef } from "react";
 import { AlignMenu, LAYOUTS, MAIN, OverlayBlend, PaneHeader, type PaneInfo, type PaneLayout, type PaneState, compareDates, othersOf, parentPaneOf, withLayout } from "../../MapPanes.tsx";
 import { LayersPanel, LinksPanel, RangesPanel } from "../../LayersPanel.tsx";
 import { RelationsLayer, RelationsPanel } from "../../relations/RelationsLayer.tsx";
+import { EnvironmentControl, EnvironmentLayer } from "../../geography/EnvironmentLayer.tsx";
 import { LanguagesControl, LanguagesLayer } from "../../language/LanguagesLayer.tsx";
 import { labelNames, LANGUAGES_LAYER, type LanguagesLayerState } from "../../language/layerState.ts";
 import { HinterlandOverlay } from "../../calc/HinterlandOverlay.tsx";
@@ -29,7 +30,7 @@ function useLabels(vault: Vault, version: number, s: LanguagesLayerState): ((n: 
 }
 
 const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docked?: boolean }) {
-  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, langLayer, setLangLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
+  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, envLayer, setEnvLayer, langLayer, setLangLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
   const alignFor = (me: PaneInfo) => {
     const parent = parentPaneOf(vault, paneInfos, me);
     if (!parent || previewing) return null;
@@ -56,6 +57,7 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
   const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
   // the Relations layer draws typed links itself, so the Links layer leaves them out
   const labelOf = useLabels(vault, version, langLayer);
+  const showField = (attr: string) => setEnvLayer({ ...envLayer, on: true, only: null, theme: { kind: "attr", attr } });
   const plainLinks = useMemo(() => (relLayer.on ? { ...links, properties: false } : links), [links, relLayer.on]);
     const x = paneInfos.find((y) => y.id === ps.id);
     if (!x) return null;
@@ -88,10 +90,11 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
             viewOnly={previewing} inspectOnly={previewing} editMode={editMode && !ps.locked} onEditMode={previewing || ps.locked ? undefined : setEditMode}
             editCursor={editCur} editPinned={editPin !== null || ps.own} onPinEdit={ps.own ? undefined : (on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)}
             locked={locked} ghost={ghost} active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
-            pin={inspect} highlight={highlight} onInspect={(q) => setInspect(q ? { space: x.space, ...q } : null)}
+            pin={inspect} highlight={highlight} onShowField={showField} onInspect={(q) => setInspect(q ? { space: x.space, ...q } : null)}
             ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
             onStatus={paneStatus} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length}
             paneId={ps.id} focused={isFocused && !floating} paneLocked={ps.locked} others={othersOf(vault, paneInfos, ps.id)} />
+          {envLayer.on && !floating && <EnvironmentLayer vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} cursor={x.cursor} state={envLayer} onChange={setEnvLayer} />}
           {langLayer.on && !floating && <LanguagesLayer vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} cursor={x.cursor} state={langLayer} onChange={setLangLayer} onOpenPane={() => reveal("languages", { focus: true })} />}
           {relLayer.on && !floating && <RelationsLayer vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} cursor={x.cursor} state={relLayer} selected={selected} match={match}
             onSelect={openNote} run={previewing || ps.locked ? undefined : run} onPlace={onPlace} toolActive={editMode || toolP.kind !== "none"} />}
@@ -117,7 +120,7 @@ function MapPanePanel({ paneId, setTitle }: { paneId: string; setTitle: (t: stri
 
 /** The map's own bar (UX review §1.1): what only the map uses, so it's in the Map panel, not the top bar. */
 const MapBar = memo(function MapBar() {
-  const { allMaps, battle, chain, goMap, goSpace, layers, layout, links, mapCursor, mapInfo, panes, ranges, relLayer, langLayer, setLangLayer, setExportOpen, setLayers, setLinks, setRelLayer, setPanes, setRanges, setWhere, space, spaces, typeCounts, vault, version } = useWs();
+  const { allMaps, battle, chain, goMap, goSpace, layers, layout, links, mapCursor, mapInfo, panes, ranges, relLayer, envLayer, setEnvLayer, langLayer, setLangLayer, setEnvironmentEditor, previewing, setExportOpen, setLayers, setLinks, setRelLayer, setPanes, setRanges, setWhere, space, spaces, typeCounts, vault, version } = useWs();
   return (
     <div className="map-bar" data-testid="map-bar">
       <label className="space-select">Map
@@ -167,6 +170,7 @@ const MapBar = memo(function MapBar() {
       <RangesPanel vault={vault} version={version} ranges={ranges} onChange={setRanges} />
       <LinksPanel links={links} onChange={setLinks} />
       <RelationsPanel vault={vault} version={version} cursor={mapCursor} state={relLayer} onChange={setRelLayer} />
+      <EnvironmentControl vault={vault} version={version} state={envLayer} onChange={setEnvLayer} onEdit={previewing ? undefined : () => setEnvironmentEditor(true)} />
       <LanguagesControl vault={vault} version={version} cursor={mapCursor} state={langLayer} onChange={setLangLayer} />
       {mapInfo && !battle && <button className="chip" onClick={() => setExportOpen(true)} title="Save this map as SVG or PNG, for the GM or for players" data-testid="export-map">Export map</button>}
     </div>
@@ -180,7 +184,7 @@ export const MapPanel = memo(function MapPanel({ id, setTitle }: PanelProps) {
 
 /** The first Map panel: the main map, with an overlay or inset pane over it. */
 const MainMap = memo(function MainMap() {
-  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, langLayer, setLangLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
+  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, envLayer, setEnvLayer, langLayer, setLangLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
   const alignFor = (me: PaneInfo) => {
     const parent = parentPaneOf(vault, paneInfos, me);
     if (!parent || previewing) return null;
@@ -207,6 +211,7 @@ const MainMap = memo(function MainMap() {
   const noTool = useMemo<Tool>(() => ({ kind: "none" }), []);
   // the Relations layer draws typed links itself, so the Links layer leaves them out
   const labelOf = useLabels(vault, version, langLayer);
+  const showField = (attr: string) => setEnvLayer({ ...envLayer, on: true, only: null, theme: { kind: "attr", attr } });
   const plainLinks = useMemo(() => (relLayer.on ? { ...links, properties: false } : links), [links, relLayer.on]);
   return (
     <div className="map-col with-bar">
@@ -237,12 +242,13 @@ const MainMap = memo(function MainMap() {
           editMode={editMode} onEditMode={previewing ? undefined : setEditMode} editCursor={editCursor} editPinned={editPin !== null}
           onPinEdit={(on) => setEditPin(on && mapCursor !== null ? Math.floor(mapCursor) : null)} locked={locked} ghost={ghost}
           active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
-          pin={inspect} highlight={highlight} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
+          pin={inspect} highlight={highlight} onShowField={showField} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
           ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
           onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash}
           extraTools={!previewing && <button className={hinterland.on ? "on" : ""} aria-pressed={hinterland.on} data-testid="tool-hinterland"
             title="Hinterland: the farmland, pasture and woodland a settlement needs, as rings on the map; click anywhere to try a town there"
             onClick={() => setHinterland({ ...hinterland, on: !hinterland.on, probe: null, fit: hinterland.on ? undefined : Date.now() })}>🌾 Hinterland</button>} />
+        {envLayer.on && <EnvironmentLayer vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} state={envLayer} onChange={setEnvLayer} />}
         {langLayer.on && <LanguagesLayer vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} state={langLayer} onChange={setLangLayer} onOpenPane={() => reveal("languages", { focus: true })} />}
         {relLayer.on && <RelationsLayer vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} state={relLayer} selected={selected} match={match}
           onSelect={openNote} run={previewing ? undefined : run} onPlace={onPlace} toolActive={editMode || tool.kind !== "none"} />}

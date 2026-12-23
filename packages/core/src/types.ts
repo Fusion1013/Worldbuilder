@@ -28,6 +28,8 @@ export interface FileService {
   write(path: VaultPath, text: string, expectHash?: string | null): Promise<WriteResult>;
   /** Atomic, unconditional write of a binary file (icon overrides and other assets). */
   writeBinary?(path: VaultPath, data: Uint8Array): Promise<WriteResult>;
+  /** The bytes of an attachment, where there is a quicker way than fetching `assetUrl`. */
+  readBinary?(path: VaultPath): Promise<Uint8Array>;
   /** Move to the vault's .trash folder (Obsidian's convention). Fails with "conflict" if the hash differs. */
   trash(path: VaultPath, expectHash?: string): Promise<WriteResult>;
   /** Changed paths (created, modified or deleted), already debounced by the implementation. */

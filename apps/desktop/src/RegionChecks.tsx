@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { relationProblems, type Cursor, type HistoryIssue, type Mutation, type Pt, type ShapeIssue, type Vault } from "@worldbuilder/core";
+import { environmentChecks, relationProblems, type Cursor, type HistoryIssue, type Mutation, type Pt, type ShapeIssue, type Vault } from "@worldbuilder/core";
 import { issueFixes, shapeIssueId } from "./editor/checks.ts";
 
 /** History warnings the user dismissed, per vault (they're hints, not errors). */
@@ -36,10 +36,12 @@ export function RegionChecks({ vault, version, cursor, run, onOpen, onClose, roo
   const [showDismissed, setShowDismissed] = useState(false);
   const history = vault.historyChecks();
   const relations = useMemo(() => relationProblems(vault), [vault, version]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [tab, setTab] = useState<"regions" | "history" | "shapes" | "relations" | "environment">(shapes.length ? "shapes" : issues.length || !history.filter((i) => !dismissed.has(issueId(i))).length ? "regions" : "history");
+  const environment = useMemo(() => (tab === "environment" ? environmentChecks(vault, space, cursor === null ? null : Math.floor(cursor)) : []), [tab, vault, version, space, cursor === null ? null : Math.floor(cursor)]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const shownEnvironment = environment.filter((i) => showDismissed || !dismissed.has(issueId(i)));
   const shownRelations = relations.filter((i) => showDismissed || !dismissed.has(issueId(i)));
   const left = (list: { note: HistoryIssue["note"]; kind: string; text: string }[]) => list.filter((i) => !dismissed.has(issueId(i))).length;
   const visible = history.filter((i) => showDismissed || !dismissed.has(issueId(i)));
-  const [tab, setTab] = useState<"regions" | "history" | "shapes" | "relations">(shapes.length ? "shapes" : issues.length || !history.filter((i) => !dismissed.has(issueId(i))).length ? "regions" : "history");
   const dismiss = (i: Parameters<typeof issueId>[0], on: boolean) => {
     const next = new Set(dismissed);
     if (on) next.add(issueId(i)); else next.delete(issueId(i));
@@ -68,6 +70,7 @@ export function RegionChecks({ vault, version, cursor, run, onOpen, onClose, roo
             <button role="tab" className={tab === "shapes" ? "on" : ""} onClick={() => setTab("shapes")} data-testid="checks-shapes-tab">Shapes ({shapes.length})</button>
             <button role="tab" className={tab === "history" ? "on" : ""} onClick={() => setTab("history")} data-testid="checks-history-tab">History ({history.filter((i) => !dismissed.has(issueId(i))).length})</button>
             <button role="tab" className={tab === "relations" ? "on" : ""} onClick={() => setTab("relations")} data-testid="checks-relations-tab">Relations ({left(relations)})</button>
+            <button role="tab" className={tab === "environment" ? "on" : ""} onClick={() => setTab("environment")} data-testid="checks-environment-tab">Environment{tab === "environment" ? ` (${left(environment)})` : ""}</button>
           </div>
           {(tab === "regions" || tab === "shapes") && <span className="muted">{when}</span>}<div className="spacer" />{onWorkbench && <button className="linkish" onClick={onWorkbench} title="Missing and unfinished notes" data-testid="checks-workbench">Workbench</button>}{!panel && <button className="icon" onClick={onClose} aria-label="Close">×</button>}</header>
         {tab === "shapes" && <>
@@ -84,6 +87,17 @@ export function RegionChecks({ vault, version, cursor, run, onOpen, onClose, roo
               ))}
             </div>
           ))}
+        </>}
+        {tab === "environment" && <>
+          <p className="muted">Things that don't fit the land: towns in the water, notes that say something else than the map does, plants and animals found nowhere or almost everywhere, journeys too fast for the ground they cross, encounter tables that can't be read. Hints: dismiss what you mean to keep.</p>
+          {shownEnvironment.length === 0 && <div className="empty" data-testid="environment-ok">Nothing on this map is at odds with the land.</div>}
+          {shownEnvironment.map((i) => (
+            <div key={issueId(i)} className={"check-row" + (dismissed.has(issueId(i)) ? " dismissed" : "")} data-testid="environment-row">
+              <button className="link" onClick={() => onOpen(i.note.path)}>{i.note.title}</button><span>{i.text}</span><div className="spacer" />
+              <button onClick={() => dismiss(i, !dismissed.has(issueId(i)))}>{dismissed.has(issueId(i)) ? "Restore" : "Dismiss"}</button>
+            </div>
+          ))}
+          {environment.length > left(environment) && <label className="chk"><input type="checkbox" checked={showDismissed} onChange={(e) => setShowDismissed(e.target.checked)} /> Show dismissed ({environment.length - left(environment)})</label>}
         </>}
         {tab === "relations" && <>
           <p className="muted">Families and relations that don't add up: children older than their parents or born after them, parents too young or too old, loops, links to notes that don't exist, secrets that another note gives away. A year counts as the whole year. They're hints: dismiss the ones that are intended. The ages allowed are set under <code>checks</code> in <code>_worldbuilder/relations.yaml</code>.</p>

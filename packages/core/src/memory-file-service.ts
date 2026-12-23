@@ -35,6 +35,7 @@ export class MemoryFileService implements FileService {
     this.notify([path]);
     return { ok: true, hash: fnv1a(String(data.length)) };
   }
+  async readBinary(path: VaultPath): Promise<Uint8Array> { const b = this.binaries.get(path); if (!b) throw new Error("can't be read"); return b; }
   async write(path: VaultPath, text: string, expectHash?: string | null): Promise<WriteResult> {
     const cur = this.files.get(path);
     if (expectHash !== undefined) {

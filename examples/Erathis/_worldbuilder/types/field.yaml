@@ -1,0 +1,8 @@
+name: Field
+icon: mountain
+color: "#7d8597"
+fields:
+  # the attribute it gives everywhere on the map: elevation, rainfall…
+  field: { type: text }
+  # a grayscale picture (range says what black and white stand for), or a field painted in the app
+  data: { type: text, temporal: step }

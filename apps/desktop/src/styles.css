@@ -1938,3 +1938,52 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .glyph-dot.on { fill: var(--accent); opacity: 1; }
 .rec-words { max-height: 52vh; overflow: auto; }
 .rec-words tr.faded { opacity: 0.5; }
+
+/* ---------- environment (GEOGRAPHY.md §9) ---------- */
+.env-legend { right: auto; left: 10px; bottom: auto; top: 124px; max-height: calc(100% - 214px); }
+.map-pane:has(.tool-rail) .env-legend { left: 62px; }
+.env-legend .linkish { text-align: left; }
+.env-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px #0008; }
+.env-picture { image-rendering: pixelated; }
+.measure-bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 84px; z-index: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #1b1f24ee; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; width: max-content; max-width: 80%; }
+.measure-bar .opt { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.num-in { width: 6em; }
+.env-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.env-row input { min-width: 0; }
+.env-words { margin: 2px 0 6px; line-height: 1.5; }
+.env-roll { padding: 5px 0; border-bottom: 1px solid var(--line); line-height: 1.45; }
+.env-roll .linkish { margin-left: 8px; }
+.env-roll.old { opacity: 0.65; font-size: 12px; }
+.env-compare { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.env-compare th { text-align: left; color: var(--muted); font-weight: 400; padding: 2px 6px 2px 0; }
+.env-compare td { padding: 2px 6px 2px 0; vertical-align: top; }
+.env-compare tr.differs td { font-weight: 600; color: #ffd166; }
+.env-area { display: flex; flex-direction: column; gap: 6px; }
+.env-shares { display: grid; grid-template-columns: 84px 1fr; gap: 6px; }
+.env-share { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.env-share .num { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.env-bar { flex: none; width: 60px; height: 7px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.env-bar i { display: block; height: 100%; background: #338ced; border-radius: 0 4px 4px 0; }
+.note-environment { display: flex; flex-direction: column; gap: 3px; }
+.note-environment h4 { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.env-main { display: flex; flex-direction: column; gap: 10px; overflow: auto; min-width: 0; }
+.env-main p { margin: 0; }
+.modal.env-editor .pick-row, .modal.env-editor .chk { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.env-editor .cal-side > span { display: contents; }
+.env-values { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.env-tree ul { list-style: none; margin: 0; padding-left: 16px; }
+.env-tree > ul { padding-left: 0; }
+.env-tree li { padding: 1px 0; }
+.env-tree .on { font-weight: 700; color: #ffd166; }
+.env-picked { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; position: sticky; top: 0; }
+.env-rule { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
+.env-rule .env-when { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.env-table { overflow-x: auto; }
+.env-table table { border-collapse: collapse; font-size: 12px; }
+.env-table th, .env-table td { border: 1px solid var(--line); padding: 2px 7px; text-align: left; white-space: nowrap; }
+.env-table th { color: var(--muted); font-weight: 400; }
+.env-preset { display: flex; gap: 10px; align-items: flex-start; }
+.env-file { flex: 1; min-height: 380px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; white-space: pre; resize: none; }
+.range-card { margin: 8px 0; max-width: 420px; }
+.range-card svg { width: 100%; max-height: 340px; border-radius: 6px; border: 1px solid var(--line); display: block; }
+.range-card figcaption { font-size: 12.5px; margin-top: 4px; }

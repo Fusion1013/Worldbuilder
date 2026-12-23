@@ -3,6 +3,7 @@
  * as they stand at the time cursor. Cells edit the note's frontmatter in place.
  */
 import { useEffect, useMemo, useState } from "react";
+import { noteHere } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { textToValue, valueToText } from "./PropertiesForm.tsx";
@@ -31,7 +32,9 @@ const plainText = (s: string) => s.replace(INLINE_LINK, (_m, t: string, a?: stri
 /** How a value reads in a cell, for sorting and CSV. */
 const cellText = (v: unknown) => linkName(v) ?? plainText(valueToText(v));
 
-type Col = { key: string; field?: FieldDef };
+/** Read-only columns: an attribute of the environment where the note is. */
+const HERE = "here:";
+type Col = { key: string; field?: FieldDef; here?: string };
 
 export function TableView(p: Props) {
   const { vault, cursor } = p;
@@ -75,11 +78,14 @@ export function TableView(p: Props) {
       if (!seen.has(base) && !TECHNICAL.has(base)) extra.set(base, (extra.get(base) ?? 0) + 1);
     }
     for (const [k] of [...extra].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) cols.push({ key: k, field: vault.schemas.field(type, k) });
+    if (rows.some((n) => vault.time.placeAt(n, cursor) || vault.shapeAt(n, cursor))) for (const a of vault.environment.attributes.values()) cols.push({ key: HERE + a.name, here: a.name });
     return cols;
   }, [vault, p.version, type, rows]);
-  const cols = allCols.filter((c) => !hidden.has(c.key));
+  // environment columns start hidden: they are kept as shown ones, with a + before their key
+  const isShown = (c: Col) => (c.here ? hidden.has("+" + c.key) : !hidden.has(c.key));
+  const cols = allCols.filter(isShown);
 
-  const cell = (n: NoteRecord, key: string) => vault.time.valueAt(n, key, cursor);
+  const cell = (n: NoteRecord, key: string) => (key.startsWith(HERE) ? noteHere(vault, n, key.slice(HERE.length), cursor)?.value : vault.time.valueAt(n, key, cursor));
   const sorted = useMemo(() => {
     const k = sort.key;
     const val = (n: NoteRecord): string | number => {
@@ -128,7 +134,7 @@ export function TableView(p: Props) {
 
   const exportCsv = () => {
     const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-    const head = ["title", ...cols.map((c) => c.key)];
+    const head = ["title", ...cols.map((c) => c.here ?? c.key)];
     const lines = [head.map(q).join(",")];
     for (const n of sorted) lines.push([n.title, ...cols.map((c) => { return cellText(cell(n, c.key)); })].map(q).join(","));
     const url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
@@ -138,7 +144,7 @@ export function TableView(p: Props) {
   };
 
   const head = (key: string, label: string, f?: FieldDef) => (
-    <th key={key || "_title"} onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : 1 }))} title={f ? `${f.type}${f.relation ? ` (${f.relation})` : ""}${f.temporal ? ", changes over time" : ""}` : "not in the schema"}
+    <th key={key || "_title"} onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : 1 }))} title={f ? `${f.type}${f.relation ? ` (${f.relation})` : ""}${f.temporal ? ", changes over time" : ""}` : key.startsWith(HERE) ? "The environment where the note is; read-only" : "not in the schema"}
       aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"} className={f ? "" : "extra"}>
       {label}{f?.secret && <span className="gm">GM</span>}{sort.key === key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
     </th>
@@ -158,7 +164,7 @@ export function TableView(p: Props) {
           <summary>Columns ({cols.length}/{allCols.length})</summary>
           <div className="popover">
             {allCols.map((c) => (
-              <label key={c.key} className="chk"><input type="checkbox" checked={!hidden.has(c.key)} onChange={() => setHidden((h) => { const x = new Set(h); if (x.has(c.key)) x.delete(c.key); else x.add(c.key); return x; })} /> {c.key}{!c.field && <span className="muted"> (not in schema)</span>}</label>
+              <label key={c.key} className="chk"><input type="checkbox" checked={isShown(c)} onChange={() => setHidden((h) => { const x = new Set(h), k = c.here ? "+" + c.key : c.key; if (x.has(k)) x.delete(k); else x.add(k); return x; })} /> {c.here ? `${c.here} (where it is)` : c.key}{!c.field && !c.here && <span className="muted"> (not in schema)</span>}</label>
             ))}
           </div>
         </details>
@@ -166,7 +172,7 @@ export function TableView(p: Props) {
       </div>
       <div className="table-scroll">
         <table className="notes-table">
-          <thead><tr>{head("", "Name")}{cols.map((c) => head(c.key, c.key, c.field))}</tr></thead>
+          <thead><tr>{head("", "Name")}{cols.map((c) => head(c.key, c.here ? `${c.here} here` : c.key, c.field))}</tr></thead>
           <tbody>
             {sorted.map((n) => {
               const absent = cursor !== null && !vault.time.exists(n, cursor);
@@ -175,7 +181,7 @@ export function TableView(p: Props) {
                   <td className="name"><button className="linkish" onClick={() => p.onSelect(n.path)}>{n.title}</button></td>
                   {cols.map((c) => {
                     const v = cell(n, c.key);
-                    const eff = vault.time.effectiveKey(n, c.key, cursor);
+                    const eff = c.here ? undefined : vault.time.effectiveKey(n, c.key, cursor);
                     const dated = !!eff && isDatedKey(eff);
                     const isEd = editing?.path === n.path && editing.key === c.key;
                     if (isEd) return (
@@ -188,10 +194,10 @@ export function TableView(p: Props) {
                     );
                     const l = linkName(v);
                     const lp = l ? vault.resolve(l) : undefined;
-                    const editable = !readOnly && !dated && !Array.isArray(v) && (v === undefined || v === null || typeof v !== "object");
+                    const editable = !readOnly && !c.here && !dated && !Array.isArray(v) && (v === undefined || v === null || typeof v !== "object");
                     return (
                       <td key={c.key} className={(dated ? "dated " : "") + (typeof v === "number" ? "num" : "")}
-                        title={dated ? `${eff}: a dated value. Edit its dates in the note panel.` : editable ? "Double-click to edit" : undefined}
+                        title={c.here ? "From the environment where the note is" : dated ? `${eff}: a dated value. Edit its dates in the note panel.` : editable ? "Double-click to edit" : undefined}
                         onDoubleClick={() => editable && setEditing({ path: n.path, key: c.key, text: l && c.field?.type === "link" ? l : valueToText(n.data[c.key]) })}>
                         {lp ? <button className="linkish" onClick={() => p.onSelect(lp)}>{vault.get(lp)!.title}</button>
                           : Array.isArray(v) ? v.map((x, i) => { const xl = linkName(x), xp = xl ? vault.resolve(xl) : undefined; return <span key={i} className="cell-item">{xp ? <button className="linkish" onClick={() => p.onSelect(xp)}>{vault.get(xp)!.title}</button> : xl ?? richText(valueToText(x))}</span>; })

@@ -34,6 +34,8 @@ export interface DvContext {
   resolve(target: string): VaultPath | undefined;
   get(path: VaultPath): NoteRecord | undefined;
   backlinks(path: VaultPath): NoteRecord[];
+  /** `wb.here(row, "biome")`: an attribute where the row's note is. Only in Worldbuilder. */
+  here?(path: VaultPath, attr: string): string | number | string[] | undefined;
 }
 
 // ---------- lexer ----------
@@ -152,7 +154,9 @@ function parseQuery(src: string): Query {
   const postfix = (): Expr => {
     let e = primary();
     for (;;) {
-      if (op(".")) { i++; const n = toks[i++]; if (!n || (n.k !== "id" && n.k !== "kw")) fail("expected a field name after ."); e = { t: "member", obj: e, name: n!.v }; }
+      if (op(".")) { i++; const n = toks[i++]; if (!n || (n.k !== "id" && n.k !== "kw")) fail("expected a field name after .");
+        if (n!.v === "here" && e.t === "field" && e.name === "wb" && op("(")) { i++; const args: Expr[] = []; while (!op(")")) { args.push(expr()); if (op(",")) i++; else break; } expect(")"); e = { t: "call", fn: "wb.here", args }; continue; }
+        e = { t: "member", obj: e, name: n!.v }; }
       else if (op("[")) { i++; const idx = expr(); expect("]"); e = { t: "index", obj: e, idx }; }
       else return e;
     }
@@ -459,7 +463,9 @@ function execute(q: Query, ctx: DvContext, self?: NoteRecord): DvResult {
         }
         return null;
       }
-      case "call": return call(e.fn, e.args.map((x) => evalE(x, r)));
+      case "call":
+        if (e.fn === "wb.here") { const a = e.args.length > 1 ? evalE(e.args[1], r) : null; return typeof a === "string" ? ctx.here?.(r.page.n.path, a) ?? null : null; }
+        return call(e.fn, e.args.map((x) => evalE(x, r)));
     }
   };
 

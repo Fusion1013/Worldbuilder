@@ -1,10 +1,11 @@
 import { Fragment, useMemo, useState } from "react";
 import {
   cellLabel, formatArea, formatLength, gridCell, historyHere, localityQueryParts, matchHere, nearbyNotes, typicalWeather, nearestPlace, isPortal, portalState, valuePath,
-  languageIndex, languageProfile, type AttrSource, type AttrValue, type Cursor, type DistMatch, type GridKind, type Pt, type Vault,
+  languageIndex, languageProfile, type AttrSource, type AttrValue, type Cursor, type MapInfo, type Mutation, type DistMatch, type GridKind, type Pt, type Vault,
 } from "@worldbuilder/core";
 import { PlaceLanguages } from "./language/PlaceLanguages.tsx";
 import { SpokenHere } from "./language/Spoken.tsx";
+import { ComparePanel, DescribeBox, EncounterBox, HexBox } from "./geography/Inspect.tsx";
 import { colorOf } from "./mapstyle.ts";
 import { bleedText, portalLeads, portalText, StateMark } from "./planes/Portals.tsx";
 
@@ -37,9 +38,14 @@ interface Props {
   pick?: { path: string; key: string } | null;
   onAddClause?: (path: string, key: string, clause: string) => void;
   onCancelPick?: () => void;
+  /** The second point of a comparison. */
+  compare?: Pt;
+  map?: MapInfo;
+  /** Write to the vault (not for players). */
+  run?: (label: string, ms: Mutation[]) => Promise<boolean>;
 }
 
-type SectionId = "place" | "land" | "languages" | "life" | "resources" | "hazards" | "nearby" | "history" | "query";
+type SectionId = "place" | "land" | "languages" | "life" | "resources" | "hazards" | "nearby" | "history" | "query" | "hex" | "encounters" | "describe";
 const FOUND_SECTIONS: { id: SectionId; label: string }[] = [{ id: "life", label: "Life" }, { id: "resources", label: "Resources" }, { id: "hazards", label: "Hazards" }];
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -67,7 +73,7 @@ export function LocalityPanel(p: Props) {
   const weather = useMemo(() => typicalWeather(vault, loc), [vault, p.version, loc]);
   const parts = useMemo(() => localityQueryParts(vault, loc), [vault, p.version, loc]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const [open, setOpenRaw] = useState<Record<SectionId, boolean>>(() => ({ place: true, land: true, languages: true, life: true, resources: true, hazards: true, nearby: true, history: true, query: false, ...store.get(`wb.locality:${p.root}`, {}) }));
+  const [open, setOpenRaw] = useState<Record<SectionId, boolean>>(() => ({ place: true, land: true, languages: true, life: true, resources: true, hazards: true, nearby: true, history: true, query: false, hex: true, encounters: true, describe: false, ...store.get(`wb.locality:${p.root}`, {}) }));
   const toggle = (s: SectionId) => { const next = { ...open, [s]: !open[s] }; setOpenRaw(next); store.set(`wb.locality:${p.root}`, next); };
   const [showUnknown, setShowUnknown] = useState(false);
 
@@ -91,8 +97,8 @@ export function LocalityPanel(p: Props) {
 
   const sourceText = (s: AttrSource): string => s.kind === "zone" ? title(s.note) + (s.key.startsWith("env-") ? ` (${s.key})` : "") + (s.season ? `, in ${s.season}` : "")
     : s.kind === "parent" ? `${sourceText(s.from)}, on the ${vault.maps(s.space)[0]?.title ?? s.space} map`
-    : s.kind === "default" ? "world default" : s.what;
-  const sourceNote = (s: AttrSource): string | null => s.kind === "zone" ? s.note : s.kind === "parent" ? sourceNote(s.from) : null;
+    : s.kind === "default" ? "world default" : s.kind === "field" ? title(s.note) : s.kind === "rule" ? `rule: ${s.name}` : s.what;
+  const sourceNote = (s: AttrSource): string | null => s.kind === "zone" || s.kind === "field" ? s.note : s.kind === "parent" ? sourceNote(s.from) : null;
   const fmtValue = (attr: string, v: AttrValue["value"]) => {
     const def = voc.attributes.get(attr);
     if (typeof v === "number") return `${Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1)}${def?.unit ? " " + def.unit : ""}`;
@@ -156,6 +162,8 @@ export function LocalityPanel(p: Props) {
         {near && near.distance === 0 && marker?.path !== near.note && <div>At {link(near.note)}</div>}
         <div className="muted">{cursor === null ? "Timeless: every zone counts" : fmtDay(cursor)}{loc.season && <span data-testid="loc-season"> · {loc.season.name}</span>}{vault.player ? " · as players know it" : ""}</div>
       </div>
+
+      {p.compare && <ComparePanel vault={vault} version={p.version} space={space} a={at} b={p.compare} cursor={cursor} onOpen={p.onOpen} />}
 
       {section("place", "Place", undefined, <>
         {outer.length === 0 && !lm && !loc.water && <div className="muted">Not inside any region.</div>}
@@ -224,6 +232,10 @@ export function LocalityPanel(p: Props) {
         </>)}</Fragment>;
       })}
 
+      {p.map && cell && section("hex", `${p.map.grid === "square" ? "Square" : "Hex"} ${cell}`, undefined, <HexBox vault={vault} version={p.version} space={space} map={p.map} at={at} cursor={cursor} run={p.run} onOpen={p.onOpen} onStatus={p.onStatus} />)}
+
+      {p.run && !vault.player && section("encounters", "Encounter", undefined, <EncounterBox vault={vault} version={p.version} l={loc} cursor={cursor} root={p.root} run={p.run} onOpen={p.onOpen} onStatus={p.onStatus} />)}
+
       {section("nearby", "Nearby", nearby.length, <>
         {nearby.length === 0 && <div className="muted">Nothing within {len(p.radius)}.</div>}
         {nearby.map((x) => <div key={x.note} className="loc-near">{link(x.note)} <span className="muted">{x.distance < 1e-6 ? "here" : `${len(x.distance)} ${x.direction}`}</span>{(() => { const n = vault.get(x.note); return n && isPortal(vault, n) ? <div className="muted" data-testid="loc-portal"><StateMark state={portalState(vault, n, cursor)} /> {portalLeads(vault, n, cursor)} · {portalText(vault, n, cursor)}{(() => { const b = bleedText(vault, n, cursor); return b ? ` · ${b}` : ""; })()}</div> : null; })()}</div>)}
@@ -250,6 +262,8 @@ export function LocalityPanel(p: Props) {
         ))}
         {hist.events.length === 0 && hist.battlefields.length === 0 && ownership.length === 0 && <div className="muted">Nothing recorded within {len(p.radius)}.</div>}
       </>)}
+
+      {section("describe", "Describe this place", undefined, <DescribeBox vault={vault} version={p.version} l={loc} self={p.note} onStatus={p.onStatus} />)}
 
       {(() => {
         const on = (id: string, def: boolean) => picked[id] ?? def;

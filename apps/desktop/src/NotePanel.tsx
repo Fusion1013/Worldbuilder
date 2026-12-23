@@ -9,6 +9,7 @@ import type { Tool } from "./MapEditor.tsx";
 import { newVersionMutations } from "./shapeedit.ts";
 import { ExpectedLine } from "./workbench/ExpectedLine.tsx";
 import { FoundLine } from "./workbench/Found.tsx";
+import { NoteEnvironment } from "./geography/NoteEnvironment.tsx";
 import { NoteInfluences } from "./almanac/Influences.tsx";
 import { NoteSpeaks } from "./language/People.tsx";
 import { HandoutDialog, NoteScript } from "./language/Script.tsx";
@@ -227,6 +228,7 @@ export function NotePanel(p: Props) {
           ))}
         </section>
       )}
+      <NoteEnvironment vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />
       {!only && <NoteInfluences vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} />}
       {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} onShowRings={p.onShowRings} onOpen={p.onOpen} />}
       {canShape && (

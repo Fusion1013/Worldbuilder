@@ -6,6 +6,8 @@ import { BAD_NAME, useEscape } from "./util.ts";
 
 export interface NewNoteRequest {
   space?: string; x?: number; y?: number;
+  /** Start the text with what the place is like, when the type has no template. */
+  describe?: boolean;
   /** Suggested type and folder (the timeline passes its lane's type). */
   type?: string; folder?: string;
   /** Extra properties, e.g. fc-date and fc-end from a drag on the timeline. */

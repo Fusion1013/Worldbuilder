@@ -8,7 +8,7 @@ import type { EditorView } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import {
-  fillTemplate, insertAt, insertBlock, insertDataview, insertExternalLink, insertFootnote, insertRule, insertTable,
+  describePlace, fillTemplate, placeVars, insertAt, insertBlock, insertDataview, insertExternalLink, insertFootnote, insertRule, insertTable,
   setBlock, splitNote, toggleInline, toggleWikiLink, wrapCallout, wrapCodeBlock, wrapSecret, type Vault,
 } from "@worldbuilder/core";
 import type { Transform } from "./formatting.ts";
@@ -67,13 +67,15 @@ export function insertEntries({ vault, path, worldDate }: InsertEnv): InsertEntr
   add({ id: "link", label: "External link", section: "Insert", keywords: "url web", detail: "Ctrl+Shift+K", f: insertExternalLink });
   add({ id: "footnote", label: "Footnote", section: "Insert", detail: "[^1]", f: insertFootnote });
   add({ id: "dataview", label: "Dataview query", section: "Insert", keywords: "query", detail: "```dataview", f: insertDataview });
+  add({ id: "wb-range", label: "Range map", section: "Insert", keywords: "where found map distribution", detail: "```wb-range", f: (t, a, b) => insertBlock(t, a, b, "```wb-range\nnote: [[" + (vault.get(path)?.title ?? "") + "]]\n```") });
   if (worldDate) add({ id: "date", label: "World date", section: "Insert", keywords: "today calendar time", detail: worldDate, f: (_t, a, b) => insertAt(a, b, worldDate) });
 
   const note = vault.get(path);
+  const place = note && vault.time.placeAt(note, vault.present()), here = place ? { ...placeVars(vault, vault.locality(place.space ?? vault.defaultSpace, [place.x, place.y], vault.present()), { self: path }), describe: describePlace(vault, vault.locality(place.space ?? vault.defaultSpace, [place.x, place.y], vault.present()), { self: path }) } : {};
   const folder = vault.templatesFolder.replace(/\/+$/, "") + "/";
   for (const n of [...vault.notes.values()].filter((x) => x.path.startsWith(folder)).sort((x, y) => x.title.localeCompare(y.title))) {
     add({ id: "tpl:" + n.path, label: `Template: ${n.title}`, section: "Templates", keywords: "template", f: (t, a, b) => {
-      const body = fillTemplate(splitNote(n.text).body, { title: note?.title ?? "", date: new Date().toISOString().slice(0, 10), "world-date": worldDate ?? "" });
+      const body = fillTemplate(splitNote(n.text).body, { title: note?.title ?? "", date: new Date().toISOString().slice(0, 10), "world-date": worldDate ?? "", ...here });
       return insertBlock(t, a, b, body.replace(/^\n+|\n+$/g, ""));
     } });
   }

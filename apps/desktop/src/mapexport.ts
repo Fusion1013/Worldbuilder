@@ -4,6 +4,7 @@
  * and routes, a war's control areas, and the places with their names. PNG is the same SVG drawn
  * onto a canvas. Built from a player vault, it has nothing in it players shouldn't see.
  */
+import type { ThemeKey } from "@worldbuilder/core";
 import { bleedZones, isPlane, labelPoint, placeLabel, portalEndsOn, stateAt, type Box, type Cursor, type LabelNames, type Line, type MapInfo, type MultiPoly, type Pt, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { sideColor } from "./battle/common.ts";
@@ -22,6 +23,8 @@ export interface MapExportOpts {
   legend?: boolean;
   /** Whose place names; default: the notes' titles. */
   names?: LabelNames;
+  /** The Environment layer: a picture of it as a data URL, where it lies, its contour lines and its key. */
+  theme?: { href: string; box: Box; opacity: number; lines: Pt[][]; key: ThemeKey };
   /** Images inlined as data URLs, by vault path (an SVG file can't load anything else). */
   images: Map<string, string>;
 }
@@ -133,6 +136,11 @@ export function mapSvg(o: MapExportOpts): string {
   }
 
   if (map.echoOf) out.push(`</g>`);
+  if (o.theme) {
+    const t = o.theme;
+    out.push(`<image href="${t.href}" x="${X(t.box[0][0])}" y="${Y(t.box[0][1])}" width="${f1((t.box[1][0] - t.box[0][0]) * k)}" height="${f1((t.box[1][1] - t.box[0][1]) * k)}" preserveAspectRatio="none" opacity="${t.opacity}" style="image-rendering:pixelated"/>`);
+    for (const l of t.lines) out.push(`<path d="${lineOf(l)}" fill="none" stroke="#101418" stroke-width="0.8" stroke-opacity="0.6"/>`);
+  }
   // the shapes of notes: regions, routes, rivers that are notes
   for (const { n, s } of shapes) {
     const c = colorOf(vault, n.type);
@@ -193,6 +201,13 @@ export function mapSvg(o: MapExportOpts): string {
     const h = 16 + rows.length * 18;
     out.push(`<g transform="translate(14 ${H - h - 14})"><rect width="150" height="${h}" rx="4" fill="#fbf6ea" fill-opacity="0.92" stroke="#7a6a4f"/>`);
     rows.forEach(([t], i) => out.push(`<circle cx="16" cy="${16 + i * 18}" r="5" fill="${esc(colorOf(vault, t))}" stroke="#2b2418"/><text x="28" y="${20 + i * 18}" font-size="12" fill="#2b2418">${esc(t)}</text>`));
+    out.push(`</g>`);
+  }
+  if (o.legend && o.theme) {
+    const t = o.theme.key, whole = (t.hi ?? 0) - (t.lo ?? 0) > 20, num = (v: number) => (whole ? Math.round(v) : Math.round(v * 100) / 100).toLocaleString("en"), rows = t.rows?.slice(0, 20).map((r) => [r.color, r.label]) ?? [...(t.classes ?? [])].reverse().map((c) => [c.color, `${num(c.from)} – ${num(c.to)}`]);
+    const h = 34 + rows.length * 18, w = Math.max(150, ...rows.map((r) => r[1].length * 7 + 48), (t.title.length + (t.unit?.length ?? 0)) * 8 + 40);
+    out.push(`<g transform="translate(${W - w - 14} 14)"><rect width="${w}" height="${h}" rx="4" fill="#fbf6ea" fill-opacity="0.92" stroke="#7a6a4f"/><text x="12" y="20" font-size="13" font-weight="bold" fill="#2b2418">${esc(t.title + (t.unit ? ` (${t.unit})` : ""))}</text>`);
+    rows.forEach(([c, label], i) => out.push(`<rect x="12" y="${30 + i * 18}" width="12" height="12" fill="${c}" stroke="#2b2418" stroke-width="0.5"/><text x="32" y="${40 + i * 18}" font-size="12" fill="#2b2418">${esc(label)}</text>`));
     out.push(`</g>`);
   }
   out.push(`</svg>`);

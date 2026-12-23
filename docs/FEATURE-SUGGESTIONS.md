@@ -27,7 +27,7 @@ The first five to build:
 |---|---|---|
 | Vault, notes, types, undo | Built | No link-safe rename in the Explorer, no command palette ([UX-REVIEW.md](UX-REVIEW.md) §3.1, §1.5) |
 | Maps and map editor | Built (phases 2, 4, 8) | Flat only, no globe or projections |
-| Geography | Phases 7a and 7b built | 7c (fields, rules, thematic layers) and 7d (encounters, seasons, travel) not built |
+| Geography | Phases 7a to 7d built | Hover preview, several pins, recorded sightings; Avasar has its equator and two climate rules, but no fields yet |
 | Time and history | Built (phase 3) | Chronicle, recurring events, relative dates ([HISTORY-UX.md](HISTORY-UX.md) §6, §4.3, §3.4) |
 | Battles and scenarios | Built (phase 5) | Video export |
 | Players and secrets | Built (phase 6) | Player website, fog of war |
@@ -70,7 +70,7 @@ Size: **M** is one or two phases, **L** three or more. Value is for Avasar speci
 | 3 | Sky, seasons and almanac | High | M–L | Seasons designed, rest new |
 | 4 | Planes and portals | High | L | C0 to C6 built ([PLANES.md](PLANES.md)) |
 | 5 | Languages | High | L | Designed |
-| 6 | Finish geography (7c, 7d) | Medium–high | L | Designed |
+| 6 | Finish geography (7c, 7d) | Medium–high | L | Built |
 | 7 | Goods, trade and economy | Medium–high | L | Partly built (grain only) |
 | 8 | Institutions, offices and laws | Medium–high | M | New |
 | 9 | Chronicle and history gaps | Medium | M | Chronicle designed, rest new |
@@ -162,6 +162,8 @@ Size: **M** is one or two phases, **L** three or more. Value is for Avasar speci
 
 ### 6. Finish geography (7c and 7d)
 
+*Built: see [PHASE7C.md](PHASE7C.md) and [PHASE7D.md](PHASE7D.md). Avasar's equator is set at y = -2400; So'Dar's snow is magic.*
+
 Designed in [GEOGRAPHY.md](GEOGRAPHY.md) §11. For Avasar, the order could be: thematic layers and data coverage, then terrain-aware travel, then climate fields and rules, then encounters. Only two biome zones exist today, so a way to get plausible climate and biomes from latitude and elevation would save much hand work. That needs a decision on where the equator lies.
 
 ### 7. Goods, trade and economy
@@ -251,7 +253,7 @@ Designed in DESIGN.md §10.4: a static, secrets-free export with maps and timeli
 | 4 | Languages L1 and L2 | Names are needed for every new note |
 | 5 | Planes and portals | Uses the sky model for opening conditions |
 | 6 | Offices, chronicle, goods as links | Independent of each other, any order |
-| 7 | Geography 7c and 7d, globe | The equator decision comes first |
+| 7 | Geography 7c and 7d (built), globe | The equator is settled |
 
 The quick wins in [UX-REVIEW.md](UX-REVIEW.md) §11 are not repeated here, but the command palette and link-safe rename help every feature above and could go in between.
 

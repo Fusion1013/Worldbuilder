@@ -15,6 +15,9 @@
  *     shapes) are computed as polygons; the rest are sampled on a grid, but only inside the
  *     region the exact parts allow. The two agree up to the sampling step near borders.
  *
+ * `latitude`, `abs(latitude)` and `coast-distance` compare with a number, and `cell in (0412, 0413)`
+ * names cells of the map's grid. What a field or a rule gives can only be sampled.
+ *
  * `season` and `month` ask about the time of year, not the place. With no date set they hold where
  * the whole query holds at *some* time of year: each time of year is tried on its own, so
  * `season = summer and season = winter` still holds nowhere.
@@ -27,11 +30,15 @@ import { closestWord as closest, compileQuery, KEYWORDS, lex, parseBoolean, Quer
 import { METRES, bufferLines, bufferShape, difference, inShape, intersection, shapeArea, strokeArea, union, type Line, type MultiPoly, type Pt, type Shape } from "./geometry.ts";
 import { yearPointAt, yearPointId, yearPoints, type YearPoint } from "./almanac/seasons.ts";
 import { compareValues, isAValue, knownValue, suggestValue } from "./environment.ts";
-import { atTimeOfYear, entryValues, resolveLocality, seasonalAttrs, shapeDist, zoneIndex, type Locality, type ZoneEntry } from "./locality.ts";
+import { atTimeOfYear, ELEVATION, entryValues, resolveLocality, seasonalAttrs, shapeDist, zoneIndex, type Locality, type ZoneEntry } from "./locality.ts";
 import type { Cursor } from "./time.ts";
 import type { NoteRecord, VaultPath } from "./types.ts";
 import type { Vault } from "./vault.ts";
 import { planeOfSpace } from "./planes/planes.ts";
+import { fieldEntries } from "./geography/fields.ts";
+import { ruleAttrs, timedRuleAttrs } from "./geography/rules.ts";
+import { cellAt, cellOf, gridOf, cellName } from "./geography/hex.ts";
+import { cellRing } from "./edit/lines.ts";
 
 // ---------- evaluation contexts ----------
 
@@ -105,7 +112,7 @@ function universeOf(vault: Vault, space: string, t: Cursor): MultiPoly | null {
 export function regionCtx(vault: Vault, space: string, t: Cursor, step?: number, when?: YearPoint): RegionCtx {
   const universe = universeOf(vault, space, t);
   const b = universe ? polysBox(universe) : null;
-  return { vault, space, t, when, universe, step: step ?? (b ? Math.max(b[2] - b[0], b[3] - b[1]) / 256 : 1), memo: new Map(), sampled: false };
+  return { vault, space, t, when, universe, step: step ?? (b ? Math.max(b[2] - b[0], b[3] - b[1]) / 256 : 1), memo: memoFor(vault, space, t, when), sampled: false };
 }
 
 /** At most this many points per sampled part; the step grows to stay under it. */
@@ -193,6 +200,10 @@ function paintBound(zones: Painted[], base: boolean): MultiPoly | null {
 }
 const bySpecific = (a: ZoneEntry, b: ZoneEntry) => a.area - b.area || b.priority - a.priority || a.n.title.localeCompare(b.n.title);
 const nested = (ec: RegionCtx) => !!ec.vault.spaceDef(ec.space).parent;
+/** Does something besides zones and the default have a say about this attribute here? Then it has to be sampled. */
+const fed = (ec: RegionCtx, attr: string) => ruleAttrs(ec.vault).has(attr) || fieldEntries(ec.vault, ec.space, ec.t).some((f) => f.attr === attr);
+/** Is it the height of the ground that tells land from water, where nothing drawn does? */
+const byHeight = (ec: RegionCtx) => ec.vault.spaceDef(ec.space).seaLevel !== undefined && (fed(ec, ELEVATION) || zoneIndex(ec.vault, ec.space, ec.t).zones.some((z) => z.provides.some((p) => p.attr === ELEVATION)));
 
 // ---------- units ----------
 
@@ -206,12 +217,12 @@ function toSpaceUnits(vault: Vault, space: string, d: { v: number; unit?: string
 // ---------- compiling ----------
 
 const FLAGS = ["land", "water", "sea", "lake", "coast", "island", "mainland", "river", "road"];
-const LATER: Record<string, string> = {
-  cell: "cell terms aren't supported yet; use within [[…]] or a zone",
-};
 const TIME_WORDS = new Set(["active", "between", "during", "before", "after", "recurring", "occurring", "influenced"]);
 
 const compiledCache = new WeakMap<Vault, { version: number; map: Map<string, WhereQuery> }>();
+
+/** Compile everything anew (the rules turned out to depend on the time of year). */
+export const forgetWhere = (vault: Vault) => { compiledCache.delete(vault); };
 
 /** Compile a where-query against the vault's vocabulary and notes (cached per vault version). */
 export function compileWhere(src: string, vault: Vault): WhereQuery {
@@ -275,7 +286,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     attrs.add(attr);
     const def = voc.attributes.get(attr);
     const bySeason = seasonalAttrs(vault).has(attr);
-    if (bySeason) timed.push((w) => `${w.north?.name}|${w.south?.name}`);
+    if (bySeason) timed.push(timedRuleAttrs(vault).has(attr) ? yearPointId : (w) => `${w.north?.name}|${w.south?.name}`);
     /** The seasons a zone is in: two when the equator runs through it and they differ. */
     const seasonsOf = (ec: RegionCtx, z: ZoneEntry): (string | undefined)[] => {
       const w = !bySeason ? undefined : ec.when ?? (ec.t === null ? undefined : yearPointAt(vault.calendars.default, ec.t));
@@ -308,7 +319,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     if (def?.secret && vault.player) return NONE;
     return leaf(test,
       (ec) => {
-        if (nested(ec)) return null;
+        if (nested(ec) || fed(ec, attr)) return null;
         const p = painted(ec);
         if (!p.ok) return null;
         if (def?.multi || def?.combine === "all") {
@@ -322,7 +333,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
         }
         return paint(ec, p.zones, p.base);
       },
-      (ec) => { if (nested(ec)) return null; const p = painted(ec); return paintBound(p.zones, p.base); });
+      (ec) => { if (nested(ec) || fed(ec, attr)) return null; const p = painted(ec); return paintBound(p.zones, p.base); });
   };
 
   const checkAttr = (w: string, t: Tok): string => {
@@ -343,7 +354,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
   const landNode = (want: "land" | "water"): WNode => leaf(
     (l) => l.surface?.value === want,
     (ec) => {
-      if (nested(ec)) return null;
+      if (nested(ec) || byHeight(ec)) return null;
       const zs = surfaceZones(ec, ["landmass", "island", "water"]);
       return paint(ec, zs.map((z) => ({ z, match: (z.kind === "water" ? "water" : "land") === want })), ec.vault.spaceDef(ec.space).surface === want);
     });
@@ -441,6 +452,25 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     return yearNode((w, south) => wanted.has(what === "month" ? w.month : (south ? w.south : w.north)?.name.toLowerCase() ?? "") === (op !== "!="));
   };
 
+  // ----- latitude, distance to the coast -----
+  const COMPARE: Record<string, (a: number, b: number) => boolean> = { "<": (a, b) => a < b, "<=": (a, b) => a <= b, ">": (a, b) => a > b, ">=": (a, b) => a >= b, "=": (a, b) => a === b, "!=": (a, b) => a !== b };
+  const measureTerm = (what: string, abs: boolean, t: Tok): WNode => {
+    const k = ts.next(), op = k?.k === "op" ? k.v : "";
+    if (!COMPARE[op]) return fail(`${what} compares with a number, like ${abs ? `abs(${what})` : what} > 60`, k ?? t);
+    const v = value();
+    if (typeof v !== "number") return fail(`${what} compares with a number`, t);
+    const holds = (x: number | undefined) => x !== undefined && COMPARE[op](abs ? Math.abs(x) : x, v);
+    if (what === "coast-distance") return leaf((l) => holds(l.coastDistance));
+    return leaf((l) => holds(l.latitude), (ec) => {
+      const { equator: eq, poleDistance: pd } = vault.spaceDef(ec.space), b = ec.universe && polysBox(ec.universe);
+      if (nested(ec) || !b || op === "=" || op === "!=") return null;
+      if (eq === undefined || !pd) return [];
+      // bands of the map between the parallels where the answer changes
+      const y = (lat: number) => eq - (lat / 90) * pd, cuts = [b[1], ...[v, ...(abs ? [-v] : [])].map(y).filter((c) => c > b[1] && c < b[3]).sort((p, q) => p - q), b[3]];
+      return union(cuts.slice(1).flatMap((y1, i) => (holds(Math.max(-90, Math.min(90, ((eq - (cuts[i] + y1) / 2) / pd) * 90))) ? [rect(b[0], cuts[i], b[2], y1)] : [])));
+    });
+  };
+
   // ----- terms -----
   const term = (): WNode => {
     const t = peek();
@@ -453,10 +483,24 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     ts.next();
     const nextIsCompare = () => peek()?.k === "op" || isWord(peek(), "is") || isWord(peek(), "in");
     if (KEYWORDS.has(lw)) return fail(`"${w}" needs something on both sides`, t);
-    if (LATER[lw]) return fail(LATER[lw], t);
     if (TIME_WORDS.has(lw) && !nextIsCompare()) return fail(`"${w}" doesn't apply to a place: where-queries are tested at the time cursor`, t);
 
     if (lw === "season" || lw === "month") return yearTerm(lw, t);
+    if (lw === "abs" && peek()?.k === "(") {
+      const inner = ts.group("abs").trim().toLowerCase();
+      return inner === "latitude" || inner === "coast-distance" ? measureTerm(inner, true, t) : fail("abs(…) takes latitude or coast-distance", t);
+    }
+    if ((lw === "latitude" || lw === "coast-distance") && !voc.attributes.has(w)) return measureTerm(lw, false, t);
+    if (lw === "cell" && nextIsCompare() && !voc.attributes.has("cell")) {
+      const k = ts.next()!, op = String((k as { v: unknown }).v).toLowerCase();
+      if (!["=", "!=", "in", "is"].includes(op)) return fail("cell takes = or in, like cell in (0412, 0413)", k);
+      const names = new Set((op === "in" ? list() : [value()]).map(cellName));
+      const n = leaf((l) => { const g = gridOf(vault, l.space); return !!g && names.has(cellAt(g, l.at).label); }, (ec) => {
+        const g = gridOf(vault, ec.space);
+        return g ? [...names].flatMap((x) => { const c = cellOf(g, x); return c ? [[cellRing(g.kind, g.size, c.center)]] : []; }) : [];
+      });
+      return op === "!=" ? notNode(n) : n;
+    }
     if (lw === "has") {
       const k = ts.next();
       if (k?.k !== "word" && k?.k !== "str") return fail("has needs an attribute, like has rainfall", k);
@@ -613,7 +657,7 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     }
     if (voc.attributes.has(w)) return fail(`${w} needs a comparison, like ${w} is …, or has ${w}`, t);
     for (const [a, def] of voc.attributes) if (def.parents.has(w)) return fail(`"${w}" on its own isn't a term; did you mean ${a} is ${w}?`, t);
-    const s = closest(w, [...FLAGS, "everywhere", "season", "month", ...voc.attributes.keys()]);
+    const s = closest(w, [...FLAGS, "everywhere", "season", "month", "latitude", "coast-distance", "cell", ...voc.attributes.keys()]);
     return fail(`"${w}" isn't a where-query term${s ? `; did you mean ${s}?` : ""}`, t);
   };
 
@@ -834,12 +878,19 @@ export interface Range {
   ms: number;
 }
 
-interface DistCache { version: number; notes?: NoteRecord[]; ranges: Map<string, Range>; answers: Map<string, Answer[]>; moments?: number[] }
+interface DistCache { /** The points sampled so far, for the few times asked about last: every range of a space uses the same grid. */ points: Map<string, RegionCtx["memo"]>; version: number; notes?: NoteRecord[]; ranges: Map<string, Range>; answers: Map<string, Answer[]>; moments?: number[] }
 const distCache = new WeakMap<Vault, DistCache>();
 function cacheFor(vault: Vault): DistCache {
   let c = distCache.get(vault);
-  if (!c || c.version !== vault.version) { c = { version: vault.version, ranges: new Map(), answers: new Map() }; distCache.set(vault, c); }
+  if (!c || c.version !== vault.version) { c = { version: vault.version, points: new Map(), ranges: new Map(), answers: new Map() }; distCache.set(vault, c); }
   return c;
+}
+
+function memoFor(vault: Vault, space: string, t: Cursor, when?: YearPoint): RegionCtx["memo"] {
+  const c = cacheFor(vault), key = `${space}\u0000${t}\u0000${JSON.stringify(when ?? null)}`;
+  let m = c.points.get(key);
+  if (!m) { if (c.points.size >= 4) c.points.delete(c.points.keys().next().value!); m = new Map(); c.points.set(key, m); }
+  return m;
 }
 
 /** Ranges only change where some input changes: the interval of t between those dates is the cache key. */

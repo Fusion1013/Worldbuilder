@@ -1,0 +1,7 @@
+name: Encounter table
+icon: skull
+color: "#8b3a3a"
+fields:
+  applies: { type: where }
+  die: { type: text }
+  wildlife: { type: bool }

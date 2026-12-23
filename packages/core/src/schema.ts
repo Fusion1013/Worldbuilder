@@ -455,6 +455,23 @@ map:
   area: { hidden: true }
   edit: { layer: climate, exclusive: true, quick: [ climate ] }
 `,
+  field: `name: Field
+icon: mountain
+color: "#7d8597"
+fields:
+  # the attribute it gives everywhere on the map: elevation, rainfall…
+  field: { type: text }
+  # a grayscale picture (range says what black and white stand for), or a field painted in the app
+  data: { type: text, temporal: step }
+`,
+  "encounter-table": `name: Encounter table
+icon: skull
+color: "#8b3a3a"
+fields:
+  applies: { type: where }
+  die: { type: text }
+  wildlife: { type: bool }
+`,
   landmass: `name: Landmass
 extends: zone
 icon: mountain
