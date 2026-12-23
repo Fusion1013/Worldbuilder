@@ -10,4 +10,6 @@ fields:
   liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }
   seat: { type: link, target: [ place ], relation: "seated at", temporal: step }
   succession: { type: enum, values: [ male-preference, absolute, agnatic, seniority, elective ] }
+  languages: { type: links, target: [ language ], relation: "speaks", temporal: step }
+  official-language: { type: link, target: [ language ], relation: "does its business in", temporal: step }
 anchor: [ coords, seat, leader, <-ruler ]

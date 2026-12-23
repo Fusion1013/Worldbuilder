@@ -9,6 +9,7 @@ import { newVersionMutations } from "./shapeedit.ts";
 import { ExpectedLine } from "./workbench/ExpectedLine.tsx";
 import { FoundLine } from "./workbench/Found.tsx";
 import { NoteInfluences } from "./almanac/Influences.tsx";
+import { NoteSpeaks } from "./language/People.tsx";
 import { NoteRelations } from "./NoteRelations.tsx";
 import { NotePortals } from "./planes/Portals.tsx";
 import { EchoSection } from "./planes/Echo.tsx";
@@ -254,6 +255,7 @@ export function NotePanel(p: Props) {
           {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
         </section>
       )}
+      {!only && <NoteSpeaks vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />}
       {!only && <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} onShow={p.onShowRelations} />}
       {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />}
     </Box>

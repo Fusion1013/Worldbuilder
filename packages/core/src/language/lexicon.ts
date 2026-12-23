@@ -40,6 +40,8 @@ export interface Entry {
   attested?: string; obsolete?: string;
   tags?: string[]; notes?: string;
   secret?: boolean;
+  /** The session in which players learned it: `[[Session 3]]`. From then on a secret one is no secret. */
+  revealed?: string;
   /** The word that comes from the language before with this id isn't used. */
   gone?: boolean;
   /** Only what is different from the word that comes from the language before; `without` names what it lacks. */
@@ -87,7 +89,7 @@ export function parseLexicon(raw: unknown[], errors: string[]): Entry[] {
       ...x, id, form: (str(x.form) ?? "").normalize("NFC"), variants: strs(x.variants), ipa: str(x.ipa), pos: str(x.pos), class: str(x.class), irregular: forms(x.irregular),
       senses: (Array.isArray(x.senses) ? x.senses : []).flatMap((s): Sense[] => (typeof s === "string" ? [{ gloss: s }] : isObj(s) ? [drop({ ...s, gloss: str(s.gloss) ?? "", definition: str(s.definition), fields: strs(s.fields), register: str(s.register), since: s.since === undefined ? undefined : str(String(s.since)), until: s.until === undefined ? undefined : str(String(s.until)) } as Sense)] : [])),
       etymon: e && drop({ ...e, kind, from: Array.isArray(e.from) ? e.from.flatMap((r): WordRef[] => (isObj(r) ? [drop({ ...r, id: str(r.id), lang: str(r.lang), form: str(r.form) })] : typeof r === "string" ? [{ form: r }] : [])) : undefined, by: str(e.by), text: str(e.text), how: str(e.how) } as Etymon),
-      attested: x.attested === undefined ? undefined : str(String(x.attested)), obsolete: x.obsolete === undefined ? undefined : str(String(x.obsolete)), tags: strs(x.tags), notes: str(x.notes), secret: x.secret === true || undefined, gone: x.gone === true || undefined, over: x.over === true || undefined, without: strs(x.without), locked: x.locked === true || undefined, computed: x.computed === true || undefined,
+      attested: x.attested === undefined ? undefined : str(String(x.attested)), obsolete: x.obsolete === undefined ? undefined : str(String(x.obsolete)), tags: strs(x.tags), notes: str(x.notes), secret: x.secret === true || undefined, revealed: str(x.revealed), gone: x.gone === true || undefined, over: x.over === true || undefined, without: strs(x.without), locked: x.locked === true || undefined, computed: x.computed === true || undefined,
     } as Entry));
   }
   if (bad) errors.push(`${bad} word${bad > 1 ? "s" : ""} without an id or a form ${bad > 1 ? "were" : "was"} left out`);

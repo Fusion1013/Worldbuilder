@@ -1904,3 +1904,15 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .lg-entry .lg-name { flex: 1; min-width: 80px; }
 .links-ctl .popover hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .links-ctl .popover .pick-row select, .links-ctl .popover .pick-row input[list] { min-width: 0; flex: 1; }
+
+/* words of a language in a text, who speaks what, drafts and numbers (LANGUAGES.md §13) */
+.lang-word { font: inherit; font-style: italic; color: inherit; background: none; border: 0; border-bottom: 1px dotted var(--muted); padding: 0; cursor: help; }
+.lang-word:hover, .lang-word:focus-visible { border-bottom-color: var(--accent); }
+.lang-word.unknown { border-bottom-color: #f5d08a; }
+.lang-card { position: fixed; z-index: 3000; max-width: 290px; padding: 8px 10px; font-size: 13px; line-height: 1.45; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px #0008; pointer-events: none; }
+.lang-card td { padding: 1px 10px 1px 0; vertical-align: top; }
+.lg-entry select.wide { width: auto; }
+.pp-table th { white-space: nowrap; }
+.pp-cell { text-align: center; background: linear-gradient(to right, color-mix(in srgb, var(--accent) 28%, transparent) var(--p), transparent var(--p)); }
+.tr-text { font-size: 18px; }
+.num-list { columns: 150px; }

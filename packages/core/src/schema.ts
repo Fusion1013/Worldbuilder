@@ -570,6 +570,8 @@ fields:
   lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
   sex: { type: enum, values: [ male, female ] }
   birth-order: { type: number }
+  # what they speak, each with how well after it: "[[Aldic]] native", "[[Old Aldic]] reading"
+  languages: { type: links, target: [ language ], relation: "speaks", temporal: step }
 expected: { fields: [ home, faction ] }
 anchor: [ coords, at, home, <-ruler, faction ]
 `,
@@ -585,6 +587,8 @@ fields:
   liege: { type: link, target: [ faction ], relation: "vassal of", kind: vassal, temporal: step }
   seat: { type: link, target: [ place ], relation: "seated at", temporal: step }
   succession: { type: enum, values: [ male-preference, absolute, agnatic, seniority, elective ] }
+  languages: { type: links, target: [ language ], relation: "speaks", temporal: step }
+  official-language: { type: link, target: [ language ], relation: "does its business in", temporal: step }
 expected: { fields: [ leader, seat ] }
 anchor: [ coords, seat, leader, <-ruler ]
 `,
@@ -646,6 +650,8 @@ fields:
   lang: { type: link, target: [ language ], relation: "written in" }
   author: { type: link, target: [ character ], relation: "written by" }
   script: { type: link, target: [ script ], relation: "in the script" }
+  # the session in which players got it translated; until then they see only what they can read
+  translated-in: { type: link, target: [ session ] }
 `,
   script: `name: Script
 icon: scroll

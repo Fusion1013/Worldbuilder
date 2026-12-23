@@ -7,8 +7,9 @@ import {
 import { SoundKeys, TextField } from "../fields.tsx";
 import { Inherited, type TabProps } from "../LanguageEditor.tsx";
 import { ParadigmTable, Sentence } from "../Paradigm.tsx";
+import { Numbers, Phrase } from "./PhraseTools.tsx";
 
-const VIEWS = { forms: "Forms", sentences: "How sentences go", words: "New words", texts: "Sentences and texts" } as const;
+const VIEWS = { forms: "Forms", sentences: "How sentences go", words: "New words", texts: "Sentences and texts", phrase: "Draft a phrase", numbers: "Numbers" } as const;
 type View = keyof typeof VIEWS;
 const lines = (t: string) => { const l = t.replace(/\s+$/, "").split("\n").map((x) => x.trimEnd()); return l.length === 1 && !l[0] ? [] : l; };
 /** Tables to start from. */
@@ -48,8 +49,8 @@ export function GrammarTab(p: TabProps) {
         <span className="spacer" />
         <button onClick={book} title="Everything here and what the note says, as one note to read" data-testid="gr-book">Make a grammar note</button>
       </div>
-      <Inherited p={p} part="grammar" what="grammar" />
-      {view === "forms" ? <Forms p={p} {...part} /> : view === "sentences" ? <Settings p={p} {...part} /> : view === "words" ? <NewWords p={p} {...part} /> : <Texts p={p} />}
+      {view !== "phrase" && view !== "numbers" && <Inherited p={p} part="grammar" what="grammar" />}
+      {view === "forms" ? <Forms p={p} {...part} /> : view === "sentences" ? <Settings p={p} {...part} /> : view === "words" ? <NewWords p={p} {...part} /> : view === "texts" ? <Texts p={p} /> : view === "phrase" ? <Phrase p={p} /> : <Numbers p={p} />}
     </div>
   );
 }

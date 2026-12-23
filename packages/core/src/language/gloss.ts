@@ -66,7 +66,7 @@ export interface GlossSentence { tokens: GlossToken[]; translation?: string }
 
 const meaning = (g: string) => g.replace(/\([^)]*\)/g, " ").split(/[,;/]/)[0].trim().replace(/^(?:to|a|an|the) (?=\S)/i, "").replace(/[.!?]+$/, "").replace(/\s+/g, ".");
 /** `lord-PL`: a hyphen where the text has one, else a dot. */
-function glossOf(vault: Vault, lang: VaultPath, a: Analysis, written: string, t: number | null): string {
+export function glossOf(vault: Vault, lang: VaultPath, a: Analysis, written: string, t: number | null): string {
   const senses = (t === null ? a.word.entry : entryAt(vault, lang, a.word, t)).senses, g = meaning(senses[0]?.gloss ?? "") || a.word.entry.form, tags = a.tags.join(".");
   return tags ? g + (/\p{L}-\p{L}/u.test(written) ? "-" : ".") + tags : g;
 }
@@ -142,18 +142,21 @@ export function glossText(s: GlossSentence): string {
 
 const FENCE = /^([ \t]*)(`{3,}|~{3,})[ \t]*(gloss)(?![\w-])([^\n]*)\n([\s\S]*?)^[ \t]*\2[ \t]*\r?$/gm;
 export interface TextUse { note: VaultPath; lang: VaultPath; t: number | null; sentence: GlossSentence }
+/** The glossed sentences in a text of a note. */
+export function textUses(vault: Vault, note: VaultPath, text: string): TextUse[] {
+  if (!/^[ \t]*(?:`{3,}|~{3,})[ \t]*gloss/m.test(text)) return [];
+  return [...text.matchAll(FENCE)].flatMap((m) => { const b = glossBlock(vault, note, m[4], m[5]); return typeof b === "string" ? [] : b.sentences.map((sentence) => ({ note, lang: b.lang, t: b.t, sentence })); });
+}
 const texts = new WeakMap<Vault, { version: number; uses: TextUse[] }>();
 /** Every glossed sentence in the world. */
 export function corpus(vault: Vault): TextUse[] {
   const had = texts.get(vault);
   if (had?.version === vault.version) return had.uses;
   const uses: TextUse[] = [];
-  for (const n of vault.notes.values()) if (/^[ \t]*(?:`{3,}|~{3,})[ \t]*gloss/m.test(n.text)) for (const m of n.text.matchAll(FENCE)) { const b = glossBlock(vault, n.path, m[4], m[5]); if (typeof b !== "string") for (const sentence of b.sentences) uses.push({ note: n.path, lang: b.lang, t: b.t, sentence }); }
+  for (const n of vault.notes.values()) uses.push(...textUses(vault, n.path, n.text));
   texts.set(vault, { version: vault.version, uses });
   return uses;
 }
-/** Where a word is used, in any of its forms. */
-export const usesOf = (vault: Vault, lang: VaultPath, id: string): TextUse[] => corpus(vault).filter((u) => u.lang === lang && u.sentence.tokens.some((t) => t.pick?.word.entry.id === id));
 /** Notes that are texts in this language. */
 export const textsIn = (vault: Vault, lang: VaultPath): NoteRecord[] => [...vault.notes.values()].filter((n) => n.type === "text" && linkedNote(vault, n.data.lang) === lang);
 
@@ -207,12 +210,20 @@ export function glossTable(b: GlossBlock, hide: (a: Analysis) => boolean = () =>
   const secret = (t: GlossToken) => !!t.pick && hide(t.pick);
   return b.sentences.map((s) => [table([s.tokens.map((t) => (secret(t) ? "…" : t.before + t.text + t.after)), s.tokens.map((t) => (secret(t) ? "…" : t.state === "unknown" && t.gloss === "?" ? " " : t.gloss))]), ...(s.translation ? [`*"${s.translation}"*`] : [])].join("\n\n")).join("\n\n");
 }
-/** The blocks of a note as players see them: tables, without words they don't know; nothing of a language they don't know. */
-export function redactGloss(vault: Vault, note: VaultPath, body: string, hidden: (lang: VaultPath) => boolean, cutoff: number | null): string {
-  const no = (a: { word: Word }) => !!a.word.entry.secret || hidden(a.word.lang) || (cutoff !== null && wordAt(vault, a.word.entry, cutoff) === "later");
+/** A sentence for players who can't read its language: the words alone, with what each means only under those they have learned. */
+function unread(vault: Vault, b: GlossBlock, no: (a: Analysis) => boolean, learned: (w: Word) => boolean): string {
+  const secret = (t: GlossToken) => !!t.pick && no(t.pick), knows = (t: GlossToken) => !!t.pick && !secret(t) && learned(t.pick.word);
+  return b.sentences.map((s) => (s.tokens.some(knows)
+    ? table([s.tokens.map((t) => (secret(t) ? "…" : t.before + t.text + t.after)), s.tokens.map((t) => (knows(t) ? t.gloss : " "))])
+    : `> ${s.tokens.map((t) => (secret(t) ? "…" : t.before + t.text + t.after)).join(" ")}`)).join("\n\n") + `\n\n*In ${vault.get(b.lang)?.title}, which none of you can read.*`;
+}
+export interface GlossSight { hidden: (lang: VaultPath) => boolean; cutoff: number | null; /** Words they have learned. */ learned?: (lang: VaultPath, w: Word) => boolean; /** Can they read it? Not when it is false. */ reads?: (lang: VaultPath) => boolean | undefined }
+/** The blocks of a note as players see them: tables, without words they don't know; nothing of a language they don't know, and no translation of one they can't read. */
+export function redactGloss(vault: Vault, note: VaultPath, body: string, { hidden, cutoff, learned = () => false, reads = () => undefined }: GlossSight): string {
+  const no = (lang: VaultPath) => (a: { word: Word }) => (!!a.word.entry.secret && !learned(lang, a.word)) || hidden(a.word.lang) || (cutoff !== null && wordAt(vault, a.word.entry, cutoff) === "later");
   // a secret word stands as "…" even when it could be read as another
-  return body.replace(FENCE, (_all, _in: string, _f: string, _g: string, info: string, code: string) => { const b = glossBlock(vault, note, info, code); return typeof b === "string" || hidden(b.lang) ? "" : glossTable({ ...b, sentences: b.sentences.map((s) => ({ ...s, tokens: s.tokens.map((t) => (t.pick && !no(t.pick) ? t : { ...t, pick: t.ways.find(no) ?? t.pick })) })) }, no) + "\n"; })
-    .replace(/^([ \t]*)```wb-paradigm[^\n]*\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/gm, (_all, _in: string, code: string) => { const b = paradigmBlock(vault, note, code, { cutoff }); return typeof b === "string" || hidden(b.lang) || no(b) ? "" : b.tables.map(paradigmTable).join("\n\n") + "\n"; });
+  return body.replace(FENCE, (_all, _in: string, _f: string, _g: string, info: string, code: string) => { const b = glossBlock(vault, note, info, code); if (typeof b === "string" || hidden(b.lang)) return ""; const not = no(b.lang), safe = { ...b, sentences: b.sentences.map((s) => ({ ...s, tokens: s.tokens.map((t) => (t.pick && !not(t.pick) ? t : { ...t, pick: t.ways.find(not) ?? t.pick })) })) }; return (reads(b.lang) === false ? unread(vault, safe, not, (w) => learned(b.lang, w)) : glossTable(safe, not)) + "\n"; })
+    .replace(/^([ \t]*)```wb-paradigm[^\n]*\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/gm, (_all, _in: string, code: string) => { const b = paradigmBlock(vault, note, code, { cutoff }); return typeof b === "string" || hidden(b.lang) || no(b.lang)(b) ? "" : b.tables.map(paradigmTable).join("\n\n") + "\n"; });
 }
 
 /** A new text in this language, beside its note, making the type when the world has none. */

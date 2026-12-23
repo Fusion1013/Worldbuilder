@@ -1025,6 +1025,8 @@ Global search finds lexicon entries (by form and gloss) next to notes, with a *W
 - **Flashcards**: practice a language's vocabulary, for authors who want to write in it.
 - **Diff two languages**: side-by-side lexicon of two related languages with cognates aligned and sound correspondences highlighted.
 
+**As built (L8, first part):** how well someone knows a language goes after its link, `languages: ["[[Aldic]] native", "[[Old Aldic]] reading"]`, instead of in a second list; an inline word can carry a date and a meaning, `{Aldic@0700|hlaif|bread}`; a text becomes readable with `translated-in`; the translation helper and numbers are in the Grammar tab, and "who understands whom" is in the Languages panel; `understands [[Marcher]] >= 50` takes a percentage or a fraction. Not built: grouping boards by language, unknown-word detection in plain text, `cognate-of` and `word … in` in filters, handout export, calendar words, statistics and flashcards. See the [report](PHASEL8A.md).
+
 ---
 
 ## 14. Consistency checks
@@ -1243,7 +1245,8 @@ Each phase is usable on its own; casual features come first.
 | **L5. Grammar** (built, [report](PHASEL5.md)) | Typology, categories, inflection classes, paradigm engine, morphophonology, derivation, gloss blocks with auto-glossing, text notes, grammar book export | Paradigms are generated, glossed examples stay in sync with the lexicon |
 | **L6. Families and relations** (built, [report](PHASEL6.md)) | Linguistic relation kinds, family board with time axis, groups, dialect inheritance and detach, similarity and intelligibility matrices, contact view | The family tree is drawn automatically and stays right as languages are added |
 | **L7. Advanced map** (built, [report](PHASEL7.md)) | Isogloss maps, relation arcs and intelligibility choropleth, place names and exonyms, label language, speaker counts from population, spread notes, history strip | The map can be read as a linguistic atlas at any date |
-| **L8. Table and extras** | Scripts and glyph editor, font export, inline words and hovers, translation helper, characters' languages and "who understands whom", player lexicons and unreadable handouts, timeline lane, numbers, LIFT, reconstruction help | GM and player features, in any order |
+| **L8, first part. At the table** (built, [report](PHASEL8A.md)) | Inline words and hovers, translation helper, characters' languages and "who understands whom", player lexicons and texts players can't read, languages in filters, numbers | A GM can run a scene with several languages, and players see only what their characters can read |
+| **L8, second part. Extras** | Scripts and glyph editor, font export, handout export, timeline lane, LIFT, reconstruction help | GM and player features, in any order |
 
 ---
 

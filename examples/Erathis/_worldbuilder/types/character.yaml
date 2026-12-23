@@ -12,4 +12,6 @@ fields:
   lovers: { type: links, target: [ character ], relation: "lover of", kind: lover, secret: true, temporal: step }
   sex: { type: enum, values: [ male, female ] }
   birth-order: { type: number }
+  # what they speak, each with how well after it: "[[Aldic]] native", "[[Old Aldic]] reading"
+  languages: { type: links, target: [ language ], relation: "speaks", temporal: step }
 anchor: [ coords, at, home, <-ruler, faction ]

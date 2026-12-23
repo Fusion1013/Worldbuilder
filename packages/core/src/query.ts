@@ -21,6 +21,9 @@
  *   ancestor-of [[Elmira]]   descendant-of [[Rodion]] and alive   kin-of [[Vanya]] depth 2
  *   related-to [[Aleks]] via parent, spouse depth 3   allied-with [[House Dorofei]]   path [[A]] to [[B]]
  *
+ *   speaks [[Thessan]]   understands [[Marcher]] >= 50   spoken-here [[Aldic]]   language-share [[Aldic]] > 50
+ *   descends-from [[Old Aldic]]   family = [[Erathic languages]]
+ *
  * Relations are read at the time cursor, and any relation kind's words work with hyphens
  * (`married-to`, `vassal-of`).
  * `within [[Aldor]]` is geometric: inside Aldor's border (its shape at the cursor).
@@ -40,6 +43,8 @@ export interface QueryContext {
   geo?: QueryGeo;
   /** The environment (GEOGRAPHY.md §6.3): without it, `here(…)` and `in-range` are errors. */
   env?: QueryEnv;
+  /** Languages (LANGUAGES.md §13.7): without it, language terms are errors. */
+  lang?: QueryLanguages;
   /** Relations (RELATIONS.md §10.5): without it, relation terms are errors. */
   rel?: QueryRelations;
 }
@@ -57,6 +62,21 @@ export interface QueryRelations {
   path(a: string, b: string): Set<string>;
   /** `allied-with`, `vassal-of`: who stands in that relation to a note, or undefined when no kind says it so. */
   words(word: string): ((path: string) => Set<string>) | undefined;
+}
+
+/** Who and what speaks a language (a note path); read when the query is tested. */
+export interface QueryLanguages {
+  isLanguage(path: string): boolean;
+  /** People and groups who know it well enough to talk. */
+  speaks(n: NoteRecord, lang: string): boolean;
+  /** How much of it someone follows, 0–100. */
+  follows(n: NoteRecord, lang: string): number;
+  /** The share of people who grow up with it at a place, 0–100; undefined where it isn't spoken. */
+  share(n: NoteRecord, lang: string): number | undefined;
+  /** Languages that come from it, at any distance. */
+  descends(n: NoteRecord, lang: string): boolean;
+  /** The family a language is in. */
+  family(n: NoteRecord): string | undefined;
 }
 
 export interface QueryEnv {
@@ -213,6 +233,7 @@ export function parseBoolean<T>(s: TokStream, term: () => T, ops: BoolOps<T>): T
 export const KEYWORDS = new Set(["and", "or", "not"]);
 const LATER: Record<string, string> = {};
 const RELATION_WORDS = new Set(["related-to", "ancestor-of", "descendant-of", "kin-of", "path"]);
+const LANGUAGE_WORDS = new Set(["speaks", "understands", "spoken-here", "language-share", "descends-from"]);
 const TIME_WORDS = new Set(["active", "alive", "between", "during", "before", "after", "recurring", "occurring", "influenced", "open"]);
 
 type Val = { k: "link" | "str" | "num" | "word"; v: string | number };
@@ -387,6 +408,26 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
       const r = ctx.env.inRange(v);
       return typeof r === "string" ? fail(r, t) : r;
     }
+    // languages: only with a note after them, so the words still work as text
+    if (peek()?.k === "link" && LANGUAGE_WORDS.has(lw)) {
+      const at = peek(), v = linkArg(w), lang = ctx.resolve(v) ?? fail(`${w}: no note "${v}"`, at), q = ctx.lang;
+      if (!q) return fail(`"${w}" needs languages, which aren't available here`, t);
+      if (!q.isLanguage(lang)) return fail(`${w}: "${v}" isn't a language`, at);
+      if (lw === "speaks") return (n) => q.speaks(n, lang);
+      if (lw === "spoken-here") return (n) => q.share(n, lang) !== undefined;
+      if (lw === "descends-from") return (n) => q.descends(n, lang);
+      const get = lw === "understands" ? q.follows : (n: NoteRecord, l: string) => q.share(n, l) ?? 0;
+      let op = ">=", min = lw === "understands" ? 45 : 1;
+      if (peek()?.k === "op") {
+        op = (ts.next() as { v: string }).v;
+        const x = value();
+        // 0.5, 50 and 50% are the same
+        const num = typeof x.v === "number" ? x.v : Number(String(x.v).replace(/%$/, ""));
+        if (!Number.isFinite(num)) return fail(`${w} compares with a share, like ${w} [[${v}]] >= 50`, at);
+        min = lw === "understands" && num > 0 && num <= 1 && !String(x.v).endsWith("%") ? num * 100 : num;
+      }
+      return (n) => { const p = get(n, lang); return op === "=" ? Math.round(p) === min : op === "!=" ? Math.round(p) !== min : compare(p, op, { k: "num", v: min }); };
+    }
     // relations: only with a note after them, so the words still work as text
     const words = peek()?.k === "link" ? ctx.rel?.words(lw) : undefined;
     if (peek()?.k === "link" && (RELATION_WORDS.has(lw) || words)) {
@@ -450,6 +491,7 @@ export function compileQuery(src: string, ctx: QueryContext): CompiledQuery {
       const op = (ts.next() as { v: string }).v;
       const v = value();
       if (lw === "type" && (op === "=" || op === "!=")) { const base = String(v.v); return op === "=" ? (n) => ctx.isA(n.type, base) : (n) => !ctx.isA(n.type, base); }
+      if (lw === "family" && op === "=" && ctx.lang && v.k === "link") { const q = ctx.lang, fam = ctx.resolve(String(v.v)); if (fam) return (n) => q.family(n) === fam || anyOf(n.data.family, (x) => equals(x, v)); }
       if (op === "=") return (n) => anyOf(special(n, w, ctx.time), (x) => equals(x, v));
       if (op === "!=") return (n) => !anyOf(special(n, w, ctx.time), (x) => equals(x, v));
       return (n) => anyOf(special(n, w, ctx.time), (x) => compare(x, op, v));

@@ -13,3 +13,5 @@ places:
 
 - [x] Recap read
 - [ ] Follow up on [[Old Hesk]]
+
+At the bridge an old priest would not let them pass without a blessing. All they caught of it was {Old Aldic|frith}.

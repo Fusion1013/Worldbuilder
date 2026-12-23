@@ -31,6 +31,7 @@ import { languageDataIssues } from "./language/data.ts";
 import { languageIssues, SPOKEN_IN } from "./language/speech.ts";
 import { placeNameIssues } from "./language/placenames.ts";
 import { understandsIssues } from "./language/family.ts";
+import { queryLanguages, speakerIssues } from "./language/people.ts";
 import { providedKeys, resolveLocality, seasonalBlocks, seasonalIssues, type Locality } from "./locality.ts";
 import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
 import { NOT_NEEDED, parseWorkbench, WORKBENCH_PATH, type WorkbenchSettings } from "./workbench/settings.ts";
@@ -949,6 +950,7 @@ export class Vault {
       resolve: (t) => this.resolveLoose(t), isA: (a, b) => this.schemas.isA(a, b), isSecret: (n) => this.isSecret(n),
       geo: { within: (n, region) => this.within(n, region, cursor), hasShape: (region) => { const r = this.notes.get(region); return !!r && !!this.shapeAt(r, cursor ?? null); } },
       rel: queryRelations(this, cursor, perspective),
+      lang: queryLanguages(this, cursor),
       env: { here: (src) => herePredicate(this, src, cursor), inRange: (target) => inRangePredicate(this, target, cursor) },
       time: {
         cursor,
@@ -975,7 +977,7 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...(this.schemas.isA(n.type, "language") ? understandsIssues(this, n) : []), ...languageDataIssues(this, n), ...placeNameIssues(this, n)];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...(this.schemas.isA(n.type, "language") ? understandsIssues(this, n) : []), ...languageDataIssues(this, n), ...placeNameIssues(this, n), ...speakerIssues(this, n)];
   }
 
   private occursHints(n: NoteRecord): Hint[] {

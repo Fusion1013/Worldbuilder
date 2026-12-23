@@ -8,6 +8,10 @@ faction: "[[House Aldor]]"
 parents:
   - "[[Prince Aldwin]]"
   - "[[Lady Maren]]"
+languages:
+  - "[[Aldic]] native"
+  - "[[Thessan]] fluent"
+  - "[[Old Aldic]] reading"
 lovers@1030: "[[Lord Cerrin]]"
 ---
 # Queen Isra

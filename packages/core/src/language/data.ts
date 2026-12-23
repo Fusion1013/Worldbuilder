@@ -16,15 +16,16 @@ import { lexicon, parseLexicon, type Entry } from "./lexicon.ts";
 import { nameWords } from "./concepts.ts";
 import type { Evolution } from "./evolve.ts";
 import { grammarIssues, parseGrammar, type Grammar } from "./grammar.ts";
+import { readNumberRules } from "./numbers.ts";
 
 export const LANG_DATA = "lang-data";
 export const LANG_FORMAT = 1;
 export const PRESETS_FOLDER = `${WB_FOLDER}/language-presets`;
 
-export interface LanguageData { phonology?: Phonology; orthographies?: Orthography[]; names?: NameStyle[]; /** Its own words; `lexicon()` adds those of the language it is a dialect of. */ lexicon?: Entry[]; /** How its words came to differ from those of the language before it. */ evolution?: Evolution; /** The forms its words take, and how its sentences go. */ grammar?: Grammar }
+export interface LanguageData { phonology?: Phonology; orthographies?: Orthography[]; names?: NameStyle[]; /** Its own words; `lexicon()` adds those of the language it is a dialect of. */ lexicon?: Entry[]; /** How its words came to differ from those of the language before it. */ evolution?: Evolution; /** The forms its words take, and how its sentences go. */ grammar?: Grammar; /** How its numbers are put together, one line each. */ numbers?: string[] }
 /** The parts a language without its own takes whole from the one it comes from. */
 export type LangSection = Exclude<keyof LanguageData, "lexicon" | "evolution">;
-const SECTIONS: LangSection[] = ["phonology", "orthographies", "names", "grammar"];
+const SECTIONS: LangSection[] = ["phonology", "orthographies", "names", "grammar", "numbers"];
 
 type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => !!v && typeof v === "object" && !Array.isArray(v);
@@ -64,6 +65,7 @@ export function parseLanguageData(text: string | null): ParsedLanguage {
   if (Array.isArray(raw.names)) data.names = raw.names.flatMap((x, i) => (isObj(x) ? [{ ...x, id: typeof x.id === "string" ? x.id : `names-${i + 1}`, label: typeof x.label === "string" ? x.label : typeof x.id === "string" ? x.id : "Names", starts: texts(x.starts), ends: texts(x.ends), examples: texts(x.examples) } as unknown as NameStyle] : []));
   if (isObj(raw.evolution)) { const e = raw.evolution; data.evolution = { ...e, changes: texts(e.changes), ...(e.loans !== undefined && { loans: texts(e.loans) }), ...(e.tests !== undefined && { tests: texts(e.tests) }) }; }
   if (isObj(raw.grammar)) data.grammar = parseGrammar(raw.grammar, errors);
+  if (raw.numbers !== undefined) data.numbers = texts(raw.numbers);
   if (Array.isArray(raw.lexicon)) data.lexicon = parseLexicon(raw.lexicon, errors);
   return { data, raw, errors };
 }
@@ -103,14 +105,14 @@ export function languageFile(vault: Vault, note: VaultPath): { path?: VaultPath 
   return { data: {}, raw: said ? null : {}, errors: said ? [path ? `${said} isn't a .lang.json file` : `there is no file ${said}`] : [] };
 }
 
-export interface LanguageSounds { phonology?: Phonology; orthographies: Orthography[]; names?: NameStyle[]; grammar?: Grammar; /** Words names can be put together from. */ words?: NameWord[]; /** Which language each part is from: itself, or one it is a dialect of or descends from. */ from: Partial<Record<LangSection, VaultPath>> }
+export interface LanguageSounds { phonology?: Phonology; orthographies: Orthography[]; names?: NameStyle[]; grammar?: Grammar; numbers?: string[]; /** Words names can be put together from. */ words?: NameWord[]; /** Which language each part is from: itself, or one it is a dialect of or descends from. */ from: Partial<Record<LangSection, VaultPath>> }
 
 export type SpellingSounds = Pick<LanguageSounds, "phonology" | "orthographies">;
 const NO_SPELLING: Orthography[] = [];
 /** Only its sounds and spellings, for working out words. */
 export function soundsOf(vault: Vault, note: VaultPath): SpellingSounds { const { phonology, orthographies } = sections(vault, note); return { phonology, orthographies }; }
 
-const has: Record<LangSection, (d: LanguageData) => boolean> = { phonology: (d) => !!d.phonology?.inventory.length, orthographies: (d) => !!d.orthographies?.length, names: (d) => !!d.names?.length, grammar: (d) => !!d.grammar && Object.values(d.grammar).some((x) => (Array.isArray(x) ? x.length : isObj(x) ? Object.keys(x).length : x)) };
+const has: Record<LangSection, (d: LanguageData) => boolean> = { phonology: (d) => !!d.phonology?.inventory.length, orthographies: (d) => !!d.orthographies?.length, names: (d) => !!d.names?.length, numbers: (d) => !!d.numbers?.length, grammar: (d) => !!d.grammar && Object.values(d.grammar).some((x) => (Array.isArray(x) ? x.length : isObj(x) ? Object.keys(x).length : x)) };
 
 /** What a language sounds like: its own file, and what that leaves out from the nearest language it comes from. */
 export function languageSounds(vault: Vault, note: VaultPath): LanguageSounds {
@@ -167,6 +169,8 @@ export function languageDataIssues(vault: Vault, n: NoteRecord): { key: string; 
     if (bad) out.push({ key: LANG_DATA, message: `${bad} thing${bad > 1 ? "s" : ""} to look at in its sounds (language editor, Sounds)` });
     if (wrong) out.push({ key: LANG_DATA, message: `${wrong} spelling rule${wrong > 1 ? "s" : ""} to look at (language editor, Writing)` });
   }
+  const wrong = readNumberRules(f.data.numbers ?? []).problems.length;
+  if (wrong) out.push({ key: LANG_DATA, message: `${wrong} line${wrong > 1 ? "s" : ""} about numbers to look at (language editor, Grammar)` });
   const odd = grammarIssues(vault, n.path).length;
   if (odd) out.push({ key: LANG_DATA, message: `${odd} thing${odd > 1 ? "s" : ""} to look at in its grammar (language editor, Grammar)` });
   return out;

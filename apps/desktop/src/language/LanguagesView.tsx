@@ -6,11 +6,12 @@ import {
 } from "@worldbuilder/core";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import { Alike, Borrowed, FamilyChart, type AlikePrefs } from "./Family.tsx";
+import { People, type PeoplePrefs } from "./People.tsx";
 import { LAYER_ROLES, type LanguagesLayerState } from "./layerState.ts";
 
-const VIEWS = { list: "List", tree: "Tree", alike: "Alike", borrowed: "Borrowed" } as const;
+const VIEWS = { list: "List", tree: "Tree", alike: "Alike", borrowed: "Borrowed", people: "People" } as const;
 type View = keyof typeof VIEWS;
-export interface LanguagesPrefs { find?: string; here?: boolean; view?: View; loans?: boolean; alike?: AlikePrefs }
+export interface LanguagesPrefs { find?: string; here?: boolean; view?: View; loans?: boolean; alike?: AlikePrefs; people?: PeoplePrefs }
 
 export function LanguagesView({ vault, version, space, cursor, match, selected, layer, onLayer, prefs, onPrefs, onOpen, onNew, onEdit, run }: {
   vault: Vault; version: number; space: string; cursor: Cursor; match: ((n: NoteRecord) => boolean) | null; selected: string | null;
@@ -59,6 +60,7 @@ export function LanguagesView({ vault, version, space, cursor, match, selected, 
         {byPath.size > 0 && view === "tree" && <FamilyChart {...{ vault, version, cursor, mark: selected, loans: prefs.loans, onOpen }} />}
         {byPath.size > 0 && view === "alike" && <Alike {...{ vault, version, cursor, onOpen, run }} prefs={prefs.alike ?? {}} onPrefs={(x) => onPrefs({ ...prefs, alike: x })} onWord={onEdit} />}
         {byPath.size > 0 && view === "borrowed" && <Borrowed {...{ vault, version, cursor, onOpen }} onWord={onEdit} />}
+        {byPath.size > 0 && view === "people" && <People {...{ vault, version, cursor, onOpen }} prefs={prefs.people ?? {}} onPrefs={(x) => onPrefs({ ...prefs, people: x })} onWord={onEdit} />}
         {view === "list" && byPath.size > 0 && families.length === 0 && <div className="empty">No language fits.</div>}
         {view === "list" && families.map(({ f, rows }) => {
           const group = vault.get(f), alone = rows.length === 1 && rows[0].info.note.path === f;

@@ -41,6 +41,8 @@ import { BLEED_RADIUS, BLEED_STRENGTH, BLEEDS_AS, PLANAR_BLEED, PLANAR_STRENGTH,
 import { isLanguage } from "./language/languages.ts";
 import { blockTable, lexiconBlock } from "./language/wordio.ts";
 import { redactGloss } from "./language/gloss.ts";
+import { heardKey, heardWords, redactInline, type PlayerWords } from "./language/inline.ts";
+import { partyOf, partyReads } from "./language/people.ts";
 import { NAMES } from "./language/placenames.ts";
 import { UNDERSTANDS } from "./language/family.ts";
 import { LANGUAGES, NOT_SPOKEN_IN, parseSpeech, splitEntry, SPOKEN_IN } from "./language/speech.ts";
@@ -186,7 +188,7 @@ export class Redactor {
   /** Properties of this note players don't see. */
   secretKeys(n: NoteRecord): Set<string> {
     // sketches (MAP-EDITOR.md §8.6) are GM-only, and so is what the workbench was told a note goes without
-    const out = new Set<string>(["secret", "revealed-in", "sketches", LANG_DATA, NOT_NEEDED]);
+    const out = new Set<string>(["secret", "revealed-in", "translated-in", "sketches", LANG_DATA, NOT_NEEDED]);
     const reveal = this.revealedBy(n.data["revealed-in"]);
     // values of secret environment attributes (magic) are GM-only everywhere, revealed or not
     const envSecret = new Set(providedKeys(this.vault, n).filter((p) => this.vault.environment.attributes.get(p.attr)?.secret).map((p) => p.key));
@@ -238,6 +240,16 @@ export class Redactor {
     return JSON.stringify(raw, null, 2) + "\n";
   }
 
+  private words: PlayerWords | null = null;
+  /** What the party knows of languages by now: words they have learned, and what one of them can read. */
+  playerWords(): PlayerWords {
+    if (this.words) return this.words;
+    const { sessions, index, cutoff } = this.info, reached = sessions.slice(0, index + 1), party = partyOf(this.vault, reached), reads = new Map<VaultPath, boolean | undefined>();
+    // people learn languages: what counts is what they know at the end of the last session
+    const last = reached.filter((n) => n.data.flashback !== true && this.vault.time.noteTime(n).dated).at(-1), t = cutoff ?? (last ? this.vault.time.noteTime(last).from : null);
+    return (this.words = { hidden: (p) => { const l = this.vault.get(p); return !l || this.isHidden(l); }, cutoff, heard: heardWords(this.vault, reached), reads: (l) => { if (!reads.has(l)) reads.set(l, partyReads(this.vault, party, l, t)); return reads.get(l); } });
+  }
+
   /** What a link to a hidden note becomes. */
   placeholder(p: VaultPath | undefined): string {
     const n = p ? this.vault.get(p) : undefined;
@@ -280,12 +292,14 @@ export class Redactor {
   redactBody(n: NoteRecord, body: string): string {
     let b = body.replace(/%%[\s\S]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "");
     // players have no language files: the words a block shows go out as a table, without the secret ones
+    const pw = this.playerWords(), translated = this.revealedBy(n.data["translated-in"]);
     b = b.replace(/^([ \t]*)```wb-lexicon[^\n]*\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/gm, (_, _in: string, code: string) => {
       const hidden = (p: VaultPath) => { const l = this.vault.get(p); return !l || this.isHidden(l); };
-      const w = lexiconBlock(this.vault, n.path, code, { players: { cutoff: this.info.cutoff } });
+      const w = lexiconBlock(this.vault, n.path, code, { players: { cutoff: this.info.cutoff, heard: pw.heard } });
       return typeof w === "string" || hidden(w.lang) ? "" : blockTable(this.vault, { ...w, words: w.words.filter((x) => !hidden(x.lang)) }, hidden);
     });
-    b = redactGloss(this.vault, n.path, b, (p) => { const l = this.vault.get(p); return !l || this.isHidden(l); }, this.info.cutoff);
+    b = redactGloss(this.vault, n.path, b, { hidden: pw.hidden, cutoff: pw.cutoff, learned: (l, w) => pw.heard.has(heardKey(l, w.entry.id)), reads: translated ? undefined : pw.reads });
+    b = redactInline(this.vault, n.path, b, pw, translated);
     // secret callouts: the whole `>` block
     const lines = b.split("\n");
     const out: string[] = [];
@@ -324,7 +338,7 @@ export class Redactor {
     if (typeof v === "string") {
       const t = linkTarget(v);
       if (t !== undefined && v.trim().startsWith("[[") && v.trim().endsWith("]]") && this.hiddenTarget(t) !== null) return undefined;
-      return this.redactLinks(v);
+      return this.redactLinks(redactInline(this.vault, undefined, v, this.playerWords(), false));
     }
     if (Array.isArray(v)) {
       const out = v.map((x) => this.redactValue(x)).filter((x) => x !== undefined);

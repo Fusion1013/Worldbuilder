@@ -9,6 +9,7 @@ import type { Vault } from "../vault.ts";
 import { guessFields } from "./concepts.ts";
 import { cleanIpa } from "./ipa.ts";
 import { languageSounds } from "./data.ts";
+import { heardKey } from "./inline.ts";
 import { languageIndex, linkedNote } from "./languages.ts";
 import { byForm, etymologyText, fieldsOf, findWord, refWord, fold, lexicon, parseEtymology, partOfSpeech, PARTS_OF_SPEECH, plainGloss, saidOf, searchWords, wordAt, type Entry, type Sense, type Word } from "./lexicon.ts";
 
@@ -171,10 +172,10 @@ export const BLOCK_COLUMNS = ["form", "ipa", "pos", "gloss", "definition", "fiel
 export type BlockColumn = (typeof BLOCK_COLUMNS)[number];
 export interface LexiconBlock { lang: VaultPath; words: Word[]; more: number; columns: BlockColumn[] }
 /**
- * What a `wb-lexicon` block shows: `lang`, `filter` (as in the lexicon's search), `columns`, `sort`, `limit`, `at`.
+ * What a `wb-lexicon` block shows: `lang`, `filter` (as in the lexicon's search), `columns`, `sort`, `limit`, `at`, and `only: heard`.
  * For players, without secret words and those they can't know yet. A text says what is wrong.
  */
-export function lexiconBlock(vault: Vault, note: VaultPath | undefined, code: string, o: { at?: Cursor; players?: { cutoff: number | null } } = {}): LexiconBlock | string {
+export function lexiconBlock(vault: Vault, note: VaultPath | undefined, code: string, o: { at?: Cursor; players?: { cutoff: number | null; heard?: ReadonlyMap<string, unknown> }; /** Words players have come across, for `only: heard`. */ heard?: () => ReadonlyMap<string, unknown> } = {}): LexiconBlock | string {
   const said: Record<string, string> = {};
   for (const l of code.split(/\r?\n/)) { const m = /^\s*([\w-]+)\s*:\s*(.*?)\s*$/.exec(l); if (m) said[m[1].toLowerCase()] = m[2].replace(/^"(.*)"$/, "$1"); else if (l.trim()) return `This line can't be read: ${l.trim()}`; }
   const langs = languageIndex(vault).byPath, name = said.lang?.replace(/^\[\[|(\|.*)?\]\]$/g, "").trim(), lang = name ? linkedNote(vault, `[[${name}]]`) : note;
@@ -188,7 +189,12 @@ export function lexiconBlock(vault: Vault, note: VaultPath | undefined, code: st
   const then = t ?? o.players?.cutoff ?? null;
   let words = lexicon(vault, lang).filter((w) => wordAt(vault, w.entry, t) === "used");
   if (then !== null) words = words.map((w) => { const entry = entryAt(vault, lang, w, then); return entry === w.entry ? w : { ...w, entry }; });
-  if (o.players) words = words.filter((w) => !w.entry.secret && (o.players!.cutoff === null || wordAt(vault, w.entry, o.players!.cutoff) !== "later"));
+  if (o.players) words = words.filter((w) => (!w.entry.secret || o.players!.heard?.has(heardKey(lang, w.entry.id))) && (o.players!.cutoff === null || wordAt(vault, w.entry, o.players!.cutoff) !== "later"));
+  if (said.only !== undefined) {
+    if (said.only.toLowerCase() !== "heard") return `only: ${said.only} isn't known; it can be heard: the words players have come across`;
+    const heard = o.players?.heard ?? o.heard?.() ?? new Map();
+    words = words.filter((w) => heard.has(heardKey(lang, w.entry.id)));
+  }
   if (said.filter) words = searchWords(vault, words, said.filter);
   const sort = said.sort?.toLowerCase() ?? "form", key = (w: Word) => (sort === "gloss" ? w.entry.senses[0]?.gloss ?? "" : sort === "field" || sort === "fields" ? fieldsOf(w.entry)[0] ?? "~" : "");
   words = [...words].sort((a, b) => byForm.compare(key(a), key(b)) || byForm.compare(a.entry.form, b.entry.form));

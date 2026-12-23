@@ -90,6 +90,25 @@
       "length": "1-2"
     }
   ],
+  "numbers": [
+    "4: fer",
+    "5: fif",
+    "6: seks",
+    "7: sevn",
+    "8: aht",
+    "9: nien",
+    "10: ten",
+    "11: enlev",
+    "12: twelv",
+    "100: hund",
+    "1000: thusand",
+    "13-19: {n-10}ten",
+    "x10: {x}tig",
+    "+ x10: {small} and {big}",
+    "x100: {x} hund",
+    "x1000: {x} thusand",
+    "+: {big} {small}"
+  ],
   "lexicon": [
     { "id": "01MAG35DT0EC86YP71DDXA2J8K", "over": true, "senses": [{ "gloss": "keeper, guardian", "fields": ["people"] }], "form": "" },
     { "id": "01MAG35QJGW9YB9D8785CJ8KKY", "form": "", "pos": "n", "senses": [{ "gloss": "lord", "fields": ["rule"] }, { "gloss": "master of a house", "fields": ["rule"] }], "attested": "0730", "etymon": { "kind": "compound", "from": [{ "id": "01MAG35600HQK0ET8JSYAS7TVM", "form": "hlaf" }, { "id": "01MAG35DT0EC86YP71DDXA2J8K", "form": "werd" }] }, "computed": true },

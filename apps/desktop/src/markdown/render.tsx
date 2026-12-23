@@ -8,9 +8,10 @@
  * and images, bold, italic, strikethrough, highlight, inline code, tags and block ids.
  */
 import { memo, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { splitLink, splitNote, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { INLINE_WORD, splitLink, splitNote, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { renderDataview } from "../DataviewView.ts";
 import { SettlementCard } from "../calc/SettlementCard.tsx";
+import { InlineWord } from "../language/InlineWord.tsx";
 import { LexiconCard } from "../language/LexiconCard.tsx";
 import { GlossCard, ParadigmCard } from "../language/Paradigm.tsx";
 
@@ -325,6 +326,7 @@ function Dataview({ ctx, q }: { ctx: MdContext; q: string }) {
 
 const INLINE = new RegExp([
   String.raw`(?<esc>\\[\\\x60*_{}\[\]()#+\-.!|~=%^])`,
+  INLINE_WORD,
   String.raw`(?<wbang>!?)\[\[(?<wl>[^\]\n]+?)\]\]`,
   String.raw`!\[(?<imgAlt>[^\]\n]*)\]\((?<imgSrc>[^)\s]+)(?:\s+"[^"]*")?\)`,
   String.raw`\[(?<lText>[^\]\n]*)\]\((?<lHref>[^)\s]+)(?:\s+"[^"]*")?\)`,
@@ -358,6 +360,7 @@ export function inline(src: string, ctx: MdContext, keyBase: string): ReactNode[
     const key = `${keyBase}-${k++}`;
     const g = m.groups!;
     if (g.esc !== undefined) out.push(g.esc.slice(1));
+    else if (g.wText !== undefined) out.push(<InlineWord key={key} vault={ctx.vault} version={ctx.version} note={ctx.note} lang={g.wLang} at={g.wAt} text={g.wText} meaning={g.wSay} raw={m[0]} onOpen={ctx.onOpen} />);
     else if (g.wl !== undefined) out.push(wikilink(g.wl, g.wbang === "!", ctx, key));
     else if (g.imgSrc !== undefined) {
       const href = g.imgSrc;

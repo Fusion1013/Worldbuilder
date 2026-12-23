@@ -7,3 +7,5 @@ fields:
   lang: { type: link, target: [ language ], relation: "written in" }
   author: { type: link, target: [ character ], relation: "written by" }
   script: { type: link, target: [ script ], relation: "in the script" }
+  # the session in which players got it translated; until then they see only what they can read
+  translated-in: { type: link, target: [ session ] }

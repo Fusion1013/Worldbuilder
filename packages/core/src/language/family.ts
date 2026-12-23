@@ -333,7 +333,7 @@ export async function detachDialect(vault: Vault, lang: VaultPath): Promise<Muta
   const f = languageFile(vault, lang), had = lexicon(vault, lang), s = languageSounds(vault, lang), words = had.length > 0;
   if (!f.raw) return f.errors[0] ?? "its file can't be read";
   const turn: Mutation[] = [{ kind: "setProperty", path: lang, key: "descends-from", value: n.data["dialect-of"] }, { kind: "deleteProperty", path: lang, key: "dialect-of" }];
-  const copy: LanguageData = { ...(s.phonology && { phonology: s.phonology }), ...(s.orthographies.length && { orthographies: s.orthographies }), ...(s.names?.length && { names: s.names }), ...(s.grammar && { grammar: s.grammar }), ...(words && { evolution: f.data.evolution ?? { changes: [] } }) };
+  const copy: LanguageData = { ...(s.phonology && { phonology: s.phonology }), ...(s.orthographies.length && { orthographies: s.orthographies }), ...(s.names?.length && { names: s.names }), ...(s.grammar && { grammar: s.grammar }), ...(s.numbers?.length && { numbers: s.numbers }), ...(words && { evolution: f.data.evolution ?? { changes: [] } }) };
   if (!Object.keys(copy).length) return turn;
   const without = (ms: Mutation[] | string): Mutation[] => { if (typeof ms === "string") throw Error(ms); return ms; };
   try {
@@ -347,7 +347,7 @@ export async function detachDialect(vault: Vault, lang: VaultPath): Promise<Muta
     if (!tried.ok) return tried.error ?? "it can't be changed";
     const now = new Map(lexicon(v, lang).map((w) => [w.entry.id, w.entry])), put: Entry[] = [], was = new Set(had.map((w) => w.entry.id));
     for (const { entry: e } of had) {
-      const x = now.get(e.id), same = x && x.form === e.form && JSON.stringify(x.senses) === JSON.stringify(e.senses) && ["pos", "class", "attested", "obsolete", "notes", "ipa", "irregular", "variants", "tags", "secret"].every((k) => JSON.stringify(x[k as keyof Entry]) === JSON.stringify(e[k as keyof Entry]));
+      const x = now.get(e.id), same = x && x.form === e.form && JSON.stringify(x.senses) === JSON.stringify(e.senses) && ["pos", "class", "attested", "obsolete", "notes", "ipa", "irregular", "variants", "tags", "secret", "revealed"].every((k) => JSON.stringify(x[k as keyof Entry]) === JSON.stringify(e[k as keyof Entry]));
       if (same) continue;
       const { computed, ...plain } = e;
       put.push(x && x.form === e.form ? e : e.etymon?.kind !== "inherited" && computed ? e : plain);

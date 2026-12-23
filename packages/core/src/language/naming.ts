@@ -24,7 +24,7 @@ const spokenAt = (vault: Vault, space: string, at: Pt, t: Cursor, note?: VaultPa
   return { native: [...p.native].sort((a, b) => b.weight - a.weight).map((x) => ({ lang: x.lang, share: x.weight })), other: p.roles.filter((r) => r.role !== "secret").flatMap((r) => r.spoken.map((x) => ({ lang: x.lang }))) };
 };
 /** What a note says is spoken there: at its place on a map, else in its own list, for a nation that isn't drawn yet. */
-function spokenBy(vault: Vault, n: NoteRecord, t: Cursor): { native: Said; other: Said } {
+export function spokenBy(vault: Vault, n: NoteRecord, t: Cursor): { native: Said; other: Said } {
   const at = vault.time.placeAt(n, t);
   if (at) return spokenAt(vault, at.space, [at.x, at.y], t, n.path);
   const said = placeLanguages(vault, n, t).filter((x) => x.role !== "secret"), native = said.filter((x) => roleGroup(x.role) === "native");
@@ -45,6 +45,9 @@ const makers = (vault: Vault, { native, other }: { native: Said; other: Said }):
   const all = [...native, ...other];
   return all.filter((x, i) => all.findIndex((y) => y.lang === x.lang) === i).flatMap((x) => { const sounds = able(vault, x.lang); return sounds ? [{ ...x, sounds }] : []; });
 };
+
+/** What someone most likely grew up speaking: the commonest native language where they are from. */
+export const nativeNear = (vault: Vault, n: NoteRecord, t: Cursor): VaultPath | undefined => through(vault, n, t, ["home", "region", "part-of", "location", "seat", "faction"], (x) => spokenBy(vault, x, t).native[0]?.lang);
 
 /** What people there grow up speaking and can name things in, the commonest first; then its other languages. */
 export const languagesAt = (vault: Vault, at: { space: string; at: Pt; t: Cursor; note?: VaultPath }): NamingLanguage[] => makers(vault, spokenAt(vault, at.space, at.at, at.t, at.note));

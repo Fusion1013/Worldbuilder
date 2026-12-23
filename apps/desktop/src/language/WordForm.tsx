@@ -1,7 +1,7 @@
 /** One word: what it means, how it is said, where it comes from and what came of it (LANGUAGES.md §9.1, §9.3). */
 import { useEffect, useMemo, useState } from "react";
 import {
-  classesOf, deriveFrom, descendantsOf, ETYMON_KINDS, etymologyOf, etymologyText, parseEtymology, paradigms, PARTS_OF_SPEECH, partOfSpeech, saidOf, stageOf, usesOf, wordNote,
+  classesOf, deriveFrom, descendantsOf, ETYMON_KINDS, etymologyOf, etymologyText, lensInfo, parseEtymology, paradigms, PARTS_OF_SPEECH, partOfSpeech, saidOf, stageOf, usesOf, wordNote,
   type DescendantNode, type Entry, type EtymologyNode, type FormCell, type Sense, type Word, type WordIssue,
 } from "@worldbuilder/core";
 import { TextField } from "./fields.tsx";
@@ -62,7 +62,8 @@ export function WordForm({ p, word, issues, fieldNames, onPut, onAdd, onDrop, on
           <label>Also written <TextField label="Other spellings" value={(e.variants ?? []).join(", ")} onSave={(v) => put("Other spellings", { variants: list(v) })} /></label>
           <label>Tags <TextField label="Tags" value={(e.tags ?? []).join(", ")} onSave={(v) => put("Tags", { tags: list(v) })} /></label>
           <label>Notes <TextField area={2} label="Notes" value={e.notes ?? ""} onSave={(v) => put("Notes", { notes: text(v) })} /></label>
-          <label className="chk"><span /><span><input type="checkbox" checked={!!e.secret} onChange={(x) => put("Secrecy", { secret: x.target.checked || undefined })} data-testid="word-secret" /> GM only: players never see it</span></label>
+          <label className="chk"><span /><span><input type="checkbox" checked={!!e.secret} onChange={(x) => put("Secrecy", { secret: x.target.checked || undefined })} data-testid="word-secret" /> GM only: players don't see it</span></label>
+          <label title="The session in which players learn it: from then on they know what it means, also when it is GM only">Learned in <TextField label="Learned in" list="le-sessions" placeholder="a session" value={(e.revealed ?? "").replace(/^\[\[|\]\]$/g, "")} onSave={(v) => put("Learning", { revealed: v.trim() ? `[[${v.trim().replace(/^\[\[|\]\]$/g, "")}]]` : undefined })} data-testid="word-revealed" /></label>
         </div>
       </fieldset>
       {tables.length > 0 && <><h4>Its forms</h4><div data-testid="word-forms">{tables.map((x) => <ParadigmTable key={x.table.id} p={x} onCell={setCell} on={cell?.key} />)}</div>
@@ -80,6 +81,7 @@ export function WordForm({ p, word, issues, fieldNames, onPut, onAdd, onDrop, on
         <button onClick={onDrop} data-testid="word-drop">{word.own && !word.changed ? "Remove" : `Not used in ${p.title}`}</button>
       </div>
       <datalist id="le-pos">{Object.entries(PARTS_OF_SPEECH).map(([k, x]) => <option key={k} value={k}>{x.label}</option>)}</datalist>
+      <datalist id="le-sessions">{lensInfo(vault, {}).sessions.map((s) => <option key={s.path} value={s.title} />)}</datalist>
       <datalist id="le-class">{classes.map((c) => <option key={c} value={c} />)}</datalist>
       <datalist id="le-fields">{fieldNames.map((f) => <option key={f} value={f} />)}</datalist>
       <datalist id="le-register">{["formal", "slang", "poetic", "taboo", "old-fashioned", "religious"].map((f) => <option key={f} value={f} />)}</datalist>
