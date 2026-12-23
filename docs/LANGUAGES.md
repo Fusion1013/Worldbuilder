@@ -534,6 +534,8 @@ fc-date: "0450"
 - **Font export**: build a `.ttf`/`.woff2` from the glyphs (with Private Use Area code points) so the script can be typed in other apps.
 - **Rendering**: a script is shown in the editor, in notes ([§13.4](#134-languages-in-notes)), on map labels and in handout exports.
 
+**As built (L8, second part):** drawn letters are lines of points in a `.glyphs.json` file, which `glyphs` names; which languages use a script is said by `scripts` on the language (not `used-by`), and a text names its own with `script`; words show in a script through a `wb-script` block; shapes can be taken out of a font, but a `font` on the note does nothing. Not built: WOFF2, scripts on map labels, letters as map stamps, the script keyboard. See the [report](PHASEL8B.md).
+
 ### 7.3 Typing
 
 - An **IPA keyboard** panel and shortcuts (`th` → θ, `S` → ʃ, configurable) in every field that takes phonemes.
@@ -811,9 +813,11 @@ Because rules have dates, the engine computes the form of any word at any date T
 - **Hover glosses** in notes about a given period ([§13.4](#134-languages-in-notes)).
 - **Place names on the map** that change with the time cursor: scrub from 0600 to 1040 and *Stanford* becomes *Stanfurd* becomes *Stamford* ([§12.6](#126-place-names-in-the-map-language)).
 
-### 10.7 Reconstruction help (later)
+### 10.7 Reconstruction help
 
 The reverse direction, for authors who start from the daughters: given cognate entries in several languages, suggest a proto-form and the sound correspondences that link them (a simple comparative-method aid: align segments, count correspondences, propose rules). This is an assistant, never automatic.
+
+**As built (L8, second part):** *Work out older words* in the Evolution tab of a language with two or more daughters. The suggested changes are run on the suggested words, and it says how many come out right.
 
 ---
 
@@ -1000,6 +1004,8 @@ A panel for writing short phrases (inscriptions, oaths, names of things):
 - Sound changes can be shown as small markers on a language's band, and a language's band can expand into its stages.
 - History notes can reference languages (`languages-affected` on a conquest), and the Checks panel can flag a history event where people negotiate without a shared language (when participants have languages).
 
+**As built (L8, second part):** a grouping of lanes, *Languages*, with a row for each language under the one it comes from; stages, `languages-affected` and the check on negotiations are not built.
+
 ### 13.7 Search and queries
 
 The query language ([DESIGN.md §7.6](DESIGN.md#76-filtering)) gains:
@@ -1025,7 +1031,7 @@ Global search finds lexicon entries (by form and gloss) next to notes, with a *W
 - **Flashcards**: practice a language's vocabulary, for authors who want to write in it.
 - **Diff two languages**: side-by-side lexicon of two related languages with cognates aligned and sound correspondences highlighted.
 
-**As built (L8, first part):** how well someone knows a language goes after its link, `languages: ["[[Aldic]] native", "[[Old Aldic]] reading"]`, instead of in a second list; an inline word can carry a date and a meaning, `{Aldic@0700|hlaif|bread}`; a text becomes readable with `translated-in`; the translation helper and numbers are in the Grammar tab, and "who understands whom" is in the Languages panel; `understands [[Marcher]] >= 50` takes a percentage or a fraction. Not built: grouping boards by language, unknown-word detection in plain text, `cognate-of` and `word … in` in filters, handout export, calendar words, statistics and flashcards. See the [report](PHASEL8A.md).
+**As built (L8, first part):** how well someone knows a language goes after its link, `languages: ["[[Aldic]] native", "[[Old Aldic]] reading"]`, instead of in a second list; an inline word can carry a date and a meaning, `{Aldic@0700|hlaif|bread}`; a text becomes readable with `translated-in`; the translation helper and numbers are in the Grammar tab, and "who understands whom" is in the Languages panel; `understands [[Marcher]] >= 50` takes a percentage or a fraction. Not built: grouping boards by language, unknown-word detection in plain text, `cognate-of` and `word … in` in filters, calendar words, statistics and flashcards. See the [report](PHASEL8A.md). Handout export and texts in their script came with the [second part](PHASEL8B.md).
 
 ---
 
@@ -1056,6 +1062,8 @@ Added to the Consistency panel, each with a one-click fix where possible:
 | **Font** (TTF, WOFF2) | ✓ (glyphs from a font) | ✓ | From script glyphs ([§7.2](#72-scripts)) |
 | **Map exports** | | ✓ | Language and isogloss maps through the existing map export, with legend |
 | **JSON** | ✓ | ✓ | The sidecar itself; also used to copy a language to another world |
+
+As built, fonts go out as TTF only, and LIFT keeps what it has no place for in fields of its own (`worldbuilder-…`).
 
 Imports are previewed and applied as one undoable mutation batch, matching existing entries by form and gloss.
 
@@ -1246,7 +1254,7 @@ Each phase is usable on its own; casual features come first.
 | **L6. Families and relations** (built, [report](PHASEL6.md)) | Linguistic relation kinds, family board with time axis, groups, dialect inheritance and detach, similarity and intelligibility matrices, contact view | The family tree is drawn automatically and stays right as languages are added |
 | **L7. Advanced map** (built, [report](PHASEL7.md)) | Isogloss maps, relation arcs and intelligibility choropleth, place names and exonyms, label language, speaker counts from population, spread notes, history strip | The map can be read as a linguistic atlas at any date |
 | **L8, first part. At the table** (built, [report](PHASEL8A.md)) | Inline words and hovers, translation helper, characters' languages and "who understands whom", player lexicons and texts players can't read, languages in filters, numbers | A GM can run a scene with several languages, and players see only what their characters can read |
-| **L8, second part. Extras** | Scripts and glyph editor, font export, handout export, timeline lane, LIFT, reconstruction help | GM and player features, in any order |
+| **L8, second part. Extras** (built, [report](PHASEL8B.md)) | Scripts and glyph editor, font export, handout export, timeline lane, LIFT, reconstruction help | GM and player features, in any order |
 
 ---
 

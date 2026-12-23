@@ -1,7 +1,7 @@
 /** Lexicon: the language's words, searched both ways, added a line at a time (LANGUAGES.md §9). */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  entryAt, stageOf, storeWords, wordNote, byForm, dictionaryMutations, dropWord, entryOf, fieldCounts, FIELDS, fieldsOf, goneWords, inField, lexicon, lexiconCsv, lexiconIssues, newId, ownWords, parseWordLine, parseWordQuery, PARTS_OF_SPEECH, saidOf, searchWords, suggestWords,
+  entryAt, stageOf, storeWords, wordNote, byForm, dictionaryMutations, dropWord, entryOf, fieldCounts, FIELDS, fieldsOf, goneWords, inField, lexicon, lexiconCsv, liftText, lexiconIssues, newId, ownWords, parseWordLine, parseWordQuery, PARTS_OF_SPEECH, saidOf, searchWords, suggestWords,
   wordAt, wordNoteMutations, wordNoteSync, WORD_ISSUES, type Entry, type Word, type WordIssueKind,
 } from "@worldbuilder/core";
 import { download } from "../../battle/common.ts";
@@ -58,6 +58,7 @@ export function LexiconTab(p: TabProps) {
   const secrets = all.some((w) => w.entry.secret), hidden = (l: string) => { const n = vault.get(l); return !n || vault.isSecret(n); };
   const out = (how: string) => {
     if (how === "csv") download(`${title} words.csv`, new Blob(["\uFEFF" + lexiconCsv(vault, shown)], { type: "text/csv" }));
+    else if (how === "lift") download(`${title} words.lift`, new Blob([liftText(vault, path, shown)], { type: "application/xml" }));
     else if (how) { const { path: at, ms } = dictionaryMutations(vault, path, { secrets: how === "gm", hidden }); void p.run(`Dictionary of ${title}`, ms).then((ok) => ok && p.onOpen(at)); }
   };
   const row = (w: Word) => {
@@ -79,7 +80,7 @@ export function LexiconTab(p: TabProps) {
           {view === "words" && <input type="search" className="grow" placeholder="A word, a meaning, or pos = v and field = sea" title="Finds words by spelling, sound and meaning. Conditions: pos, field, from, tag, register, class, form, gloss, has, no" aria-label="Search the words" value={find} onChange={(e) => setFind(e.target.value)} data-testid="lexicon-find" />}
           {view === "gaps" && <span className="spacer" />}
           <button onClick={() => setBring("")} data-testid="words-import">Bring in…</button>
-          <select value="" aria-label="Take out" disabled={!all.length} onChange={(e) => out(e.target.value)} data-testid="words-export"><option value="">Take out…</option><option value="csv">{shown.length === all.length ? "Spreadsheet (CSV)" : `Spreadsheet of these ${shown.length} (CSV)`}</option><option value="note">Dictionary note</option>{secrets && <option value="gm">Dictionary note with secret words</option>}</select>
+          <select value="" aria-label="Take out" disabled={!all.length} onChange={(e) => out(e.target.value)} data-testid="words-export"><option value="">Take out…</option><option value="csv">{shown.length === all.length ? "Spreadsheet (CSV)" : `Spreadsheet of these ${shown.length} (CSV)`}</option><option value="lift">For dictionary programs (LIFT)</option><option value="note">Dictionary note</option>{secrets && <option value="gm">Dictionary note with secret words</option>}</select>
         </div>
         {view === "words" && <>
           <div className="le-line">

@@ -106,7 +106,8 @@ export function suggestRules(p: Phonology): string[] {
 
 /** The spelling a language's words are shown in; plain letters when it has none. */
 export function mainSpelling(p: Phonology, all: Orthography[]): Orthography {
-  const o = all.find((x) => x.default) ?? all[0];
+  // how a script is written with is no spelling to show words in
+  const own = all.filter((x) => !x.script), o = own.find((x) => x.default) ?? own[0];
   if (o) return o;
   let made = plain.get(p);
   if (!made) plain.set(p, (made = { id: "plain", label: "Plain letters", rules: suggestRules(p) }));

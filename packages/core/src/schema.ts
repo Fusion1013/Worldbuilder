@@ -659,6 +659,8 @@ color: "#8a6d3b"
 fields:
   kind: { type: enum, values: [ alphabet, abjad, abugida, syllabary, logography, mixed ] }
   direction: { type: enum, values: [ ltr, rtl, ttb, boustrophedon ] }
+  # its letters: drawn in the language editor, under Writing
+  glyphs: { type: text }
 `,
   relationship: `name: Relationship
 icon: link

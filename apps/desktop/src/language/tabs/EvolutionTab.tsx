@@ -1,10 +1,11 @@
 /** Evolution: the sound changes that make this language's words out of its ancestor's (LANGUAGES.md §10). */
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
-  adoptable, changeSounds, evolutionReport, languageFile, lexicon, ownWords, parentsOf, previewChanges, ruleOrder, stageOf, startEvolving, storeWords,
+  adoptable, changeSounds, daughtersOf, evolutionReport, languageFile, lexicon, ownWords, parentsOf, previewChanges, ruleOrder, stageOf, startEvolving, storeWords,
   type Entry, type Evolution, type RuleReport,
 } from "@worldbuilder/core";
 import { SoundKeys, TextField } from "../fields.tsx";
+import { Reconstruct } from "../Reconstruct.tsx";
 import { History, when } from "../History.tsx";
 import type { TabProps } from "../LanguageEditor.tsx";
 
@@ -12,6 +13,16 @@ const lines = (t: string) => { const l = t.replace(/\s+$/, "").split("\n").map((
 const MORE = 60;
 
 export function EvolutionTab(p: TabProps) {
+  const { vault, version, path } = p, daughters = useMemo(() => daughtersOf(vault, path).length, [vault, version, path]), up = parentsOf(vault, vault.get(path)!)[0], [older, setOlder] = useState(!up);
+  if (daughters < 2) return <Changes {...p} />;
+  return (
+    <>
+      <div className="le-line"><div className="seg" role="group" aria-label="Which way"><button className={older ? "" : "on"} onClick={() => setOlder(false)}>Its sound changes</button><button className={older ? "on" : ""} onClick={() => setOlder(true)} data-testid="evo-older">Work out older words</button></div></div>
+      {older ? <Reconstruct p={p} /> : <Changes {...p} />}
+    </>
+  );
+}
+function Changes(p: TabProps) {
   const { vault, version, path, title } = p, s = stageOf(vault, path), up = parentsOf(vault, vault.get(path)!)[0], upTitle = up && vault.get(up)?.title;
   const ev: Evolution = languageFile(vault, path).data.evolution ?? { changes: [] }, saved = ev.changes.join("\n");
   const [text, setText] = useState(saved), [pick, setPick] = useState<{ rule?: number; word?: string }>({});

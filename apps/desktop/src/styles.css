@@ -1838,6 +1838,7 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .le-history { border-collapse: collapse; margin: 6px 0; max-width: 100%; }
 .le-history td { padding: 2px 12px 2px 0; vertical-align: baseline; }
 .le-history td:first-child { white-space: nowrap; }
+.le-history th { padding: 2px 12px 2px 0; text-align: left; }
 .le-history tr.stage td, .le-history tr.start td { border-top: 1px solid var(--line); }
 .le-history code, .le-steps code, .le-step code { font-size: 12.5px; }
 .le-steps { list-style: none; margin: 0; padding: 0; }
@@ -1916,3 +1917,24 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .pp-cell { text-align: center; background: linear-gradient(to right, color-mix(in srgb, var(--accent) 28%, transparent) var(--p), transparent var(--p)); }
 .tr-text { font-size: 18px; }
 .num-list { columns: 150px; }
+
+/* scripts: words in letters of their own, and the sheet to draw them on */
+.script-text { display: block; max-width: 100%; height: auto; margin: 4px 0; }
+.script-card { margin: 8px 0; padding: 4px 0; }
+.script-sample { min-height: 44px; overflow-x: auto; }
+.script-make { padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.script-letters { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.script-letters span { display: inline-flex; flex-direction: column; align-items: center; }
+.glyph-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 5px; }
+.glyph-list button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 68px; padding: 4px; min-width: 0; }
+.glyph-list button.on { border-color: var(--accent); background: #3a3220; }
+.glyph-list svg { height: 42px; max-width: 100%; }
+.glyph-list span { flex: 1; font-size: 20px; }
+.glyph-list small { color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.glyph-draw { display: block; width: 100%; height: min(420px, 55vh); background: #171a1f; border: 1px solid var(--line); border-radius: 6px; touch-action: none; cursor: crosshair; }
+.glyph-draw.move { cursor: default; }
+.glyph-draw:focus-visible { outline: 2px solid var(--accent); }
+.glyph-dot { fill: #171a1f; stroke: var(--accent); stroke-width: 5; opacity: 0.6; }
+.glyph-dot.on { fill: var(--accent); opacity: 1; }
+.rec-words { max-height: 52vh; overflow: auto; }
+.rec-words tr.faded { opacity: 0.5; }

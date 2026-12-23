@@ -16,7 +16,7 @@ import { WritingTab } from "./tabs/WritingTab.tsx";
 
 export const TABS = { overview: "Overview", sounds: "Sounds", writing: "Writing", grammar: "Grammar", lexicon: "Lexicon", evolution: "Evolution", relations: "Relations", names: "Names" } as const;
 export type LangTab = keyof typeof TABS;
-export interface LanguageEditorPrefs { language?: string; tab?: LangTab; /** The word open in the lexicon. */ word?: string }
+export interface LanguageEditorPrefs { language?: string; tab?: LangTab; /** The word open in the lexicon. */ word?: string; /** The script open under Writing. */ script?: string }
 
 export interface TabProps {
   vault: Vault; version: number; cursor: Cursor; path: string; title: string; sounds: LanguageSounds;
@@ -26,6 +26,8 @@ export interface TabProps {
   onOpen: (path: string) => void; onNew: (r: NewNoteRequest) => void; onTab: (t: LangTab) => void;
   /** The word open in the lexicon; one of another language opens that language. */
   word?: string; onWord: (id: string | undefined, lang?: string) => void;
+  /** The script open under Writing; none shows the spelling. */
+  script?: string; onScript: (script: string | undefined) => void;
 }
 export const EMPTY: Phonology = { inventory: [], classes: {}, syllables: [], words: {}, never: [], onsets: [], codas: [], stress: "none" };
 
@@ -48,7 +50,7 @@ export function LanguageEditor({ vault, version, cursor, selected, prefs, onPref
     <div className="workbench language-editor" data-testid="language-editor">
       <header>
         <span className="lg-swatch" style={{ background: info.color }} />
-        <select value={path} aria-label="Language" onChange={(e) => onPrefs({ ...prefs, language: e.target.value, word: undefined })} data-testid="le-language">
+        <select value={path} aria-label="Language" onChange={(e) => onPrefs({ ...prefs, language: e.target.value, word: undefined, script: prefs.script && "*" })} data-testid="le-language">
           {[...familyColors.keys()].map((f) => <optgroup key={f} label={vault.get(f)?.title ?? f}>{familyTree(vault, f).map(({ info: l, depth }) => <option key={l.note.path} value={l.note.path}>{"\u2003".repeat(depth)}{l.note.title}</option>)}</optgroup>)}
         </select>
         <div className="seg" role="tablist" aria-label="Parts of the language">{(Object.keys(TABS) as LangTab[]).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => onPrefs({ ...prefs, language: path, tab: t })} data-testid={`le-tab-${t}`}>{TABS[t]}</button>)}</div>
@@ -56,7 +58,7 @@ export function LanguageEditor({ vault, version, cursor, selected, prefs, onPref
         <button onClick={() => onOpen(path)}>Open note</button>
       </header>
       {file.errors.map((e) => <div key={e} className="banner error">{e}{file.raw ? "" : ". Nothing here is saved until that is put right."}</div>)}
-      <div className="wk-body" key={path}><Tab {...{ vault, version, cursor, path, title, sounds, save, run, onOpen, onNew }} word={prefs.word} onWord={(word, lang) => onPrefs({ ...prefs, language: lang ?? path, tab: "lexicon", word })} onTab={(t) => onPrefs({ ...prefs, language: path, tab: t })} /></div>
+      <div className="wk-body" key={path}><Tab {...{ vault, version, cursor, path, title, sounds, save, run, onOpen, onNew }} word={prefs.word} script={prefs.script} onScript={(script) => onPrefs({ ...prefs, language: path, tab: "writing", script })} onWord={(word, lang) => onPrefs({ ...prefs, language: lang ?? path, tab: "lexicon", word })} onTab={(t) => onPrefs({ ...prefs, language: path, tab: t })} /></div>
     </div>
   );
 }

@@ -4,6 +4,7 @@ lang: "[[Old Aldic]]"
 author: "[[Aldric the Founder]]"
 fc-date: "0562"
 translated-in: "[[Session 5]]"
+script: "[[Aldic runes]]"
 ---
 # The Founding Oath of Varn
 

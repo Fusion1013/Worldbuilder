@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { seasonSpans } from "@worldbuilder/core";
-import type { Cursor, DateValue, Mutation, NoteRecord, Precision, Vault } from "@worldbuilder/core";
+import { isLanguage, languageIndex, languageMarks, languageOrder, seasonSpans } from "@worldbuilder/core";
+import type { Cursor, DateValue, LanguageMark, Mutation, NoteRecord, Precision, Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { cursorLabel, nextLabel, seasonColor, spanLabel, worldRange } from "./timeui.ts";
 import { niceStep } from "./TimeBar.tsx";
 
-export type GroupMode = "type" | "region" | "faction" | "part-of" | "characters" | "custom";
+export type GroupMode = "type" | "region" | "faction" | "part-of" | "characters" | "languages" | "custom";
 /** How a lane is laid out: every label (expanded), markers packed with labels where they fit (compact), or a density strip (collapsed). */
 export type Density = "expanded" | "compact" | "collapsed";
 
@@ -36,6 +36,8 @@ interface Item {
   label: string;
   instant: boolean;
   ticks: { day: number; text: string }[];
+  /** A language: its sound changes, and the languages that begin from it. */
+  marks?: LanguageMark[];
   events?: { day: number; n: NoteRecord }[];   // lifelines: events the character took part in
   /** Visual position for explicitly grouped instant events; dates remain unchanged. */
   timelineX?: number;
@@ -126,10 +128,11 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
     for (const n of vault.notes.values()) {
       const t = vault.time.noteTime(n);
       if (!t.dated || (match && !match(n))) continue;
-      const ticks = vault.time.changesOf(n).map((c) => ({ day: c.day, text: `${c.key.split("@")[0]} → ${String(c.value).replace(/^\[\[|\]\]$/g, "")}, ${cals.format(c.day, c.precision, t.calendar)}` }));
+      const lang = isLanguage(vault, n), marks = lang ? languageMarks(vault, n.path) : undefined;
+      const ticks = marks ? marks.filter((m) => m.kind === "value").map((m) => ({ day: m.day, text: m.text })) : vault.time.changesOf(n).map((c) => ({ day: c.day, text: `${c.key.split("@")[0]} → ${String(c.value).replace(/^\[\[|\]\]$/g, "")}, ${cals.format(c.day, c.precision, t.calendar)}` }));
       // a history note with one date is an event, whatever its precision; the precision is drawn as a halo
       const instant = (!!t.start && t.history && !t.end) || (Number.isFinite(t.from) && t.from === t.to);
-      out.push({ n, from: t.from, to: t.to, start: t.start, end: t.end, color: colorOf(vault, n.type), label: (t.start?.approximate || t.end?.approximate ? "c. " : "") + n.title, instant, ticks });
+      out.push({ n, from: t.from, to: t.to, start: t.start, end: t.end, color: (lang && languageIndex(vault).byPath.get(n.path)?.color) || colorOf(vault, n.type), marks, label: (t.start?.approximate || t.end?.approximate ? "c. " : "") + n.title, instant, ticks });
     }
     return out.sort((a, b) => a.from - b.from || a.n.title.localeCompare(b.n.title));
   }, [vault, version, match, cals]);
@@ -171,6 +174,12 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
       groups.set("Characters", [...byChar.values()]);
       list = [];
     }
+    /** Languages: a lane for each family, and in it a row for each language, under the one it comes from. */
+    if (mode === "languages") {
+      const byPath = new Map(items.map((it) => [it.n.path, it]));
+      for (const { path, family } of languageOrder(vault)) { const it = byPath.get(path); if (!it) continue; const k = vault.get(family)?.title ?? family; if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(it); }
+      list = [];
+    }
     for (const it of list) { const k = keyOf(it); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(it); }
     const keys = [...groups.keys()].sort((a, b) => (a === "session" ? 1 : b === "session" ? -1 : a.localeCompare(b)));
     let y = TOP;
@@ -188,7 +197,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
     }
     for (const k of keys) {
       const its = groups.get(k)!;
-      const dens = densityOf(k, its.length);
+      const dens = mode === "languages" && !density[laneId(k)] ? "expanded" : densityOf(k, its.length);
       const label = mode === "type" ? vault.schemas.resolve(k)?.name ?? k : k;
       const color = mode === "type" ? colorOf(vault, k) : "#8b949e";
       if (dens === "collapsed") {
@@ -203,7 +212,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
         const groupValue = it.n.data["timeline-group"];
         const groupId = typeof groupValue === "string" && groupValue.trim() && vault.schemas.isA(it.n.type, "event") ? groupValue.trim() : undefined;
         let row = groupId ? rows.find((r) => r.groups.has(groupId)) : undefined;
-        if (!row && mode !== "characters") row = rows.find((r) => r.end < x0 - 4);
+        if (!row && mode !== "characters" && mode !== "languages") row = rows.find((r) => r.end < x0 - 4);
         if (!row) { row = { end: -Infinity, items: [], groups: new Map() }; rows.push(row); }
         // A shared timeline-group makes instant events read as a sequence on one row.
         // Keep their source dates intact; only their visual markers are laid out adjacently.
@@ -487,6 +496,9 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
         {it.ticks.map((tk, k) => (
           <rect key={k} x={x(tk.day) - 1} y={top - 2} width={2.5} height={h + 4} fill="#fff" opacity={0.9}><title>{tk.text}</title></rect>
         ))}
+        {it.marks?.map((m, k) => m.kind === "change"
+          ? <circle key={"m" + k} cx={x(m.day)} cy={top + h - 4} r={2.6} fill="#fff" stroke="#1b1f24" strokeWidth={0.8} data-testid="tl-change"><title>{m.text}</title></circle>
+          : m.kind === "split" ? <path key={"m" + k} d={`M${x(m.day)} ${top + h / 2 - 5} l5 5 l-5 5 l-5 -5 z`} fill={languageIndex(vault).byPath.get(m.to!)?.color ?? "#fff"} stroke="#fff" strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); select(m.to!); }} data-testid="tl-split"><title>{m.text}, {cals.format(m.day, "year")}</title></path> : null)}
         {it.events?.map((ev, k) => (
           <path key={k} d={`M${x(ev.day)} ${top + 1} l${(h - 2) / 2} ${(h - 2) / 2} l${-(h - 2) / 2} ${(h - 2) / 2} l${-(h - 2) / 2} ${-(h - 2) / 2} z`} fill={colorOf(vault, ev.n.type)} stroke="#1b1f24"
             onPointerDown={(e) => { e.stopPropagation(); select(ev.n.path); }}><title>{ev.n.title} · {spanLabel(vault, ev.n)}</title></path>
@@ -538,7 +550,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
           <text x={31} y={lane.y + 15} className="tl-group">{lane.label} <tspan className="muted">{count}</tspan></text>
           <title>{collapsed ? "Show this lane" : "Collapse this lane"}</title>
         </g>
-        {!collapsed && mode !== "characters" && lane.key !== RECURRING && (
+        {!collapsed && mode !== "characters" && mode !== "languages" && lane.key !== RECURRING && (
           <text x={width - 8} y={lane.y + 15} textAnchor="end" className="tl-density" role="button"
             onPointerDown={(e) => { e.stopPropagation(); setLane(lane.key, lane.density === "compact" ? "expanded" : "compact"); }}>
             {lane.density === "compact" ? "Compact ▾" : "Expanded ▾"}
@@ -602,7 +614,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
         <label>Lanes
           <select value={mode} aria-label="Group lanes by" onChange={(e) => setMode(e.target.value as GroupMode)}>
             <option value="type">Type</option><option value="region">Region</option><option value="faction">Faction</option>
-            <option value="part-of">Part of</option><option value="characters">Character lifelines</option><option value="custom">Property…</option>
+            <option value="part-of">Part of</option><option value="characters">Character lifelines</option><option value="languages">Languages</option><option value="custom">Property…</option>
           </select>
         </label>
         {mode === "custom" && <input value={custom} placeholder="property" aria-label="Group by property" onChange={(e) => setCustom(e.target.value)} />}

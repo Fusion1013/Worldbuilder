@@ -1,10 +1,19 @@
 /** Writing: how the sounds are spelled, in one or more ways (LANGUAGES.md §7.1). */
 import { useMemo, useState } from "react";
 import { compileSpelling, mainSpelling, pronounce, readForm, readSpelling, sameSpelling, sampleWords, spell, suggestRules, wordIssues, type Orthography } from "@worldbuilder/core";
+import { Scripts } from "../Glyphs.tsx";
 import { SoundKeys, TextField } from "../fields.tsx";
 import { Inherited, isOwn, type TabProps } from "../LanguageEditor.tsx";
 
 export function WritingTab(p: TabProps) {
+  return (
+    <>
+      <div className="le-line"><div className="seg" role="group" aria-label="Spelling or scripts"><button className={p.script ? "" : "on"} onClick={() => p.onScript(undefined)} data-testid="wr-spelling">Spelling</button><button className={p.script ? "on" : ""} onClick={() => p.onScript("*")} data-testid="wr-scripts">Scripts</button></div></div>
+      {p.script ? <Scripts {...p} /> : <Spelling {...p} />}
+    </>
+  );
+}
+function Spelling(p: TabProps) {
   const ph = p.sounds.phonology, all = p.sounds.orthographies, own = isOwn(p, "orthographies");
   const [which, setWhich] = useState<string | null>(null), [ipa, setIpa] = useState(""), [text, setText] = useState("");
   const o = all.find((x) => x.id === which) ?? (ph ? mainSpelling(ph, all) : undefined);
@@ -23,7 +32,7 @@ export function WritingTab(p: TabProps) {
       <div className="le-cols">
         <fieldset disabled={!own}>
           {stored && <div className="le-line"><TextField className="grow" label="Name of the spelling" value={o.label ?? o.id} onSave={(v) => put("Name a spelling", { label: v.trim() || undefined })} />
-            {all.length > 1 && <><label className="chk"><input type="radio" checked={o === mainSpelling(ph, all)} onChange={() => void save("Main spelling", all.map((x) => ({ ...x, default: x === o ? true : undefined })))} /> main one</label><button onClick={() => { void save("Remove a spelling", all.filter((x) => x !== o)); setWhich(null); }}>Remove</button></>}</div>}
+            {all.length > 1 && <>{!o.script && <label className="chk"><input type="radio" checked={o === mainSpelling(ph, all)} onChange={() => void save("Main spelling", all.map((x) => ({ ...x, default: x === o ? true : undefined })))} /> main one</label>}{o.script && <span className="muted">how it goes into a script: what comes after {">"} is what a letter there writes</span>}<button onClick={() => { void save("Remove a spelling", all.filter((x) => x !== o)); setWhich(null); }}>Remove</button></>}</div>}
           <h4>Rules <span className="muted">the first that fits wins</span></h4>
           <TextField area={Math.max(10, Math.min(26, o.rules.length + 2))} className="le-rules" label="Spelling rules" value={o.rules.join("\n")} onSave={(v) => put("Spelling rules", { rules: v.replace(/\s+$/, "").split("\n").map((x) => x.trimEnd()) })} data-testid="le-rules" />
           {c.errors.map((e, i) => <div key={i} className="le-issue">Line {e.line + 1}: {e.message}</div>)}

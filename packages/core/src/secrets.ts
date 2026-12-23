@@ -41,9 +41,10 @@ import { BLEED_RADIUS, BLEED_STRENGTH, BLEEDS_AS, PLANAR_BLEED, PLANAR_STRENGTH,
 import { isLanguage } from "./language/languages.ts";
 import { blockTable, lexiconBlock } from "./language/wordio.ts";
 import { redactGloss } from "./language/gloss.ts";
-import { heardKey, heardWords, redactInline, type PlayerWords } from "./language/inline.ts";
+import { heardKey, heardWords, keptBack, redactInline, type PlayerWords } from "./language/inline.ts";
 import { partyOf, partyReads } from "./language/people.ts";
 import { NAMES } from "./language/placenames.ts";
+import { drawnScript, lettersBlock, redactScripts, scriptOfText, writeTokens } from "./language/script.ts";
 import { UNDERSTANDS } from "./language/family.ts";
 import { LANGUAGES, NOT_SPOKEN_IN, parseSpeech, splitEntry, SPOKEN_IN } from "./language/speech.ts";
 import { splitClause } from "./where.ts";
@@ -298,7 +299,13 @@ export class Redactor {
       const w = lexiconBlock(this.vault, n.path, code, { players: { cutoff: this.info.cutoff, heard: pw.heard } });
       return typeof w === "string" || hidden(w.lang) ? "" : blockTable(this.vault, { ...w, words: w.words.filter((x) => !hidden(x.lang)) }, hidden);
     });
-    b = redactGloss(this.vault, n.path, b, { hidden: pw.hidden, cutoff: pw.cutoff, learned: (l, w) => pw.heard.has(heardKey(l, w.entry.id)), reads: translated ? undefined : pw.reads });
+    b = redactGloss(this.vault, n.path, b, { hidden: pw.hidden, cutoff: pw.cutoff, learned: (l, w) => pw.heard.has(heardKey(l, w.entry.id)), reads: translated ? undefined : pw.reads,
+      letters: (g, s, hide, read) => {
+        // a text one can read is only shown in its script when it says it is in one
+        const p = scriptOfText(this.vault, n) ?? (read ? undefined : drawnScript(this.vault, g.lang, g.t));
+        return p && !pw.hidden(p) ? lettersBlock(this.vault, p, writeTokens(this.vault, g.lang, p, s.tokens, hide)) : undefined;
+      } });
+    b = redactScripts(this.vault, n.path, b, pw.hidden, (l, t) => t.ways.some((a) => keptBack(this.vault, pw, l, a.word)));
     b = redactInline(this.vault, n.path, b, pw, translated);
     // secret callouts: the whole `>` block
     const lines = b.split("\n");

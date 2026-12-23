@@ -1,6 +1,6 @@
-/** Bring words in: lines, a spreadsheet, or the lists in the language's own note. All is shown before anything is written. */
+/** Bring words in: lines, a spreadsheet, a LIFT file, or the lists in the language's own note. All is shown before anything is written. */
 import { useMemo, useRef, useState } from "react";
-import { COLUMNS, guessColumns, newId, parseTable, parseWordList, planImport, readTable, splitNote, type Column, type Draft, type Entry, type LineRead } from "@worldbuilder/core";
+import { COLUMNS, guessColumns, looksLikeLift, newId, parseTable, parseWordList, planImport, readLift, readTable, splitNote, type Column, type Draft, type Entry, type LineRead } from "@worldbuilder/core";
 import { useEscape } from "../util.ts";
 import type { TabProps } from "./LanguageEditor.tsx";
 
@@ -12,9 +12,9 @@ export function ImportWords({ p, start, onSave, onClose }: { p: TabProps; start:
   const { vault, version, path, title } = p, file = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(start), [as, setAs] = useState<"list" | "table" | null>(null), [columns, setColumns] = useState<(Column | "")[] | null>(null), [busy, setBusy] = useState(false), [loose, setLoose] = useState(false);
   const inNote = useMemo(() => parseWordList(splitNote(vault.get(path)?.text ?? "").body, true).length, [vault, version, path]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const table = (as ?? (looksLikeTable(text) ? "table" : "list")) === "table", put = (t: string, l = false) => { setText(t); setColumns(null); setAs(null); setLoose(l); };
+  const table = !looksLikeLift(text) && (as ?? (looksLikeTable(text) ? "table" : "list")) === "table", put = (t: string, l = false) => { setText(t); setColumns(null); setAs(null); setLoose(l); }, lift = useMemo(() => (looksLikeLift(text) ? readLift(text) : undefined), [text]);
   const rows = useMemo(() => (table ? parseTable(text) : []), [table, text]), guess = useMemo(() => guessColumns(rows), [rows]), cols = columns ?? guess.columns;
-  const read: LineRead[] = useMemo(() => (table ? readTable(rows, cols, guess.head) : parseWordList(text, loose)), [table, rows, cols, guess, text, loose]);
+  const read: LineRead[] = useMemo(() => (lift ? (typeof lift === "string" ? [{ line: 0, text: "", problem: lift }] : lift) : table ? readTable(rows, cols, guess.head) : parseWordList(text, loose)), [table, rows, cols, guess, text, loose, lift]);
   const plan = useMemo(() => planImport(vault, path, read.flatMap((r): Draft[] => (r.draft ? [r.draft] : [])), () => newId()), [read, vault, version, path]);   // eslint-disable-line react-hooks/exhaustive-deps
   const bad = read.filter((r) => r.problem), n = plan.add.length + plan.update.length;
   const go = async () => { setBusy(true); const ok = await onSave(`Bring in ${n} word${n === 1 ? "" : "s"}`, [...plan.add, ...plan.update]); setBusy(false); if (ok) onClose(); };
@@ -22,12 +22,12 @@ export function ImportWords({ p, start, onSave, onClose }: { p: TabProps; start:
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !text && onClose()}>
       <div className="modal wide canvas-import" role="dialog" aria-label={`Bring words into ${title}`} data-testid="import-words">
         <header className="modal-head"><h3>Bring words into {title}</h3><div className="spacer" /><button className="icon" onClick={onClose} aria-label="Close">×</button></header>
-        <input ref={file} type="file" accept=".csv,.tsv,.txt,.md,text/plain,text/csv" hidden data-testid="words-file" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) void f.text().then((t) => put(t)); }} />
+        <input ref={file} type="file" accept=".csv,.tsv,.txt,.md,.lift,.xml,text/plain,text/csv" hidden data-testid="words-file" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) void f.text().then((t) => put(t)); }} />
         <div className="ci-body">
           <div className="ci-opts le-import">
             <div className="wk-actions"><button onClick={() => file.current?.click()}>Choose a file…</button>{inNote > 0 && <button onClick={() => put(splitNote(vault.get(path)!.text).body, true)} data-testid="words-from-note">Read the {inNote} in {title}'s note</button>}</div>
             <textarea autoFocus rows={14} value={text} spellCheck={false} aria-label="Words" placeholder={"hlaf n. bread; loaf\nláfa /ˈlaːfa/ n. sea < Proto-Erathic lapa\n- Nahr - Ocean\n\nor paste from a spreadsheet"} onChange={(e) => { setText(e.target.value); setColumns(null); setLoose(false); }} data-testid="words-text" />
-            {text.trim() && <div className="seg" role="group" aria-label="Read as"><button className={table ? "" : "on"} onClick={() => setAs("list")}>A word a line</button><button className={table ? "on" : ""} onClick={() => setAs("table")}>Columns</button></div>}
+            {lift && <div className="muted small">A LIFT file, from a dictionary program</div>}{text.trim() && !lift && <div className="seg" role="group" aria-label="Read as"><button className={table ? "" : "on"} onClick={() => setAs("list")}>A word a line</button><button className={table ? "on" : ""} onClick={() => setAs("table")}>Columns</button></div>}
             {table && <div className="le-form">{cols.map((c, i) => <label key={i} title={(guess.head ? rows[1] : rows[0])?.[i]}><span>{guess.head ? rows[0][i] || `Column ${i + 1}` : rows[0]?.[i] ?? `Column ${i + 1}`}</span><select value={c} onChange={(e) => setColumns(cols.map((x, j) => (j === i ? (e.target.value as Column | "") : x === e.target.value ? "" : x)))}><option value="">leave out</option>{(Object.keys(COLUMNS) as Column[]).filter((k) => k !== "id").map((k) => <option key={k} value={k}>{COLUMNS[k]}</option>)}</select></label>)}</div>}
           </div>
           <div className="ci-plan"><div className="ci-list" data-testid="words-plan">

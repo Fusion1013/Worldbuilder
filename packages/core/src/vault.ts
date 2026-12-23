@@ -31,6 +31,7 @@ import { languageDataIssues } from "./language/data.ts";
 import { languageIssues, SPOKEN_IN } from "./language/speech.ts";
 import { placeNameIssues } from "./language/placenames.ts";
 import { understandsIssues } from "./language/family.ts";
+import { scriptIssues } from "./language/script.ts";
 import { queryLanguages, speakerIssues } from "./language/people.ts";
 import { providedKeys, resolveLocality, seasonalBlocks, seasonalIssues, type Locality } from "./locality.ts";
 import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
@@ -49,8 +50,8 @@ export const isNotePath = (p: VaultPath) => /\.md$/i.test(p) && !p.startsWith(WB
 /** Settings files the vault keeps as text: config, schemas, calendars... */
 export const isWorldFile = (p: VaultPath) => p.startsWith(WB_FOLDER + "/") && /\.(ya?ml|json)$/i.test(p) && !p.startsWith(WB_FOLDER + "/assets/");
 
-/** Shapes, map art, scenarios, boards and languages: text files next to the notes that own them (`*.geojson`, `*.art.json`, `*.lang.json`). */
-export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json|board\.json|lang\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
+/** Shapes, map art, scenarios, boards and languages: text files next to the notes that own them (`*.geojson`, `*.art.json`, `*.lang.json`, `*.glyphs.json`). */
+export const isSidecarPath = (p: VaultPath) => /\.(geojson|art\.json|scenario\.json|board\.json|lang\.json|glyphs\.json)$/i.test(p) && !p.startsWith(".") && !p.includes("/.");
 /** Files the vault keeps as text besides notes: world settings and sidecars. Edits to them are undoable. */
 export const isTextFile = (p: VaultPath) => isWorldFile(p) || isSidecarPath(p);
 
@@ -977,7 +978,7 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...(this.schemas.isA(n.type, "language") ? understandsIssues(this, n) : []), ...languageDataIssues(this, n), ...placeNameIssues(this, n), ...speakerIssues(this, n)];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n), ...languageIssues(this, n), ...(this.schemas.isA(n.type, "language") ? understandsIssues(this, n) : []), ...languageDataIssues(this, n), ...scriptIssues(this, n), ...placeNameIssues(this, n), ...speakerIssues(this, n)];
   }
 
   private occursHints(n: NoteRecord): Hint[] {

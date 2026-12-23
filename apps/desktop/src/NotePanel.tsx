@@ -1,4 +1,5 @@
-import { isLanguage, backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { useState } from "react";
+import { isLanguage, isScript, backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
@@ -10,6 +11,7 @@ import { ExpectedLine } from "./workbench/ExpectedLine.tsx";
 import { FoundLine } from "./workbench/Found.tsx";
 import { NoteInfluences } from "./almanac/Influences.tsx";
 import { NoteSpeaks } from "./language/People.tsx";
+import { HandoutDialog, NoteScript } from "./language/Script.tsx";
 import { NoteRelations } from "./NoteRelations.tsx";
 import { NotePortals } from "./planes/Portals.tsx";
 import { EchoSection } from "./planes/Echo.tsx";
@@ -66,7 +68,7 @@ const mentions = (v: unknown, path: string, vault: Vault) => (Array.isArray(v) ?
 
 export function NotePanel(p: Props) {
   const { vault } = p;
-  const note = vault.get(p.path);
+  const note = vault.get(p.path), [sheet, setSheet] = useState<string>();
   if (!note) {
     return <aside className="note-panel"><div className="empty">This note isn't in the vault any more. It was deleted, renamed or undone.</div></aside>;
   }
@@ -86,7 +88,7 @@ export function NotePanel(p: Props) {
     const sn = vault.get(sp);
     if (sn) void p.run(`Reveal ${note.title} in ${sn.title}`, [{ kind: "setProperty", path: note.path, key: "revealed-in", value: `[[${sn.title}]]` }]);
   };
-  const isMap = note.type === "map";
+  const isMap = note.type === "map", isText = vault.schemas.isA(note.type, "text");
   // the note's own timeline: its span, dated changes, and history it takes part in
   const nt = vault.time.noteTime(note);
   const changes = vault.time.changesOf(note);
@@ -129,6 +131,7 @@ export function NotePanel(p: Props) {
         <div className="note-actions">
           {isMap && <button onClick={() => p.onOpenMap(note.path)}>Open map</button>}
           {isLanguage(vault, note) && p.onEditLanguage && <button onClick={() => p.onEditLanguage!(note.path)} data-testid="open-language">Open language editor</button>}
+          {isText && <button onClick={() => setSheet(note.path)} data-testid="open-handout">Handout…</button>}
           {vault.schemas.isA(note.type, "board") && p.onOpenBoard && <button onClick={() => p.onOpenBoard!(note.path)} data-testid="open-board">Open board</button>}
           {childSpaces.map((s) => (
             <button key={s.name} onClick={() => p.onOpenSpace(s.name)} title={`Open the ${s.name} map (${s.units ?? "no units"})`}>
@@ -255,6 +258,8 @@ export function NotePanel(p: Props) {
           {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
         </section>
       )}
+      {!only && isScript(vault, note) && <NoteScript vault={vault} version={p.version} note={note} onEdit={vault.player || !p.onEditLanguage ? undefined : () => p.onEditLanguage!(note.path)} />}
+      {sheet === note.path && isText && <HandoutDialog key={note.path} vault={vault} version={p.version} note={note} onClose={() => setSheet(undefined)} />}
       {!only && <NoteSpeaks vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />}
       {!only && <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} onShow={p.onShowRelations} />}
       {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />}

@@ -1,6 +1,7 @@
 /** Tables of forms and glossed sentences, in the editor and in notes (LANGUAGES.md §8.3, §8.6). */
 import { useMemo } from "react";
-import { glossBlock, paradigmBlock, paradigmGrid, type FormCell, type GlossSentence, type Paradigm, type Vault } from "@worldbuilder/core";
+import { ScriptText } from "./Script.tsx";
+import { directionOf, glossBlock, paradigmBlock, paradigmGrid, scriptFile, scriptOfText, writeTokens, type FormCell, type GlossSentence, type Paradigm, type Vault } from "@worldbuilder/core";
 
 /** A table of forms. How each came to be is on hover; with `onCell` a click picks one. */
 export function ParadigmTable({ p, onCell, on }: { p: Pick<Paradigm, "axes" | "cells">; onCell?: (c: FormCell) => void; on?: string }) {
@@ -38,10 +39,11 @@ const Wrong = ({ code, say }: { code: string; say: string }) => <pre className="
 export function GlossCard({ vault, version, note, info, code, onOpen }: { vault: Vault; version?: number; note?: string; info: string; code: string; onOpen: (path: string) => void }) {
   const b = useMemo(() => glossBlock(vault, note, info, code), [vault, version, note, info, code]);
   if (typeof b === "string") return <Wrong code={code} say={b} />;
+  const script = note ? scriptOfText(vault, vault.get(note)) : undefined;
   return (
     <div className="wb-card" data-testid="gloss-card">
       <div className="wb-card-head"><button className="linkish" onClick={() => onOpen(b.lang)}><b>{vault.get(b.lang)?.title}</b></button>{b.t !== null && <span className="muted small">{vault.calendars.format(b.t, "year")}</span>}</div>
-      {b.sentences.length ? b.sentences.map((s, i) => <Sentence key={i} s={s} />) : <div className="muted small">Write a sentence here, and below it what it means in quotes.</div>}
+      {b.sentences.length ? b.sentences.map((s, i) => <div key={i}>{script && <ScriptText set={scriptFile(vault, script).set} written={writeTokens(vault, b.lang, script, s.tokens)} direction={directionOf(vault, script)} length={directionOf(vault, script) === "ttb" ? 260 : 600} label={s.tokens.map((t) => t.text).join(" ")} testid="gloss-script" />}<Sentence s={s} /></div>) : <div className="muted small">Write a sentence here, and below it what it means in quotes.</div>}
     </div>
   );
 }

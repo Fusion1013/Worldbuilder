@@ -1,7 +1,7 @@
 // The workspace's state, derived values and commands (DOCKING.md §5.1). One owner, the Workspace component,
 // calls this hook; each render's result is published to the workspace store, where panels read it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isPortal, planeSpaceErrors, portalEndsOn, type Place, type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, folderFor, linkTarget, newNoteText, parseBox, relationProblems } from "@worldbuilder/core";
+import { isPortal, isScript, languagesIn, planeSpaceErrors, portalEndsOn, type Place, type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, folderFor, linkTarget, newNoteText, parseBox, relationProblems } from "@worldbuilder/core";
 import { DEFAULT_TEXT_PREFS, type TextPrefs } from "../write/TextView.tsx";
 import { EMPTY_FILTER, type FilterState, buildQuery } from "../FilterBar.tsx";
 import { type EditorView } from "@codemirror/view";
@@ -511,8 +511,10 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const editLanguage = useCallback((path: string, word?: string) => {
     reveal("language", { focus: true });
     const p = dockApi.current?.getPanel("language");
+    const script = vault.get(path) && isScript(vault, vault.get(path)!) ? path : undefined, was = p?.params?.editor as { language?: string } | undefined;
+    if (script) { const by = languagesIn(vault, script); p?.api.updateParameters({ ...p.params, editor: { ...was, ...(by.length && !by.includes(was?.language ?? "") && { language: by[0] }), tab: "writing", script } }); return; }
     p?.api.updateParameters({ ...p.params, editor: { ...(p.params?.editor as object | undefined), language: path, ...(word && { tab: "lexicon", word }) } });
-  }, [reveal]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reveal, vault]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /** New note for a link written in the Text view: the type last used there, else the commonest in the note's folder. */
   const createLinked = (name: string, done: () => void) => {

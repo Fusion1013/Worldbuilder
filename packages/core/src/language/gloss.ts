@@ -211,18 +211,19 @@ export function glossTable(b: GlossBlock, hide: (a: Analysis) => boolean = () =>
   return b.sentences.map((s) => [table([s.tokens.map((t) => (secret(t) ? "…" : t.before + t.text + t.after)), s.tokens.map((t) => (secret(t) ? "…" : t.state === "unknown" && t.gloss === "?" ? " " : t.gloss))]), ...(s.translation ? [`*"${s.translation}"*`] : [])].join("\n\n")).join("\n\n");
 }
 /** A sentence for players who can't read its language: the words alone, with what each means only under those they have learned. */
-function unread(vault: Vault, b: GlossBlock, no: (a: Analysis) => boolean, learned: (w: Word) => boolean): string {
+function unread(vault: Vault, b: GlossBlock, no: (a: Analysis) => boolean, learned: (w: Word) => boolean, letters?: GlossSight["letters"]): string {
   const secret = (t: GlossToken) => !!t.pick && no(t.pick), knows = (t: GlossToken) => !!t.pick && !secret(t) && learned(t.pick.word);
-  return b.sentences.map((s) => (s.tokens.some(knows)
+  const inScript = letters && ((s: GlossSentence) => { const l = letters(b, s, secret, false), told = [...new Set(s.tokens.filter(knows).map((t) => `*${t.text}* "${t.gloss}"`))]; return l && [l, ...(told.length ? [`You know ${told.join(", ")}.`] : [])].join("\n\n"); });
+  return b.sentences.map((s) => inScript?.(s) ?? (s.tokens.some(knows)
     ? table([s.tokens.map((t) => (secret(t) ? "…" : t.before + t.text + t.after)), s.tokens.map((t) => (knows(t) ? t.gloss : " "))])
     : `> ${s.tokens.map((t) => (secret(t) ? "…" : t.before + t.text + t.after)).join(" ")}`)).join("\n\n") + `\n\n*In ${vault.get(b.lang)?.title}, which none of you can read.*`;
 }
-export interface GlossSight { hidden: (lang: VaultPath) => boolean; cutoff: number | null; /** Words they have learned. */ learned?: (lang: VaultPath, w: Word) => boolean; /** Can they read it? Not when it is false. */ reads?: (lang: VaultPath) => boolean | undefined }
+export interface GlossSight { hidden: (lang: VaultPath) => boolean; cutoff: number | null; /** Words they have learned. */ learned?: (lang: VaultPath, w: Word) => boolean; /** Can they read it? Not when it is false. */ reads?: (lang: VaultPath) => boolean | undefined; /** A sentence in the script it is written in, as a block, when there is one. */ letters?: (b: GlossBlock, s: GlossSentence, hide: (t: GlossToken) => boolean, read: boolean) => string | undefined }
 /** The blocks of a note as players see them: tables, without words they don't know; nothing of a language they don't know, and no translation of one they can't read. */
-export function redactGloss(vault: Vault, note: VaultPath, body: string, { hidden, cutoff, learned = () => false, reads = () => undefined }: GlossSight): string {
+export function redactGloss(vault: Vault, note: VaultPath, body: string, { hidden, cutoff, learned = () => false, reads = () => undefined, letters }: GlossSight): string {
   const no = (lang: VaultPath) => (a: { word: Word }) => (!!a.word.entry.secret && !learned(lang, a.word)) || hidden(a.word.lang) || (cutoff !== null && wordAt(vault, a.word.entry, cutoff) === "later");
   // a secret word stands as "…" even when it could be read as another
-  return body.replace(FENCE, (_all, _in: string, _f: string, _g: string, info: string, code: string) => { const b = glossBlock(vault, note, info, code); if (typeof b === "string" || hidden(b.lang)) return ""; const not = no(b.lang), safe = { ...b, sentences: b.sentences.map((s) => ({ ...s, tokens: s.tokens.map((t) => (t.pick && !not(t.pick) ? t : { ...t, pick: t.ways.find(not) ?? t.pick })) })) }; return (reads(b.lang) === false ? unread(vault, safe, not, (w) => learned(b.lang, w)) : glossTable(safe, not)) + "\n"; })
+  return body.replace(FENCE, (_all, _in: string, _f: string, _g: string, info: string, code: string) => { const b = glossBlock(vault, note, info, code); if (typeof b === "string" || hidden(b.lang)) return ""; const not = no(b.lang), safe = { ...b, sentences: b.sentences.map((s) => ({ ...s, tokens: s.tokens.map((t) => (t.pick && !not(t.pick) ? t : { ...t, pick: t.ways.find(not) ?? t.pick })) })) }; return (reads(b.lang) === false ? unread(vault, safe, not, (w) => learned(b.lang, w), letters) : safe.sentences.map((s) => [letters?.(safe, s, (t) => !!t.pick && not(t.pick), true), glossTable({ ...safe, sentences: [s] }, not)].filter(Boolean).join("\n\n")).join("\n\n")) + "\n"; })
     .replace(/^([ \t]*)```wb-paradigm[^\n]*\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/gm, (_all, _in: string, code: string) => { const b = paradigmBlock(vault, note, code, { cutoff }); return typeof b === "string" || hidden(b.lang) || no(b.lang)(b) ? "" : b.tables.map(paradigmTable).join("\n\n") + "\n"; });
 }
 
