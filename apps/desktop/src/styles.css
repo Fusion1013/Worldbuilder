@@ -1719,3 +1719,4 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .bv-bands path { fill: currentColor; fill-opacity: .09; stroke: currentColor; stroke-opacity: .45; pointer-events: none; }
 .bv-bands text { fill: currentColor; font-size: 12px; font-style: italic; cursor: pointer; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .bv-bands .dim { opacity: .25; }
+.plane-map-form { display: grid; gap: 6px; }

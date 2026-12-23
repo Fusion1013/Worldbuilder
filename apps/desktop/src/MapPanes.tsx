@@ -11,6 +11,7 @@ import {
   affineLines, affinePolys, affineScale, applyAffine, changedHands, CONFIG_PATH, extentOf, fitTwoPoints, formatArea, hatch, labelPoint,
   mismatches, spaceRelation, spaceTransform, toParentAffine, writeSpaceExtent,
   type Affine, type Box, type ChangedHands, type Cursor, type MapInfo, type Mismatch, type Mutation, type Pt, type Shape, type Vault,
+  spaceGroups,
 } from "@worldbuilder/core";
 import { fromLL, toLL, type MapHandle } from "./mapcoords.ts";
 import { winOff, winOn } from "./workspace/windows.ts";
@@ -454,10 +455,9 @@ export function PaneHeader(p: {
     <div className={"pane-header" + (p.focused ? " focused" : "") + (p.compact ? " compact" : "")} data-testid="pane-header">
       <select value={pane.mapPath ?? "space:" + pane.space} aria-label="Map in this pane" data-testid="pane-map"
         onChange={(e) => { const v = e.target.value; if (v.startsWith("space:")) p.onChange({ ...pane, space: v.slice(6), mapPath: undefined }); else { const m = p.maps.find((x) => x.path === v); if (m) p.onChange({ ...pane, space: m.space, mapPath: m.path }); } }}>
-        {p.spaces.map((s) => {
+        {spaceGroups(vault, p.spaces).map(({ space: s, label }) => {
           const ms = p.maps.filter((m) => m.space === s);
-          const units = vault.spaceDef(s).units;
-          return <optgroup key={s} label={`${s}${units ? ` (${units})` : ""}`}>{ms.map((m) => <option key={m.path} value={m.path}>{m.title}</option>)}{!ms.length && <option value={"space:" + s}>{s}</option>}</optgroup>;
+          return <optgroup key={s} label={label}>{ms.map((m) => <option key={m.path} value={m.path}>{m.title}</option>)}{!ms.length && <option value={"space:" + s}>{s}</option>}</optgroup>;
         })}
       </select>
       {!p.compact && <>

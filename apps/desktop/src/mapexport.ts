@@ -4,7 +4,7 @@
  * and routes, a war's control areas, and the places with their names. PNG is the same SVG drawn
  * onto a canvas. Built from a player vault, it has nothing in it players shouldn't see.
  */
-import { labelPoint, stateAt, type Box, type Cursor, type Line, type MapInfo, type MultiPoly, type Pt, type Vault } from "@worldbuilder/core";
+import { isPlane, labelPoint, portalEndsOn, stateAt, type Box, type Cursor, type Line, type MapInfo, type MultiPoly, type Pt, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { sideColor } from "./battle/common.ts";
 
@@ -62,7 +62,9 @@ export function mapSvg(o: MapExportOpts): string {
   const { vault, map, cursor } = o;
   const space = map.space;
   const art = vault.artFor(map.path, cursor).doc;
-  const places = vault.placedAt(space, cursor);
+  // with the other ends of the portals that come out here; one at a place is that place's mark
+  const ends = portalEndsOn(vault, space, cursor).filter((e) => isPlane(vault, vault.get(e.portal.far.note)!)).map((e) => ({ n: e.n, place: e.portal.far }));
+  const places = [...vault.placedAt(space, cursor), ...ends];
   const shapes = vault.shapesIn(space, cursor);
 
   // the frame

@@ -1,5 +1,6 @@
 import { placedSkyIssue } from "./almanac/sky.ts";
-import { openPredicate, portalIssues } from "./planes/portals.ts";
+import { planeOf } from "./planes/planes.ts";
+import { isPlane, openPredicate, portalIssues } from "./planes/portals.ts";
 import { influencedPredicate, parseSky, skyFileErrors, SKY_PATH, type SkySettings } from "./almanac/influences.ts";
 import { compileWhen, whenHolds } from "./almanac/when.ts";
 import { LinkResolver } from "./links.ts";
@@ -912,6 +913,7 @@ export class Vault {
         recurring: (n) => time.noteTime(n).recurring,
         occurring: (n) => !!time.occurring(n, cursor),
         open: openPredicate(this, cursor),
+        plane: (n) => { const p = isPlane(this, n) ? undefined : planeOf(this, n, cursor); return p && `[[${p.replace(/\.md$/i, "")}]]`; },
         influenced: () => influencedPredicate(this, cursor),
         dated: (src) => {
           const q = compileWhen(src, this);

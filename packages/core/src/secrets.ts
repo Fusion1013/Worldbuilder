@@ -21,7 +21,7 @@
  *   values and end dates.
  */
 import { CALENDARS_FOLDER } from "./calendar.ts";
-import { parseDocument, stringify } from "yaml";
+import { parseDocument, stringify, visit } from "yaml";
 import { parseSky, SKY_PATH } from "./almanac/influences.ts";
 import { eclipseWord, placedSkies } from "./almanac/sky.ts";
 import { lex, type Tok } from "./query.ts";
@@ -422,16 +422,34 @@ export class Redactor {
     for (const k of ["bookmarks", "filters", "secret-folders", "secret-properties"]) doc.delete(k);
     const spaces = doc.get("spaces") as any;
     if (spaces && typeof spaces.items === "object") {
+      // a space's name can give away the plane it is on, so it goes too unless players have something there
+      const used = new Set([this.vault.defaultSpace]), gone = new Set<string>();
+      for (const n of this.vault.notes.values()) if (!this.isHidden(n)) for (const [k, v] of Object.entries(n.data)) if (baseKey(k) === "space" && typeof v === "string" && !this.secretKeys(n).has(k)) used.add(v.trim());
       for (const it of [...spaces.items]) {
         const anchor = it.value?.get?.("anchor");
         const t = typeof anchor === "string" ? linkTarget(anchor) ?? anchor : undefined;
-        if (t && this.hiddenTarget(t) !== null) { spaces.delete(it.key); continue; }
+        if (t && this.hiddenTarget(t) !== null) { gone.add(String(it.key)); spaces.delete(it.key); continue; }
         const plane = it.value?.get?.("plane"), pt = typeof plane === "string" ? linkTarget(plane) ?? plane : undefined;
-        if (pt && this.hiddenTarget(pt) !== null) it.value.delete("plane");
+        if (!pt || this.hiddenTarget(pt) === null) continue;
+        if (used.has(String(it.key))) it.value.delete("plane");
+        else { gone.add(String(it.key)); spaces.delete(it.key); }
+      }
+      // and what is inside one that went: gone as well, or on its own
+      for (let more = gone.size > 0; more;) {
+        more = false;
+        for (const it of [...spaces.items]) {
+          if (!gone.has(String(it.value?.get?.("parent")))) continue;
+          if (used.has(String(it.key))) for (const k of ["parent", "extent"]) it.value.delete(k);
+          else { gone.add(String(it.key)); spaces.delete(it.key); }
+          more = true;
+        }
       }
     }
     if (this.info.cutoff !== null) doc.set("present", this.vault.calendars.fc(this.info.cutoff));
-    return doc.toString();
+    // comments are the GM's
+    doc.comment = doc.commentBefore = null;
+    visit(doc, { Node: (_, n) => { n.comment = null; n.commentBefore = null; } });
+    return doc.toString({ lineWidth: 0 });
   }
 
   redactArt(text: string): string | null {

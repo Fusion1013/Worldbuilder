@@ -1,6 +1,6 @@
 /** Portals (PLANES.md §6): their state in words, on their page, on the page of the plane they lead to, and what `opens` can be. */
-import { useMemo } from "react";
-import { isPlane, isPortal, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type NoteRecord, type PortalState, type Vault } from "@worldbuilder/core";
+import { useMemo, useState } from "react";
+import { exitSpaces, isPlane, isPortal, planeMapPlan, planeSpaces, setSpacePlane, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type Mutation, type NoteRecord, type Place, type PortalState, type Vault } from "@worldbuilder/core";
 import { worldRange } from "../timeui.ts";
 
 export const PORTAL_STATES: Record<PortalState, string> = { open: "Open", needs: "Open if", unpredictable: "Unpredictable", closed: "Closed", sometimes: "Opens at times", unknown: "Unknown", gone: "Not there" };
@@ -33,11 +33,19 @@ export function portalLeads(vault: Vault, n: NoteRecord, cursor: Cursor): string
 export const StateMark = ({ state }: { state: PortalState }) => <i className={"portal-mark pm-" + state} aria-hidden />;
 
 /** On a portal's page: where it leads and whether it is open. Without `onJump` (players), no dates to go to. */
-function PortalSection({ vault, version, note, cursor, onOpen, onJump, onShowOnMap }: SectionProps) {
+function PortalSection({ vault, version, note, cursor, onOpen, onJump, onShowOnMap, onOpenMap, mapSpace, run }: SectionProps) {
   const at = dayOf(vault, cursor);
   const p = useMemo(() => portalAt(vault, note, cursor), [vault, version, note, cursor]);
   const near = useMemo(() => (onJump ? { prev: nextOpening(vault, note, at, -1), next: nextOpening(vault, note, at) } : null), [vault, version, note, at, !onJump]);
   const end = p.to.length === 1 ? p.to[0] : undefined;
+  const space = end && isPlane(vault, vault.get(end)!) ? exitSpaces(vault, end)[0] : undefined, map = space ? vault.maps(space)[0] : undefined;
+  const back = !!p.near && !!p.far && p.far.space === mapSpace && p.near.space !== mapSpace;   // looking at the far side
+  const go = () => { if (back) onShowOnMap!(note.path, p.near); else if (p.far && onShowOnMap) onShowOnMap(note.path, p.far); else if (map && onOpenMap) onOpenMap(map.path); else onOpen(end!); };
+  const where = back ? "Show the near end on its map" : p.far && onShowOnMap ? "Show the other end on its map" : map && onOpenMap ? `Open ${map.title}` : "Open where it leads";
+  const place = async () => {
+    const [[x0, y0], [x1, y1]] = vault.spaceBounds(space!) ?? [[0, 0], [0, 0]], at = { space: space!, x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2) };
+    if (await run!(`Place the exit of ${note.title}`, [{ kind: "setProperty", path: note.path, key: "exit", value: [at.x, at.y] }])) onShowOnMap?.(note.path, at);
+  };
   return (
     <section className="note-portal" data-testid="note-portal">
       <h3>Portal</h3>
@@ -46,7 +54,8 @@ function PortalSection({ vault, version, note, cursor, onOpen, onJump, onShowOnM
         <span className="muted">Leads to</span>
         {p.to.length ? p.to.map((x, i) => <span key={x}>{i > 0 && "or "}<button className="linkish" onClick={() => onOpen(x)}>{vault.get(x)!.title}</button></span>) : <span>somewhere unknown</span>}
         {p.oneWay && <span className="muted">one way</span>}
-        {end && <button onClick={() => (p.far && onShowOnMap ? onShowOnMap(end) : onOpen(end))} title={p.far && onShowOnMap ? "Show the other end on its map" : "Open where it leads"} data-testid="portal-through">Go through</button>}
+        {end && <button onClick={go} title={where} data-testid="portal-through">{back ? "Go back" : "Go through"}</button>}
+        {end && !p.far && map && run && <button onClick={() => void place()} title={`Puts its other end in the middle of ${map.title}. Drag it from there.`} data-testid="portal-exit">Place its exit</button>}
       </div>
       {near && (near.prev || near.next) && (
         <div className="time-row">
@@ -55,6 +64,40 @@ function PortalSection({ vault, version, note, cursor, onOpen, onJump, onShowOnM
           <button disabled={!near.next} onClick={() => near.next && onJump!(near.next.from)} title={near.next ? vault.calendars.format(near.next.from) : "It doesn't open again"}>Next</button>
         </div>
       )}
+    </section>
+  );
+}
+
+/** On a plane's page: its maps, and making one. */
+function PlaneMaps({ vault, version, note, onOpenMap, run }: SectionProps) {
+  const [form, setForm] = useState<{ title: string; w: string; h: string; units: string } | null>(null);
+  const maps = useMemo(() => planeSpaces(vault, note.path).flatMap((s) => vault.maps(s)), [vault, version, note]);
+  // maps that are on no plane yet: outermost spaces only
+  const loose = useMemo(() => (run ? [...new Set(vault.maps().map((m) => m.space))].filter((s) => !vault.spaceDef(s).parent && !vault.spaceDef(s).plane) : []), [vault, version, !run]);
+  if (!onOpenMap || (!maps.length && !run)) return null;
+  const plan = form && planeMapPlan(vault, note, { title: form.title, width: Number(form.w), height: Number(form.h), units: form.units });
+  const create = async () => { if (plan && !("error" in plan) && await run!(`Create ${form!.title.trim()}`, plan.ms)) { setForm(null); onOpenMap(plan.path); } };
+  const field = (k: "title" | "w" | "h" | "units", label: string) => <label>{label} <input value={form![k]} size={k === "title" ? 22 : 5} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} data-testid={"plane-map-" + k} /></label>;
+  return (
+    <section className="note-portal" data-testid="plane-maps">
+      <h3>Maps</h3>
+      {maps.map((m) => <div key={m.path} className="time-row"><button className="link" onClick={() => onOpenMap(m.path)}>{m.title}</button></div>)}
+      {run && (form ? (
+        <form className="plane-map-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+          {field("title", "Name")}
+          <div>{field("w", "Width")} {field("h", "Height")} {field("units", "in")}</div>
+          {plan && "error" in plan && <div className="bad-text">{plan.error}</div>}
+          <div className="time-row"><button type="submit" className="primary" disabled={!plan || "error" in plan} data-testid="plane-map-create">Create</button><button type="button" onClick={() => setForm(null)}>Cancel</button></div>
+        </form>
+      ) : (
+        <div className="time-row">
+          <button onClick={() => setForm({ title: `${note.title} - Map`, w: "400", h: "300", units: vault.spaceDef(vault.defaultSpace).units ?? "km" })} data-testid="plane-map-new">{maps.length ? "Create another map" : "Create a map"}</button>
+          {loose.length > 0 && <select value="" aria-label="Use a map that is on no plane yet" onChange={(e) => e.target.value && void run(`Put ${e.target.value} on ${note.title}`, [setSpacePlane(vault, e.target.value, note)])} data-testid="plane-map-use">
+            <option value="">or one you have…</option>
+            {loose.map((s) => <option key={s} value={s}>{vault.maps(s)[0]?.title ?? s}</option>)}
+          </select>}
+        </div>
+      ))}
     </section>
   );
 }
@@ -82,9 +125,9 @@ function PlaneSection({ vault, version, note, cursor, onOpen }: SectionProps) {
   );
 }
 
-interface SectionProps { vault: Vault; version: number; note: NoteRecord; cursor: Cursor; onOpen: (path: string) => void; onJump?: (day: number) => void; onShowOnMap?: (path: string) => void }
+interface SectionProps { vault: Vault; version: number; note: NoteRecord; cursor: Cursor; onOpen: (path: string) => void; onJump?: (day: number) => void; onShowOnMap?: (path: string, at?: Place) => void; onOpenMap?: (path: string) => void; /** The map in view. */ mapSpace?: string; run?: (label: string, ms: Mutation[]) => Promise<boolean> }
 export function NotePortals(p: SectionProps) {
-  return isPortal(p.vault, p.note) ? <PortalSection {...p} /> : isPlane(p.vault, p.note) ? <PlaneSection {...p} /> : null;
+  return isPortal(p.vault, p.note) ? <PortalSection {...p} /> : isPlane(p.vault, p.note) ? <><PlaneSection {...p} /><PlaneMaps key={p.note.path} {...p} /></> : null;
 }
 
 /** Ready-made values for `opens`; anything else is typed as a condition. */

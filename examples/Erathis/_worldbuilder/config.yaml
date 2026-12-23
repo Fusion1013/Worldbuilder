@@ -35,6 +35,10 @@ spaces:
     units: ft
     parent: varn
     anchor: "[[The Drowned Lantern]]"
+  # another plane: a space of its own, inside nothing
+  emberdeep:
+    units: km
+    plane: "[[The Emberdeep]]"
   greyford-field:
     units: m
     parent: world

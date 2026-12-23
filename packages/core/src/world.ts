@@ -113,6 +113,10 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
       cur = cfg.spaces[cur.parent];
     }
   }
+  for (const d of Object.values(cfg.spaces)) if (d.parent && d.plane) {
+    cfg.errors.push(`space "${d.name}": plane goes on the outermost space, and those inside it are on the same one; this one is ignored`);
+    d.plane = undefined;
+  }
   return cfg;
 }
 

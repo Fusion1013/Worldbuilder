@@ -14,6 +14,7 @@
  * With a time cursor, property comparisons use the value at the cursor (`ruler = [[Queen Isra]]`
  * matches Varn in 1040 but not in 1020), and `active` means "exists at the cursor". `recurring` is a
  * note whose date repeats, and `occurring` one that takes place at the cursor (never with no date set);
+ * `on-plane = [[Name]]` is a note on a map of that plane, or a place that says it is there.
  * `influenced` is a note the sky does something to then (sky.yaml); `open` is a portal that is open then.
  * `dated(season = winter)` is a note whose own date fits (conditions: almanac/when.ts); a year alone never does.
  *
@@ -79,6 +80,8 @@ export interface QueryTime {
   occurring(n: NoteRecord): boolean;
   /** Is it a portal that is open at the cursor (planes/portals.ts)? */
   open(n: NoteRecord): boolean;
+  /** A link to the plane it is on (planes/planes.ts). */
+  plane(n: NoteRecord): string | undefined;
   /** Under an influence of the sky at the cursor (almanac/influences.ts), or an error. */
   influenced(): Predicate | string;
   /** `dated(season = winter)`: notes whose own date fits a condition, or an error. */
@@ -236,6 +239,7 @@ function special(n: NoteRecord, key: string, time?: QueryTime): unknown {
     case "y": return n.place?.y;
     case "tags": case "tag": return n.tags;
     case "aliases": return n.aliases;
+    case "on-plane": return time?.plane(n);
   }
   return time && time.cursor !== null && !key.includes("@") ? time.valueAt(n, key) : n.data[key];
 }

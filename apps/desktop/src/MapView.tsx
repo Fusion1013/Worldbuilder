@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "./leafletPopout.ts";
 import { journeyStops, routeProgress, type Cursor, type MapInfo, type NoteRecord, type Place, type Vault } from "@worldbuilder/core";
-import { isPortal, portalAt, portals, portalState } from "@worldbuilder/core";
+import { isPlane, isPortal, planeOf, portalAt, portalEndsOn, portals, portalState } from "@worldbuilder/core";
 import { portalLeads, portalText } from "./planes/Portals.tsx";
 import { roundCoord } from "./util.ts";
 import { IconImages, typeStyle, type TypeStyle } from "./mapstyle.ts";
@@ -41,7 +41,7 @@ interface Props {
   filterMode: "hide" | "dim";
   layers: LayerState;
   links: LinkSettings;
-  focus: { path: string; nonce: number } | null;
+  focus: { path: string; nonce: number; /** Go here instead of where the note is: a portal's other end. */ at?: Place } | null;
   /** Time cursor (world day) or null for timeless. */
   cursor: Cursor;
   /** History window from the time bar (null: each type's linger). */
@@ -298,7 +298,9 @@ type MapState = {
   draggable: Set<string>;
   labels: L.Layer & { setItems(items: LabelItem[], enabled: boolean): void };
   icons: IconImages;
-  drag: { path: string; marker: L.CircleMarker; moved: boolean; from: L.LatLng } | null;
+  /** The other ends of portals: the map keeps one marker per note in `markers`. */
+  ends: L.LayerGroup;
+  drag: { path: string; marker: L.CircleMarker; moved: boolean; from: L.LatLng; /** Which property moves: coords, unless it is a portal's other end. */ prop?: string } | null;
   mapKey: string | null; orderKey: string; assetsKey: string;
   /** Redraw the link overlay (arrowheads are sized in screen pixels, so after each zoom). */
   redrawLinks: () => void;
@@ -331,7 +333,7 @@ export function MapView(p: Props) {
       queued = true;
       requestAnimationFrame(() => { queued = false; (renderer as any)._redraw(); });
     });
-    const s: MapState = { map, renderer, markers: new Map(), bg: null, bgKey: "", grid: null, gridKey: "", links, extents, children, childZoom: Infinity, history, draggable: new Set(), labels, icons, drag: null, mapKey: null, orderKey: "", assetsKey: "", redrawLinks: () => {}, frame: () => {} };
+    const s: MapState = { map, renderer, markers: new Map(), bg: null, bgKey: "", grid: null, gridKey: "", links, extents, children, childZoom: Infinity, history, ends: L.layerGroup().addTo(map), draggable: new Set(), labels, icons, drag: null, mapKey: null, orderKey: "", assetsKey: "", redrawLinks: () => {}, frame: () => {} };
     st.current = s;
     map.setView([0, 0], 0);
     // ⌂ button: back to the map's starting view
@@ -359,7 +361,7 @@ export function MapView(p: Props) {
         const [x, y] = fromLL(d.marker.getLatLng());
         const z = map.getZoom();
         const n = props.current.vault.get(d.path);
-        const key = (n && props.current.vault.time.effectiveKey(n, "coords", props.current.cursor)) ?? "coords";
+        const key = (n && props.current.vault.time.effectiveKey(n, d.prop ?? "coords", props.current.cursor)) ?? d.prop ?? "coords";
         props.current.onMove(d.path, roundCoord(x, z), roundCoord(y, z), key).then((ok) => { if (!ok) d.marker.setLatLng(d.from); });
       } else {
         props.current.onSelect(d.path);
@@ -618,7 +620,7 @@ export function MapView(p: Props) {
     // ---- frame the map when switching to it (before labels, which depend on the view)
     s.frame = () => {
       const frameBox = info?.view ?? info?.bounds;
-      const pts = vault.placed(space).map((n) => toLL(n.place!.x, n.place!.y));
+      const pts = [...vault.placed(space).map((n) => n.place!), ...portalEndsOn(vault, space, cursor).map((x) => x.portal.far)].map((q) => toLL(q.x, q.y));
       const frame = frameBox ? boxBounds(frameBox) : pts.length ? L.latLngBounds(pts).pad(0.2) : null;
       if (frame && frame.isValid()) s.map.fitBounds(frame, { animate: false, padding: [24, 24] });
       else s.map.setView([0, 0], 0, { animate: false });
@@ -627,6 +629,35 @@ export function MapView(p: Props) {
       (s.map as any)._wbBlind = !size.x || !size.y;   // made in a background tab: framed again once it has a size
     };
     if (mapChanged) s.frame();
+    // ---- the other ends of portals: where those that lead here come out
+    s.ends.clearLayers();
+    for (const { n, portal } of portalEndsOn(vault, space, cursor)) {
+      const ok = !match || match(n), sel = n.path === selected;
+      if (layers.hidden.has(n.type) || (!ok && filterMode === "hide" && !sel)) continue;
+      if (layers.openOnly && !sel && portal.state !== "open" && portal.state !== "needs") continue;
+      const ts = styleOf(n.type), own = isPlane(vault, vault.get(portal.far.note)!), ll = toLL(portal.far.x, portal.far.y), r = radius(ts, n) + (sel ? 3 : 0), path = n.path;
+      // on a place with a marker of its own, a ring behind that one
+      const m = new IconMarker(ll, { renderer: s.renderer, bubblingMouseEvents: false, radius: own ? r : r + 6, color: sel ? "#ffffff" : "#1b1f24", weight: sel ? 3 : 1.5, fillColor: ts.color, fillOpacity: 1,
+        wbAlpha: (ok ? 1 : 0.28) * (layers.opacity[n.type] ?? 1), wbSecret: vault.isSecret(n), wbPortal: portal.state, wbMinZoom: ts.minZoom, wbMaxZoom: ts.maxZoom, wbImage: () => (own ? s.icons.get(ts.icon) : null) });
+      m.bindTooltip(() => {
+        const d = document.createElement("div"), near = portal.near && planeOf(vault, n, cursor);
+        d.textContent = `${n.title}, the other end${near ? ` · from ${vault.get(near)!.title}` : ""}${portal.oneWay ? " · one way, no return" : ""} · ${portalText(vault, n, cursor)}`;
+        return d;
+      }, { direction: "top", offset: [0, -8], className: "wb-tip" });
+      m.on("mousedown", (e: L.LeafletMouseEvent) => {
+        if (e.originalEvent.button !== 0 || props.current.markersInert) return;
+        L.DomEvent.stop(e);
+        if (props.current.onMarkerDown) { props.current.onMarkerDown(path, e.originalEvent); return; }
+        if (!own) { props.current.onSelect(path); return; }
+        s.map.dragging.disable();
+        el.current?.classList.add("dragging");
+        s.drag = { path, marker: m, moved: false, from: m.getLatLng(), prop: "exit" };
+      });
+      m.on("contextmenu", (e: L.LeafletMouseEvent) => { L.DomEvent.stop(e); props.current.onSelect(path); });
+      m.addTo(s.ends);
+      if (own) items.push({ ll, text: n.title, radius: r, dim: !ok, priority: (sel ? 1e9 : 0) + r * 1000, minZoom: ts.labelZoom, selected: sel }); else m.bringToBack();
+    }
+    items.sort((a, b) => b.priority - a.priority);
     s.labels.setItems(items, layers.labels);
 
     // ---- history: journeys, the party's route, what a treaty changes
@@ -643,7 +674,8 @@ export function MapView(p: Props) {
     const s = st.current;
     const n = p.focus && p.vault.get(p.focus.path);
     if (!s || !n) return;
-    if (n.place) { s.map.panTo(toLL(n.place.x, n.place.y)); return; }
+    const at = p.focus!.at ?? p.vault.time.placeAt(n, p.cursor);
+    if (at) { if (at.space === p.target.space) s.map.panTo(toLL(at.x, at.y)); return; }
     // a feature drawn as a shape: show all of it, unless it is already in view
     const sh = p.vault.shapeAt(n, p.cursor);
     if (!sh || sh.space !== p.target.space) return;

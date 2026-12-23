@@ -3,11 +3,14 @@
  * cosmology board. A space says its plane in config.yaml; spaces inside it are on the same one.
  */
 import type { BoardSettings } from "../relations/board.ts";
+import { parseDocument } from "yaml";
 import { splitLink } from "../links.ts";
+import type { Mutation } from "../mutations.ts";
 import type { Cursor } from "../time.ts";
 import type { NoteRecord, VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
-import { isPlane, portalAt, portals, type PortalState } from "./portals.ts";
+import { CONFIG_PATH } from "../world.ts";
+import { isPlane, isPortal, portalAt, portals, type PortalState } from "./portals.ts";
 
 const linked = (vault: Vault, v: unknown): NoteRecord | undefined => {
   const x = Array.isArray(v) ? v[0] : v;
@@ -27,10 +30,70 @@ export function planeOfSpace(vault: Vault, space: string): VaultPath | undefined
   return undefined;
 }
 
-/** The plane a place is on: its own `plane`, else that of the space it is in. */
+/** The spaces with a map that belong to a plane, without those inside them. */
+export function planeSpaces(vault: Vault, plane: VaultPath): string[] {
+  return Object.values(vault.config.spaces).filter((s) => !s.parent && linked(vault, s.plane)?.path === plane).map((s) => s.name);
+}
+/** Where an `exit` on a plane can be: its spaces that have a map. */
+export const exitSpaces = (vault: Vault, plane: VaultPath): string[] => planeSpaces(vault, plane).filter((s) => vault.maps(s).length > 0);
+
+/** What is wrong with `plane` on the spaces of config.yaml. */
+export function planeSpaceErrors(vault: Vault): string[] {
+  return Object.values(vault.config.spaces).flatMap((s) => {
+    if (!s.plane) return [];
+    const n = linked(vault, s.plane);
+    return !n ? [`config.yaml: space "${s.name}": there is no note "${s.plane}" for its plane`] : isPlane(vault, n) ? [] : [`config.yaml: space "${s.name}": ${n.title} isn't a plane`];
+  });
+}
+
+/** Spaces in the order of the map pickers, with their headings: by plane once two or more have a map. */
+export function spaceGroups(vault: Vault, spaces: string[]): { space: string; label: string }[] {
+  const of = new Map(spaces.map((s) => [s, planeOfSpace(vault, s)])), name = (s: string) => { const p = of.get(s); return p ? vault.get(p)!.title : ""; };
+  const many = new Set(spaces.filter((s) => vault.maps(s).length).map((s) => of.get(s)).filter(Boolean)).size > 1, home = of.get(vault.defaultSpace);
+  const rank = (s: string) => (of.get(s) === undefined ? 2 : of.get(s) === home ? 0 : 1);
+  const order = many ? spaces.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || name(a.s).localeCompare(name(b.s)) || a.i - b.i).map((x) => x.s) : spaces;
+  return order.map((space) => { const units = vault.spaceDef(space).units; return { space, label: `${many && name(space) ? name(space) + ": " : ""}${space}${units ? ` (${units})` : ""}` }; });
+}
+
+const linkTo = (vault: Vault, n: NoteRecord) => `[[${vault.resolve(n.title) === n.path ? n.title : n.path.replace(/\.md$/i, "")}]]`;
+const writeSpaces = (vault: Vault, change: (doc: ReturnType<typeof parseDocument>) => void): Mutation => {
+  const prev = vault.fileText(CONFIG_PATH), doc = parseDocument(prev ?? "");
+  change(doc);
+  return { kind: "setText", path: CONFIG_PATH, text: doc.toString({ lineWidth: 0, flowCollectionPadding: false }), baseText: prev };
+};
+
+/** Say that a space, and all inside it, is on a plane. */
+export const setSpacePlane = (vault: Vault, space: string, plane: NoteRecord): Mutation => writeSpaces(vault, (doc) => {
+  if (!doc.getIn(["spaces", space])) doc.setIn(["spaces", space], doc.createNode({}));
+  doc.setIn(["spaces", space, "plane"], linkTo(vault, plane));
+});
+
+/** A new map for a plane: a space of its own in config.yaml, and a map note to draw on. Or what is wrong. */
+export function planeMapPlan(vault: Vault, plane: NoteRecord, o: { title: string; width: number; height: number; units: string }): { ms: Mutation[]; path: VaultPath; space: string } | { error: string } {
+  const title = o.title.trim(), units = o.units.trim();
+  if (!title) return { error: "Give the map a name" };
+  if (/[\\/:*?"<>|#^[\]]/.test(title)) return { error: 'Names can\'t contain \\ / : * ? " < > | # ^ [ ]' };
+  if (!(o.width > 0 && o.height > 0 && Number.isFinite(o.width) && Number.isFinite(o.height))) return { error: "The size should be two numbers above 0" };
+  if (!units) return { error: "Say what the size is measured in, like km" };
+  const first = vault.maps()[0]?.path, folder = first?.includes("/") ? first.slice(0, first.lastIndexOf("/")) : "Maps", path = `${folder}/${title}.md`;
+  if ([...vault.notes.keys()].some((k) => k.toLowerCase() === path.toLowerCase())) return { error: `There is already a note ${path}` };
+  const base = plane.title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "plane";
+  const taken = new Set(vault.spaces());
+  let space = base;
+  for (let i = 2; taken.has(space); i++) space = `${base}-${i}`;
+  const secret = vault.isSecret(plane) ? "secret: true\n" : "";
+  return {
+    space, path, ms: [
+      writeSpaces(vault, (doc) => doc.setIn(["spaces", space], doc.createNode({ units, plane: linkTo(vault, plane) }))),
+      { kind: "create", path, text: `---\ntype: map\nspace: ${space}\nmap-kind: region\nbounds: [[0, 0], [${o.width}, ${o.height}]]\n${secret}---\n# ${title}\n\nA map of ${linkTo(vault, plane)}.\n` },
+    ],
+  };
+}
+
+/** The plane a place is on: its own `plane`, else that of the space it is in. On other notes `plane` means something else. */
 export function planeOf(vault: Vault, n: NoteRecord, t: Cursor): VaultPath | undefined {
   if (isPlane(vault, n)) return n.path;
-  const own = linked(vault, vault.time.valueAt(n, "plane", t));
+  const own = isPortal(vault, n) || vault.schemas.isA(n.type, "place") ? linked(vault, vault.time.valueAt(n, "plane", t)) : undefined;
   if (own && isPlane(vault, own)) return own.path;
   const at = vault.time.placeAt(n, t);
   return at ? planeOfSpace(vault, at.space) : undefined;

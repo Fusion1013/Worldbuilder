@@ -5,6 +5,7 @@ coords: [1262, 1088]
 region: "[[Aldor]]"
 leads-to:
   - "[[The Emberdeep]]"
+exit: [140, 210]
 ---
 # Caldera Rift
 

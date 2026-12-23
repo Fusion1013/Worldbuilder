@@ -8,7 +8,7 @@ import { lensLabel } from "../../player/gm.tsx";
 import { useWs } from "../store.ts";
 
 export const TextPanel = memo(function TextPanel() {
-  const { createLinked, editorRef, focus, focusMode, info, jump, lensLbl, mapCursor, onSaveBody, openNote, players, previewing, reveal, selected, setFocus, setFocusMode, setJump, setNewNote, setStatus, setSwitcher, setTextPrefs, setWriting, space, tabs, textPrefs, trash, vault, version } = useWs();
+  const { createLinked, editorRef, focus, focusMode, info, jump, lensLbl, mapCursor, onSaveBody, openNote, players, previewing, reveal, selected, setFocus, showOnMap, setFocusMode, setJump, setNewNote, setStatus, setSwitcher, setTextPrefs, setWriting, space, tabs, textPrefs, trash, vault, version } = useWs();
   // a mention clicked in the Workbench: go to its line, once the editor has the note
   useEffect(() => {
     if (!jump || jump.path !== selected || previewing) return;
@@ -32,7 +32,7 @@ export const TextPanel = memo(function TextPanel() {
     previewing
     ? <div className="text-view read">{selected ? <ReadNote vault={vault} path={selected} cursor={mapCursor} onOpen={openNote} /> : <div className="tv-empty"><p>Pick a note in the list.</p></div>}</div>
     : <TextView vault={vault} version={version} path={selected} onOpen={openNote} onSaveBody={onSaveBody} onNewNote={() => setNewNote({})} onGoTo={() => setSwitcher(true)}
-        onShowOnMap={(pth) => { reveal("map", { focus: true }); openNote(pth); setFocus({ path: pth, nonce: Date.now() }); }}
+        onShowOnMap={(pth) => { reveal("map", { focus: true }); showOnMap(pth); }}
         onTrash={trash} prefs={textPrefs} onPrefs={setTextPrefs} onCreateNote={createLinked} onWriting={setWriting} mapSpace={space}
         lens={players.lens} lensLabel={lensLbl} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onOpenTab={tabs.openTab}
         focus={focusMode} onFocus={setFocusMode}

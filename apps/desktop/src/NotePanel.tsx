@@ -1,4 +1,4 @@
-import { backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
@@ -17,7 +17,7 @@ interface Props {
   version: number;
   path: string;
   onOpen: (path: string) => void;
-  onShowOnMap: (path: string) => void;
+  onShowOnMap: (path: string, at?: Place) => void;
   /** Open the timeline at this note and flash it. */
   onShowOnTimeline?: (path: string) => void;
   onOpenSpace: (space: string) => void;
@@ -175,7 +175,7 @@ export function NotePanel(p: Props) {
           {p.onPreviewAt && <div><button onClick={() => p.onPreviewAt!(note.path)} title="What players knew after this session">Preview as players saw it then</button></div>}
         </section>
       )}
-      {!only && <NotePortals vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} onShowOnMap={p.onShowOnMap} />}
+      {!only && <NotePortals vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} onShowOnMap={p.onShowOnMap} onOpenMap={p.onOpenMap} mapSpace={p.mapSpace} run={p.run} />}
       {!only && <ExpectedLine key={note.path} vault={vault} note={note} run={p.run} />}
       {!only && <FoundLine key={"found " + note.path} vault={vault} version={p.version} note={note} run={p.run} onLook={p.onFromText} />}
       {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen}

@@ -1,7 +1,7 @@
 // The workspace's state, derived values and commands (DOCKING.md §5.1). One owner, the Workspace component,
 // calls this hook; each render's result is published to the workspace store, where panels read it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, folderFor, linkTarget, newNoteText, parseBox, relationProblems } from "@worldbuilder/core";
+import { isPortal, planeSpaceErrors, portalEndsOn, type Place, type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, folderFor, linkTarget, newNoteText, parseBox, relationProblems } from "@worldbuilder/core";
 import { DEFAULT_TEXT_PREFS, type TextPrefs } from "../write/TextView.tsx";
 import { EMPTY_FILTER, type FilterState, buildQuery } from "../FilterBar.tsx";
 import { type EditorView } from "@codemirror/view";
@@ -64,8 +64,10 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     return { space: s, mapPath: vault.maps(s)[0]?.path };
   });
   // the chosen map note; if it's gone (deleted, renamed) or none was chosen, the space's first map
-  const mapInfo = useMemo(() => (where.mapPath ? allMaps.find((m) => m.path === where.mapPath) : undefined) ?? allMaps.find((m) => m.space === where.space),
-    [allMaps, where.mapPath, where.space]);
+  const mapInfo = useMemo(() => (where.mapPath ? allMaps.find((m) => m.path === where.mapPath) : undefined) ?? allMaps.find((m) => m.space === where.space)
+    // the space went with it (making the map was undone): back to the world's own
+    ?? (where.mapPath && !vault.spaces().includes(where.space) ? allMaps.find((m) => m.space === vault.defaultSpace) : undefined),
+    [vault, allMaps, where.mapPath, where.space]);
   // a map note whose space was edited moves the view with it
   const space = mapInfo?.space ?? where.space;
   const target = useMemo<MapTarget>(() => ({ space, info: mapInfo }), [space, mapInfo]);
@@ -174,7 +176,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   useEffect(() => { setLayersState(loadLayers(info.root, mapKey, mapInfo, typeCounts.map(([t]) => t))); }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   const setLayers = (l: LayerState) => { setLayersState(l); store.set(layersKey(info.root, mapKey), { hidden: [...l.hidden], opacity: l.opacity, order: l.order, labels: l.labels, openOnly: l.openOnly, portalLinks: l.portalLinks }); };
 
-  const [focus, setFocus] = useState<{ path: string; nonce: number } | null>(null);
+  const [focus, setFocus] = useState<{ path: string; nonce: number; at?: Place } | null>(null);
   /** "Show on timeline": the note the timeline should bring into view. */
   const [tlFocus, setTlFocus] = useState<{ path: string; nonce: number } | null>(null);
   // the hinterland on the map (POPULATION.md §5): its settings are kept per world, its on/off and probe are not
@@ -378,8 +380,18 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     const n = vault.get(path);
     // writing with no map in front, the minimap's Follow decides whether the map goes to the note
     if (textShown && !shown("map") && !textPrefs.follow) return;
+    // a portal seen from its other side: stay there
+    if (n && isPortal(vault, n) && portalEndsOn(vault, space, mapCursor).some((x) => x.n === n)) return;
     if (n?.place && n.place.space !== space) goSpace(n.place.space);
-  }, [vault, space, goSpace, textShown, dock.visible, textPrefs.follow]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vault, space, goSpace, textShown, dock.visible, textPrefs.follow, mapCursor]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /** "Show on map": the map a note is on (or the place given, such as a portal's other end), with it in the middle. */
+  const showOnMap = useCallback((path: string, at?: Place) => {
+    const n = vault.get(path), to = at ?? (n && vault.time.placeAt(n, mapCursor));
+    if (!to) { openNote(path); setFocus({ path, nonce: Date.now() }); return; }
+    setSelected(path);
+    if (to.space !== space) goSpace(to.space);
+    setFocus({ path, at: to, nonce: Date.now() });
+  }, [vault, space, goSpace, openNote, mapCursor]);
 
   /** Where the Text view should go once it shows this note: a line of its body. */
   const [jump, setJump] = useState<{ path: string; line: number } | null>(null);
@@ -660,10 +672,10 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const drift = vault.calendarDrift();
   const chain = vault.spaceChain(space);
   const ext = vault.lastExternalChange;
-  const configErrors = [...vault.config.errors.map((e) => (e.startsWith("config.yaml") ? e : `config.yaml: ${e}`)), ...vault.relationErrors()];
+  const configErrors = [...vault.config.errors.map((e) => (e.startsWith("config.yaml") ? e : `config.yaml: ${e}`)), ...vault.relationErrors(), ...(previewing ? [] : planeSpaceErrors(vault))];
 
   return {
-    jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+    jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
   };
 }
 

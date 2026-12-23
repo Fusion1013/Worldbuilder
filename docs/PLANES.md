@@ -255,8 +255,10 @@ A plane gets a map by getting a space. A space without a parent works today.
 # _worldbuilder/config.yaml
 spaces:
   world: { units: km, plane: "[[Material Plane]]" }
-  tenebris: { units: km, extent: [0, 0, 400, 300], plane: "[[Tenebris]]" }
+  tenebris: { units: km, plane: "[[Tenebris]]" }
 ```
+
+The size is on the map note, as `bounds`.
 
 - `plane` goes on a space with no parent. A city's space takes it from the world it is in.
 - **Which plane a place is on:** its space's plane. A place with no position can say so with a `plane` link. On other notes `plane` keeps the meaning it has, such as a metal's origin.
@@ -537,6 +539,8 @@ The leak scan gains a vault with a secret plane, linked from a portal, a space, 
 *Done when:* on a copy of Avasar the board shows 21 planes with no overlaps, Material in the middle and Epistos' four moons beside Gnosis; Targath appears on Tenebris's card though only the metal's note says so; and a portal's line changes when the cursor passes an opening.
 
 ### C3. Planes with maps
+
+*Status: built* (2026-12-23, see [PHASEC3.md](PHASEC3.md)). The Tenebris map was agreed and added.
 
 1. `plane` on spaces: reading, writing in place, redacting.
 2. `planeOf`, `on-plane`, and the map picker by plane.

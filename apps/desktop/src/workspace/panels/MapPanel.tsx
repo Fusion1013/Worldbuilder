@@ -1,6 +1,7 @@
 // Map: the map's own bar (map picker, breadcrumb, Panes, Layers, Ranges, Links, Export), its panes,
 // the editor overlays and the map's time bar. A second Map panel shows one of the map's extra panes
 // (side by side, stacked, grid are docking now: DOCKING.md §9); overlay and inset stay inside the first.
+import { spaceGroups } from "@worldbuilder/core";
 import { memo, useEffect, useMemo, useRef } from "react";
 import { AlignMenu, LAYOUTS, MAIN, OverlayBlend, PaneHeader, type PaneInfo, type PaneLayout, type PaneState, compareDates, othersOf, parentPaneOf, withLayout } from "../../MapPanes.tsx";
 import { LayersPanel, LinksPanel, RangesPanel } from "../../LayersPanel.tsx";
@@ -112,11 +113,10 @@ const MapBar = memo(function MapBar() {
       <label className="space-select">Map
         <select value={mapInfo ? mapInfo.path : "space:" + space} aria-label="Map"
           onChange={(e) => { const v = e.target.value; if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }}>
-          {spaces.map((s) => {
+          {spaceGroups(vault, spaces).map(({ space: s, label }) => {
             const maps = allMaps.filter((m) => m.space === s);
-            const units = vault.spaceDef(s).units;
             return (
-              <optgroup key={s} label={`${s}${units ? ` (${units})` : ""}`}>
+              <optgroup key={s} label={label}>
                 {maps.map((m) => <option key={m.path} value={m.path}>{m.title}</option>)}
                 {!maps.length && <option value={"space:" + s}>{s} (no map note)</option>}
               </optgroup>

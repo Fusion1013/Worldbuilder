@@ -9,6 +9,7 @@
 import { compileWhen, nextWhen, neverHolds, whenHolds, whenSpans, type WhenQuery } from "../almanac/when.ts";
 import type { Occurrence } from "../almanac/recur.ts";
 import type { Predicate } from "../query.ts";
+import { exitSpaces, planeOf } from "./planes.ts";
 import type { Cursor } from "../time.ts";
 import type { NoteRecord, Place, VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
@@ -26,7 +27,7 @@ export interface Portal {
   note: VaultPath;
   /** Where it stands; undefined: not placed. */
   near?: Place;
-  /** Where it comes out, when it leads to one place that is on a map. */
+  /** Where it comes out: the one place it leads to, or its `exit` on the map of the one plane it leads to. */
   far?: Place & { note: VaultPath };
   /** The notes `leads-to` names, and the planes those are (or say they are on). */
   to: VaultPath[];
@@ -148,15 +149,25 @@ export function portalState(vault: Vault, n: NoteRecord, t: Cursor): PortalState
   return isOpen(spells, Math.floor(t)) ? open() : "closed";
 }
 
+const pointOf = (v: unknown): [number, number] | undefined => (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? [v[0], v[1]] : undefined);
+
 export function portalAt(vault: Vault, n: NoteRecord, t: Cursor): Portal {
   const notes = (v: unknown) => [...new Set(asList(v).flatMap((x) => { const p = typeof x === "string" ? vault.resolve(linkName(x)) : undefined; return p ? [p] : []; }))];
   const to = notes(vault.time.valueAt(n, "leads-to", t)), planes = new Set<VaultPath>();
   for (const p of to) {
     const x = vault.get(p)!;
     if (isPlane(vault, x)) planes.add(p);
-    else for (const q of notes(vault.time.valueAt(x, "plane", t))) if (isPlane(vault, vault.get(q)!)) planes.add(q);
+    else {
+      const own = notes(vault.time.valueAt(x, "plane", t)).filter((q) => isPlane(vault, vault.get(q)!)), on = own.length ? own : [planeOf(vault, x, t)];
+      for (const q of on) if (q) planes.add(q);
+    }
   }
-  const end = to.length === 1 ? vault.get(to[0])! : undefined, far = end && !isPlane(vault, end) ? vault.time.placeAt(end, t) : undefined;
+  const end = to.length === 1 ? vault.get(to[0])! : undefined;
+  let far = end && !isPlane(vault, end) ? vault.time.placeAt(end, t) : undefined;
+  if (end && isPlane(vault, end)) {
+    const exit = pointOf(vault.time.valueAt(n, "exit", t)), space = exit && exitSpaces(vault, end.path)[0];
+    if (exit && space) far = { space, x: exit[0], y: exit[1] };
+  }
   const needs = needsAt(vault, n, t);
   return {
     note: n.path, near: vault.time.placeAt(n, t), ...(far ? { far: { ...far, note: end!.path } } : {}), to, planes: [...planes],
@@ -171,9 +182,20 @@ export function portals(vault: Vault): NoteRecord[] {
   if (!c || c.version !== vault.version) { c = { version: vault.version, list: [...vault.notes.values()].filter((n) => isPortal(vault, n)) }; listCache.set(vault, c); }
   return c.list;
 }
-/** The portals there at `t` that lead to a plane (or to a place that says it is on it). */
+/** The portals whose other end is on this map at `t`, unless it is just the place they lead to on the map they stand on. */
+export function portalEndsOn(vault: Vault, space: string, t: Cursor): { n: NoteRecord; portal: Portal & { far: NonNullable<Portal["far"]> } }[] {
+  const out: ReturnType<typeof portalEndsOn> = [];
+  for (const n of portals(vault)) {
+    if (n.data["map-hidden"] === true) continue;
+    const portal = portalAt(vault, n, t), { far, near } = portal;
+    if (!far || far.space !== space || portal.state === "gone" || (near?.space === space && !isPlane(vault, vault.get(far.note)!))) continue;
+    out.push({ n, portal: { ...portal, far } });
+  }
+  return out;
+}
+/** The portals there at `t` that lead to a plane or a place on it, from anywhere else. */
 export const portalsTo = (vault: Vault, plane: VaultPath, t: Cursor): { n: NoteRecord; portal: Portal }[] =>
-  portals(vault).map((n) => ({ n, portal: portalAt(vault, n, t) })).filter((x) => x.portal.planes.includes(plane) && x.portal.state !== "gone").sort((a, b) => a.n.title.localeCompare(b.n.title));
+  portals(vault).map((n) => ({ n, portal: portalAt(vault, n, t) })).filter((x) => x.portal.planes.includes(plane) && x.portal.state !== "gone" && planeOf(vault, x.n, t) !== plane).sort((a, b) => a.n.title.localeCompare(b.n.title));
 
 /** `open` in filters: a portal that is open at the cursor, also to those who have what it needs. */
 export const openPredicate = (vault: Vault, t: Cursor): Predicate => (n) => {
@@ -192,6 +214,17 @@ export function portalIssues(vault: Vault, n: NoteRecord): { key: string; messag
     if (r.kind !== "when") continue;
     if (!r.q.ok) out.push({ key, message: `${key}: ${r.q.error}` });
     else if (neverHolds(r.q)) out.push({ key, message: `${key}: this never happens, so it never opens`, never: true });
+  }
+  if (n.data.exit !== undefined && n.data.exit !== null) {
+    const p = portalAt(vault, n, null), end = p.to.length === 1 ? vault.get(p.to[0])! : undefined, bad = (message: string) => out.push({ key: "exit", message: `exit: ${message}` });
+    if (p.to.length > 1) bad("it leads to several places, so one exit can't be right for all");
+    else if (end && !isPlane(vault, end)) bad(`not used, because it comes out at ${end.title}`);
+    else if (end) {
+      const on = exitSpaces(vault, end.path), box = on[0] ? vault.spaceBounds(on[0]) : undefined;
+      if (!on.length) bad(`${end.title} has no map for it to be on`);
+      else if (on.length > 1) bad(`${end.title} has several maps (${on.join(", ")}), and this is read on the first; lead to a place on the right one instead`);
+      else if (p.far && box && (p.far.x < box[0][0] || p.far.x > box[1][0] || p.far.y < box[0][1] || p.far.y > box[1][1])) bad(`outside the map of ${end.title}`);
+    }
   }
   const dated = vault.time.noteTime(n).changes.get("opens") ?? [], plain = n.data.opens;
   if (dated.length && plain !== undefined && plain !== null && !dated.some((d) => d.value === plain)) out.push({ key: "opens", message: "opens: with dated lines, the one without a date holds on no day; write it as opens@ and the date it began" });

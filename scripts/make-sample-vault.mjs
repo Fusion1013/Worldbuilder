@@ -147,6 +147,10 @@ spaces:
     units: ft
     parent: varn
     anchor: "[[The Drowned Lantern]]"
+  # another plane: a space of its own, inside nothing
+  emberdeep:
+    units: km
+    plane: "[[The Emberdeep]]"
 `);
   // type schemas: the starter pack plus the types this world uses
   for (const [t, y] of Object.entries(STARTER_SCHEMAS)) write(root, `_worldbuilder/types/${t}.yaml`, y);
@@ -298,6 +302,10 @@ function environment(root, where) {
   // GM-only: a ley line under Merrow
   const [cx, cy] = where["Coral Reach"];
   // planes and portals (PLANES.md): one always open, one at the full moon and sealed during the war
+  write(root, "Maps/The Emberdeep - Map.md", "---\ntype: map\nspace: emberdeep\nmap-kind: region\nbounds: [[0, 0], [600, 400]]\n---\n" +
+    "# The Emberdeep - Map\n\nThe part of [[The Emberdeep]] anyone has walked. [[Caldera Rift]] comes out in the west.\n");
+  note("Places/Cinderhold.md", { type: "town", space: "emberdeep", coords: [205, 170] },
+    "# Cinderhold\n\nA camp of black glass in [[The Emberdeep]], two days from [[Caldera Rift]].\n");
   note("Cosmology/The Waking World.md", { type: "plane", kind: "material" },
     "# The Waking World\n\nThe plane [[Erathis]] is on. `config.yaml` says so, for the world's space and the maps inside it.\n");
   note("Cosmology/The Pale Mirror.md", { type: "plane", kind: "material", echoes: "[[The Waking World]]" },
@@ -311,7 +319,7 @@ function environment(root, where) {
     "# Cosmology\n\nThe planes, and what joins them at the time cursor. The way to [[The Emberdeep]] is always open. The one to [[The Stillwater]] opens with the full moon, at [[The Moon Gate]].\n");
   note("Cosmology/The Emberdeep.md", { type: "plane", kind: "inner" },
     "# The Emberdeep\n\nA plane of slow fire under the world. Its portals are listed with whether they are open now.\n");
-  note("Places/Caldera Rift.md", { type: "portal", kind: "rift", coords: [1262, 1088], region: "[[Aldor]]", "leads-to": ["[[The Emberdeep]]"] },
+  note("Places/Caldera Rift.md", { type: "portal", kind: "rift", coords: [1262, 1088], region: "[[Aldor]]", "leads-to": ["[[The Emberdeep]]"], exit: [140, 210] },
     "# Caldera Rift\n\nA crack in the black basalt under [[Mount Ember]]. It has never closed.\n");
   const full = "phase Selune = full";
   note("Places/The Moon Gate.md", { type: "portal", kind: "gate", coords: [3080, 1180], region: "[[Thessan Isles]]", "leads-to": ["[[The Stillwater]]"],

@@ -527,6 +527,7 @@ dates: { start: Opened, end: Closed }
 fields:
   kind: { type: enum, values: [ rift, gate, circle, crossing, flux ] }
   leads-to: { type: links, target: [ plane, place ], relation: "leads to", temporal: step }
+  exit: { type: coords, temporal: step }
   one-way: { type: bool }
   opens: { type: text, temporal: step }
   needs: { type: text, temporal: step }
