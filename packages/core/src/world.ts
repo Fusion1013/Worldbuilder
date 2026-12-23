@@ -26,6 +26,9 @@ export interface SpaceDef {
   poleDistance?: number;
   /** The plane it is on, as a link target (PLANES.md §4.4). Spaces inside it are on the same one. */
   plane?: string;
+  /** The space whose land it shows (PLANES.md §4.5), and the types it takes from there. */
+  echoOf?: string;
+  echoKeeps?: string[];
 }
 
 export interface WorldConfig {
@@ -86,6 +89,9 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
         else if (d.surface !== undefined) cfg.errors.push(`space "${name}": surface should be land or water`);
         if (typeof d.equator === "number" && Number.isFinite(d.equator)) def.equator = d.equator;
         if (typeof d["pole-distance"] === "number" && d["pole-distance"] > 0) def.poleDistance = d["pole-distance"];
+        if (typeof d["echo-of"] === "string" && d["echo-of"].trim()) def.echoOf = d["echo-of"].trim();
+        if (Array.isArray(d["echo-keeps"])) def.echoKeeps = d["echo-keeps"].filter((x: unknown): x is string => typeof x === "string" && !!x.trim()).map((x: string) => x.trim());
+        else if (d["echo-keeps"] !== undefined) cfg.errors.push(`space "${name}": echo-keeps should be a list of types`);
         if (def.parent === name) { cfg.errors.push(`space "${name}" can't be its own parent`); delete def.parent; }
       }
       cfg.spaces[name] = def;
@@ -117,6 +123,16 @@ export function parseConfig(text: string | null | undefined): WorldConfig {
     cfg.errors.push(`space "${d.name}": plane goes on the outermost space, and those inside it are on the same one; this one is ignored`);
     d.plane = undefined;
   }
+  // an echo shows a map as it is: no chains, and nothing around it
+  for (const d of Object.values(cfg.spaces)) {
+    if (!d.echoOf) continue;
+    const of = cfg.spaces[d.echoOf];
+    const wrong = d.echoOf === d.name ? "can't echo itself" : d.parent ? "is inside another, so it can't be an echo" : raw.spaces[d.echoOf]?.["echo-of"] ? `echoes "${d.echoOf}", which is an echo itself` : undefined;
+    if (wrong) { cfg.errors.push(`space "${d.name}" ${wrong}`); d.echoOf = undefined; continue; }
+    if (of && d.units && d.units !== of.units) cfg.errors.push(`space "${d.name}" is measured in ${of.units ?? "the units"} of "${of.name}", which it echoes; its own units are ignored`);
+    if (of) Object.assign(d, { units: of.units, surface: d.surface ?? of.surface, equator: of.equator, poleDistance: of.poleDistance });
+    if (d.bounds) { cfg.errors.push(`space "${d.name}" has the bounds of "${d.echoOf}", which it echoes; its own are ignored`); d.bounds = undefined; }
+  }
   return cfg;
 }
 
@@ -141,6 +157,8 @@ export interface MapInfo {
   calendar?: string;
   /** Map art sidecar (`[[erathis.art.json]]`); dated versions use `art@date`. */
   art?: string;
+  /** The map whose image and art it shows: that of the space it echoes. */
+  echoOf?: string;
 }
 
 const KINDS = new Set(["world", "region", "city", "building", "battle", "other"]);

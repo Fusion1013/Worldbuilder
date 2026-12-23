@@ -72,6 +72,7 @@ export function assignMutations(vault: Vault, o: { mapPath: string; id: string; 
   const n: NoteRecord | undefined = vault.get(o.to.path);
   if (!n) return "That note is gone.";
   const cur = vault.shapeAt(n, o.cursor);
+  if (vault.shapeOn(n, o.space, o.cursor)?.echo || vault.placeOn(n, o.space, o.cursor)?.echo) return `${n.title} shows through from another map. "Change it here" on its page makes one for this map.`;
   if (cur?.derived) return `${n.title}'s shape is made from its parts (shape: children): assign the sketch to one of them.`;
   let shape = sk.shape;
   if (cur && cur.space === o.space && cur.shape.kind === "area" && shape.kind === "area") shape = { kind: "area", polys: union([cur.shape.polys, shape.polys]) };

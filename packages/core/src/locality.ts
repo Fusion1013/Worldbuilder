@@ -18,6 +18,7 @@ import { ENV_PREFIX, knownValue, suggestValue, valueDepth, type AttributeDef } f
 import type { NoteRecord, VaultPath } from "./types.ts";
 import type { Cursor } from "./time.ts";
 import type { Vault } from "./vault.ts";
+import { echoAt } from "./planes/echo.ts";
 import { bleedZones } from "./planes/bleed.ts";
 
 export type AttrSource =
@@ -240,12 +241,12 @@ export function zoneKind(vault: Vault, n: NoteRecord, t: Cursor): ZoneKind | nul
 
 function buildIndex(vault: Vault, space: string, t: Cursor): ZoneIndex {
   const zones: ZoneEntry[] = [], lines: LineEntry[] = [];
-  const landParts: MultiPoly[] = [];
+  const landParts: MultiPoly[] = [], echo = echoAt(vault, space, t);
   for (const n of vault.notes.values()) {
     if (!hasShapeKey(n)) continue;
     if (t !== null && !vault.time.exists(n, t)) continue;
-    const s = vault.shapeAt(n, t);
-    if (!s || s.space !== space) continue;
+    const s = vault.shapeOn(n, space, t, echo);
+    if (!s) continue;
     if (vault.schemas.isA(n.type, "river") || vault.schemas.isA(n.type, "route")) lines.push({ n, shape: s.shape, kind: vault.schemas.isA(n.type, "river") ? "river" : "road" });
     const kind = zoneKind(vault, n, t);
     const provides = providedKeys(vault, n);
@@ -595,8 +596,8 @@ export function ownershipAt(vault: Vault, space: string, p: Pt): { region: Vault
     let best: { path: VaultPath; a: number } | undefined;
     for (const r of regions) {
       if (t !== null && !vault.time.exists(r, t)) continue;
-      const s = vault.shapeAt(r, t);
-      if (!s || s.space !== space || s.shape.kind !== "area" || !inShape(p, s.shape)) continue;
+      const s = vault.shapeOn(r, space, t);
+      if (!s || s.shape.kind !== "area" || !inShape(p, s.shape)) continue;
       const a = shapeArea(s.shape);
       if (!best || a < best.a) best = { path: r.path, a };
     }

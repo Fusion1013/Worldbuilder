@@ -31,9 +31,13 @@ export function boundsToExtent(bounds: Box, extent: Box): Affine {
   return { sx, sy, tx: extent[0][0] - bounds[0][0] * sx, ty: extent[0][1] - bounds[0][1] * sy };
 }
 
+/** The space around one, or the one it echoes, which lies exactly under it. */
+const around = (vault: Vault, space: string) => vault.spaceDef(space).parent ?? vault.spaceDef(space).echoOf;
+
 /** A space's map onto its parent, when it has an extent and bounds. */
 export function toParentAffine(vault: Vault, space: string): Affine | null {
   const d = vault.spaceDef(space), b = vault.spaceBounds(space);
+  if (!d.parent && d.echoOf) return IDENTITY;
   return d.parent && d.extent && b ? boundsToExtent(b, d.extent) : null;
 }
 
@@ -46,7 +50,7 @@ export function spaceTransform(vault: Vault, from: string, to: string): Affine |
   const up = (s: string): { chain: string[]; ok: boolean } => {
     const chain = [s];
     for (let cur = s, guard = 0; guard < 20; guard++) {
-      const p = vault.spaceDef(cur).parent;
+      const p = around(vault, cur);
       if (!p) break;
       chain.push(p);
       cur = p;

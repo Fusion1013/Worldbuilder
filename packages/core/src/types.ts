@@ -36,7 +36,7 @@ export interface FileService {
   assetUrl(path: VaultPath): string;
 }
 
-export interface Place { space: string; x: number; y: number }
+export interface Place { space: string; x: number; y: number; /** Shown through from this space, which the place's own space echoes (PLANES.md §4.5). */ echo?: string }
 
 export interface LinkRef {
   target: string;            // as written, without alias/heading: "Varn" or "Places/Varn"

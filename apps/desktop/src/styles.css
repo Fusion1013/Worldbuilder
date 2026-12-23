@@ -1720,3 +1720,6 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .bv-bands text { fill: currentColor; font-size: 12px; font-style: italic; cursor: pointer; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .bv-bands .dim { opacity: .25; }
 .plane-map-form { display: grid; gap: 6px; }
+
+/* an echo's map: the picture of the one it echoes, tinted (PLANES.md §4.5) */
+.echo-map .leaflet-wbBg-pane, .echo-map .leaflet-wbArt-pane, .echo-map .wb-art { filter: saturate(.55) brightness(.85) hue-rotate(12deg); }

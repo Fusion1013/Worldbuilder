@@ -39,6 +39,10 @@ spaces:
   emberdeep:
     units: km
     plane: "[[The Emberdeep]]"
+  # the same land as Erathis, and only what differs is written down (docs/PLANES.md, 4.5)
+  pale-mirror:
+    plane: "[[The Pale Mirror]]"
+    echo-of: world
   greyford-field:
     units: m
     parent: world

@@ -47,7 +47,7 @@ export function neighboursOf(c: ToolCtx, n: NoteRecord): PaintFeature[] {
   const out: PaintFeature[] = [];
   for (const { n: m, s } of shapesNow(c)) {
     // a derived shape (shape: children) follows its parts: it is never taken from
-    if (m.path === n.path || s.shape.kind !== "area" || c.locked.has(m.type) || s.derived) continue;
+    if (m.path === n.path || s.shape.kind !== "area" || c.locked.has(m.type) || s.derived || s.echo) continue;
     if (ruleOf(c, m.type).layer !== rule.layer) continue;
     if (rule.exclusive === "siblings" && parentOf(c, m) !== parent) continue;
     out.push({ id: m.path, shape: s.shape.polys });
@@ -57,7 +57,7 @@ export function neighboursOf(c: ToolCtx, n: NoteRecord): PaintFeature[] {
 
 /** The features of a layer (for fill: they bound the face even in an overlap layer). */
 export function layerFeatures(c: ToolCtx, layer: string, skip?: string): PaintFeature[] {
-  return shapesNow(c).filter(({ n, s }) => n.path !== skip && s.shape.kind === "area" && ruleOf(c, n.type).layer === layer).map(({ n, s }) => ({ id: n.path, shape: (s.shape as any).polys as MultiPoly }));
+  return shapesNow(c).filter(({ n, s }) => n.path !== skip && !s.echo && s.shape.kind === "area" && ruleOf(c, n.type).layer === layer).map(({ n, s }) => ({ id: n.path, shape: (s.shape as any).polys as MultiPoly }));
 }
 
 export const MASK_LABELS: Record<Exclude<MaskKind, "default">, string> = { none: "None", land: "Land only", water: "Water only", parent: "Inside parent region", selection: "Inside selection" };

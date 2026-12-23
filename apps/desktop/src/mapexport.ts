@@ -97,6 +97,8 @@ export function mapSvg(o: MapExportOpts): string {
   out.push(`<rect width="${W}" height="${H}" fill="${esc(hasLand ? art!.style.water : "#e9e1cc")}"/>`);
   out.push(`<g clip-path="url(#frame)">`);
 
+  // an echo has its parent's picture, tinted
+  if (map.echoOf) out.push(`<filter id="echo" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0.55"/><feComponentTransfer><feFuncR type="linear" slope="0.82"/><feFuncG type="linear" slope="0.78"/></feComponentTransfer></filter><g filter="url(#echo)">`);
   // background image of the map note, then the art's own background images
   if (map.image && map.bounds) out.push(img(vault.resolveAsset(map.image), map.bounds));
   for (const im of art?.images ?? []) if (im.role === "background" && !im.hidden) out.push(img(vault.resolveAsset(im.src), im.bounds, im.opacity));
@@ -128,11 +130,14 @@ export function mapSvg(o: MapExportOpts): string {
     out.push(`</g>`);
   }
 
+  if (map.echoOf) out.push(`</g>`);
   // the shapes of notes: regions, routes, rivers that are notes
   for (const { n, s } of shapes) {
     const c = colorOf(vault, n.type);
+    if (s.echo) out.push(`<g opacity="0.6">`);
     if (s.shape.kind === "area") out.push(`<path d="${pathOf(s.shape.polys)}" fill="${esc(c)}" fill-opacity="0.16" fill-rule="evenodd" stroke="${esc(c)}" stroke-width="1.6" stroke-opacity="0.85"/>`);
     else for (const l of s.shape.lines) out.push(`<path d="${lineOf(l)}" fill="none" stroke="${esc(c)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9"/>`);
+    if (s.echo) out.push(`</g>`);
   }
   // where other planes bleed through
   for (const z of bleedZones(vault, space, cursor)) if (z.shape.kind === "area" && z.n.data["map-hidden"] !== true) out.push(`<path d="${pathOf(z.shape.polys)}" fill="${esc(colorOf(vault, z.n.type))}" fill-opacity="0.14" fill-rule="evenodd" stroke="${esc(colorOf(vault, z.n.type))}" stroke-width="1" stroke-opacity="0.6" stroke-dasharray="2 5"/>`);

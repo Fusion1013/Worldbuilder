@@ -5,6 +5,7 @@ import { wantedNotes } from "../packages/core/src/workbench/wanted.ts";
 import { suggestions } from "../packages/core/src/prose/suggest.ts";
 import { monthPage } from "../packages/core/src/almanac/month.ts";
 import { compileWhen, nextWhen } from "../packages/core/src/almanac/when.ts";
+import { zoneIndex } from "../packages/core/src/locality.ts";
 import { NodeFileService } from "../packages/core/src/node-file-service.ts";
 const root = process.argv[2];
 for (let run = 0; run < 3; run++) {
@@ -30,5 +31,13 @@ for (let run = 0; run < 3; run++) {
   const t8 = performance.now();
   const q = compileWhen("day = 99", v);   // never holds, so all 5,000 years are tried
   if (q.ok) nextWhen(q, 0);
+  // an echo of the whole world, with everything on it, against the world itself
+  v.config.spaces.mirror = { name: "mirror", echoOf: "world", echoKeeps: ["city", "town", "village", "ruin", "landmark", "fortress"] };
+  const open = (space: string, k: number) => { const at = performance.now(); v.placedAt(space, k); v.shapesIn(space, k); v.placed(space); zoneIndex(v, space, k); return performance.now() - at; };
+  const took: Record<string, number[]> = { world: [], mirror: [] };
+  for (let k = 0; k < 300; k++) for (const s of k % 2 ? ["world", "mirror"] : ["mirror", "world"]) { const ms = open(s, k); if (k >= 50) took[s].push(ms); }   // in turns, after a warm-up
+  const [w, m] = ["world", "mirror"].map((s) => took[s].sort((a, b) => a - b)[took[s].length >> 1]);
+  if (v.placed("mirror").length !== placed) throw new Error("the echo should show every place");
+  console.log(`  opening the world ${w.toFixed(1)} ms, an echo of it ${m.toFixed(1)} ms (${(m / w).toFixed(2)}x)`);
   console.log(`  almanac: a month ${(t8 - t7).toFixed(1)} ms, a 5,000-year search ${(performance.now() - t8).toFixed(1)} ms`);
 }

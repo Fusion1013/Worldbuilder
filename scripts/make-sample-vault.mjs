@@ -151,6 +151,10 @@ spaces:
   emberdeep:
     units: km
     plane: "[[The Emberdeep]]"
+  # the same land as Erathis, and only what differs is written down (docs/PLANES.md, 4.5)
+  pale-mirror:
+    plane: "[[The Pale Mirror]]"
+    echo-of: world
 `);
   // type schemas: the starter pack plus the types this world uses
   for (const [t, y] of Object.entries(STARTER_SCHEMAS)) write(root, `_worldbuilder/types/${t}.yaml`, y);
@@ -310,6 +314,12 @@ function environment(root, where) {
     "# The Waking World\n\nThe plane [[Erathis]] is on. `config.yaml` says so, for the world's space and the maps inside it.\n");
   note("Cosmology/The Pale Mirror.md", { type: "plane", kind: "material", echoes: "[[The Waking World]]" },
     "# The Pale Mirror\n\nThe same land without its people. Nobody has found the way in.\n");
+  write(root, "Maps/The Pale Mirror - Map.md", "---\ntype: map\nspace: pale-mirror\nmap-kind: region\n---\n" +
+    "# The Pale Mirror - Map\n\nThe land of [[Erathis]], without its towns. [[The Grey]] doesn't run here, and [[The Still Tower]] stands where no one built it.\n");
+  note("Places/The Grey (The Pale Mirror).md", { type: "river", space: "pale-mirror", replaces: "[[The Grey]]" },
+    "# The Grey (The Pale Mirror)\n\n[[The Grey]] isn't here. Its bed is dry sand.\n");
+  note("Places/The Still Tower.md", { type: "landmark", space: "pale-mirror", coords: [1400, 900] },
+    "# The Still Tower\n\nA tower in [[The Pale Mirror]] with no door. Nothing stands there in the waking world.\n");
   note("Cosmology/The Stillwater.md", { type: "plane", kind: "inner", touches: ["[[The Emberdeep]]"] },
     "# The Stillwater\n\nA sea with no far shore. Where it meets [[The Emberdeep]] there is only steam.\n");
   note("Cosmology/The Long Sleep.md", { type: "plane", kind: "transitive", encompasses: ["[[The Emberdeep]]", "[[The Stillwater]]"] },

@@ -33,7 +33,7 @@ export const OutlinePanel = memo(function OutlinePanel() {
           follow={textPrefs.follow} onFollow={(f) => {
             setTextPrefs({ ...textPrefs, follow: f });
             const n = f && selected ? vault.get(selected) : undefined;   // turning it on goes to the note's map
-            if (n?.place && n.place.space !== space) goSpace(n.place.space);
+            if (n?.place && n.place.space !== space && !vault.placeOn(n, space, mapCursor)?.echo) goSpace(n.place.space);
           }}
           height={textPrefs.miniHeight} onHeight={(h) => setTextPrefs({ ...textPrefs, miniHeight: h })}
           open={textPrefs.miniOpen} onToggle={(o) => setTextPrefs({ ...textPrefs, miniOpen: o })} />} />

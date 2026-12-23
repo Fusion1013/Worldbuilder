@@ -262,5 +262,5 @@ export function linkAt(body: string, offset: number): LinkSpan | undefined {
 /** Is a note on this map: placed in its space, or drawn there as a shape at this time? */
 export function onMap(vault: Vault, n: NoteRecord, space: string, cursor: Cursor): boolean {
   if (n.place?.space === space) return true;
-  return vault.shapeAt(n, cursor)?.space === space;
+  return !!vault.shapeOn(n, space, cursor) || !!vault.placeOn(n, space, cursor);
 }

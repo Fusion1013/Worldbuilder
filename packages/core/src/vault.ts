@@ -25,6 +25,7 @@ import { queryRelations } from "./relations/relquery.ts";
 import { claimsOf, isHiddenRelationship, TRUTH, type Perspective } from "./relations/perspective.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
 import { bleedIssues } from "./planes/bleed.ts";
+import { echoAt, echoErrors, echoIssues, type EchoView } from "./planes/echo.ts";
 import { providedKeys, resolveLocality, seasonalBlocks, seasonalIssues, type Locality } from "./locality.ts";
 import { parseProse, PROSE_PATH, type ProseSettings } from "./prose/settings.ts";
 import { NOT_NEEDED, parseWorkbench, WORKBENCH_PATH, type WorkbenchSettings } from "./workbench/settings.ts";
@@ -52,6 +53,8 @@ export interface NoteShape {
   path: VaultPath; key: string; shape: Shape; space: string; file: ShapeFile;
   /** `shape: children`: the union of the note's parts (`part-of`) at that time; there is no file to edit. */
   derived?: { from: VaultPath[] };
+  /** Shown through from this space, which `space` echoes (PLANES.md §4.5): not to be edited there. */
+  echo?: string;
 }
 
 /** The `shape` value that makes a region's shape the union of its parts (MAP-EDITOR.md §8.3). */
@@ -396,16 +399,33 @@ export class Vault {
    * unless `allYear`. Timeless: everything placed.
    */
   placedAt(space: string, t: Cursor, linger: (n: NoteRecord) => number = () => 0, opts: { allYear?: boolean } = {}): { n: NoteRecord; place: Place }[] {
-    const out: { n: NoteRecord; place: Place }[] = [];
+    const out: { n: NoteRecord; place: Place }[] = [], echo = echoAt(this, space, t);
     for (const n of this.notes.values()) {
       if (n.data["map-hidden"] === true) continue;
       const simple = !n.data.at && !Object.keys(n.data).some((k) => k.startsWith("coords@") || k.startsWith("space@"));
       const place = simple ? n.place : this.time.placeAt(n, t);
-      if (!place || place.space !== space) continue;
+      if (!place) continue;
+      const through = place.space !== space;
+      if (through && !(echo && place.space === echo.of && echo.shows(n))) continue;
       if (t !== null && !(opts.allYear ? this.time.exists(n, t, linger(n)) : this.time.onMap(n, t, linger(n)))) continue;
-      out.push({ n, place });
+      out.push({ n, place: through ? { ...place, space, echo: echo!.of } : place });
     }
     return out;
+  }
+
+  /** Where a note is on this map at a time: its own place, or the one that shows through on an echo. */
+  placeOn(n: NoteRecord, space: string, t: Cursor): Place | undefined {
+    const p = this.time.placeAt(n, t);
+    if (!p || p.space === space) return p;
+    const e = echoAt(this, space, t);
+    return e && p.space === e.of && e.shows(n) ? { ...p, space, echo: e.of } : undefined;
+  }
+
+  /** A note's shape on this map at a time: its own, or the one that shows through on an echo. */
+  shapeOn(n: NoteRecord, space: string, t: Cursor, e: EchoView | undefined = echoAt(this, space, t)): NoteShape | undefined {
+    const s = this.shapeAt(n, t);
+    if (!s || s.space === space) return s;
+    return e && s.space === e.of && e.shows(n) ? { ...s, space, echo: e.of } : undefined;
   }
 
   /** Read the templates folder from Obsidian's Templates settings (a dot-folder, so read once at load). */
@@ -486,6 +506,7 @@ export class Vault {
     if (d.bounds) return d.bounds;
     const m = this.maps(space).find((m) => m.bounds);
     if (m?.bounds) return m.bounds;
+    if (d.echoOf) return this.spaceBounds(d.echoOf);
     const pts = this.placed(space).map((n) => n.place!);
     if (pts.length < 2) return undefined;
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
@@ -506,9 +527,19 @@ export class Vault {
     for (const n of this.notes.values()) {
       if (n.type !== "map") continue;
       const m = parseMapNote(n, this.defaultSpace);
-      if (space === undefined || m.space === space) out.push(m);
+      if (space !== undefined && m.space !== space) continue;
+      const from = this.echoedMap(m);
+      out.push(!from ? m : { ...m, ...(m.image ? {} : { image: from.image, bounds: from.bounds ?? m.bounds }), ...(Object.keys(n.data).some((k) => k === "art" || k.startsWith("art@")) ? {} : { echoOf: from.path }) });
     }
     return out.sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  /** The map an echo's map takes its picture from: the first one of the space it echoes that has any. */
+  private echoedMap(m: MapInfo): MapInfo | undefined {
+    const of = this.config.spaces[m.space]?.echoOf;
+    if (!of) return undefined;
+    const all = this.mapsFor(of).map((x) => parseMapNote(x, this.defaultSpace)).sort((a, b) => a.title.localeCompare(b.title));   // as the pickers list them
+    return all.find((x) => x.image || x.art) ?? all[0];
   }
 
   isSecret(n: NoteRecord): boolean { return isSecret(n, this.config) || isHiddenRelationship(this, n); }
@@ -648,13 +679,13 @@ export class Vault {
 
   /** Notes with a shape in a space at a time (existing then). */
   shapesIn(space: string, t: Cursor, linger: (n: NoteRecord) => number = () => 0): { n: NoteRecord; s: NoteShape }[] {
-    const out: { n: NoteRecord; s: NoteShape }[] = [];
-    for (const n of this.notes.values()) {
+    const out: { n: NoteRecord; s: NoteShape }[] = [], echo = echoAt(this, space, t);
+    for (const n of this.notes.values()) {   // on an echo, with what shows through
       if (!("shape" in n.data) && !Object.keys(n.data).some((k) => k.startsWith("shape@"))) continue;
       if (n.data["map-hidden"] === true) continue;
       if (t !== null && !this.time.onMap(n, t, linger(n))) continue;
-      const s = this.shapeAt(n, t);
-      if (s && s.space === space) out.push({ n, s });
+      const s = this.shapeOn(n, space, t, echo);
+      if (s) out.push({ n, s });
     }
     return out;
   }
@@ -749,9 +780,13 @@ export class Vault {
   private artCache = new Map<VaultPath, { hash: string; doc?: ArtDoc; errors: string[] }>();
 
   /** The art file of a map note at a time (`art`, or the dated `art@…` in force), parsed. */
-  artFor(mapPath: VaultPath, t: Cursor): { path?: VaultPath; key?: string; doc?: ArtDoc; errors: string[] } {
+  artFor(mapPath: VaultPath, t: Cursor): { path?: VaultPath; key?: string; doc?: ArtDoc; errors: string[]; /** It is another map's, which this one echoes. */ from?: VaultPath } {
     const n = this.notes.get(mapPath);
     if (!n) return { errors: [] };
+    if (!Object.keys(n.data).some((k) => k === "art" || k.startsWith("art@"))) {
+      const from = this.echoedMap(parseMapNote(n, this.defaultSpace));
+      return from ? { ...this.artFor(from.path, t), from: from.path } : { errors: [] };
+    }
     const key = this.time.effectiveKey(n, "art", t) ?? (t === null ? this.time.noteTime(n).changes.get("art")?.at(-1)?.key : undefined);
     const v = key ? n.data[key] : undefined;
     if (typeof v !== "string" || !v.trim()) return { errors: [] };
@@ -934,7 +969,7 @@ export class Vault {
   typeOf(target: string): string | undefined { const p = this.resolve(target); return p ? this.notes.get(p)?.type : undefined; }
 
   hints(n: NoteRecord): Hint[] {
-    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n)];
+    return [...validateNote(n, this.schemas, (t) => this.typeOf(t)), ...this.shapeProblems(n).map((message) => ({ key: message.split(/[: ]/)[0], message })), ...this.environmentHints(n), ...this.whereHints(n), ...this.occursHints(n), ...portalIssues(this, n), ...bleedIssues(this, n), ...echoIssues(this, n)];
   }
 
   private occursHints(n: NoteRecord): Hint[] {
@@ -1044,7 +1079,7 @@ export class Vault {
 
   /** Problems with relation settings: relations.yaml, and schema fields naming a kind it doesn't have. */
   relationErrors(): string[] {
-    const out = [...this.relations.errors];
+    const out = [...this.relations.errors, ...echoErrors(this)];
     for (const type of this.schemas.types()) {
       for (const f of this.schemas.byType.get(type)!.fields) {
         if (f.kind && !this.relations.kinds.has(f.kind)) out.push(`types/${type}.yaml: field ${f.name}: no relation kind "${f.kind}"`);
@@ -1078,7 +1113,8 @@ export class Vault {
   }
 
   placed(space: string): NoteRecord[] {
-    return [...this.notes.values()].filter((n) => n.place?.space === space && n.data["map-hidden"] !== true);
+    const e = echoAt(this, space, null);
+    return [...this.notes.values()].filter((n) => n.place && n.data["map-hidden"] !== true && (n.place.space === space || (!!e && n.place.space === e.of && e.shows(n))));
   }
 
   /** Map notes that show `space` (first one is used as the background). */

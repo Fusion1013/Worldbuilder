@@ -565,6 +565,8 @@ The leak scan gains a vault with a secret plane, linked from a portal, a space, 
 
 ### C5. Echo planes
 
+*Status: built* (2026-12-23, see [PHASEC5.md](PHASEC5.md)). Two maps for Avasar were agreed and added.
+
 1. `echo-of` and `echo-keeps`: reading, checking, redacting.
 2. `echoed`, used in `placedAt`, `shapesIn` and `buildIndex`, cached by vault version.
 3. `replaces`: changed and removed things.

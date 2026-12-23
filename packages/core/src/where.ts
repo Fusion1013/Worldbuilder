@@ -371,20 +371,20 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
     for (let cur: Locality | undefined = l; cur; cur = cur.parent) {
       const n = vault.get(path);
       if (!n) return Infinity;
-      const s = vault.shapeAt(n, cur.time);
-      if (s && s.space === cur.space) return shapeDist(cur.at, s.shape);
-      const pl = vault.time.placeAt(n, cur.time);
-      if (pl && pl.space === cur.space) return Math.hypot(pl.x - cur.at[0], pl.y - cur.at[1]);
+      const s = vault.shapeOn(n, cur.space, cur.time);
+      if (s) return shapeDist(cur.at, s.shape);
+      const pl = vault.placeOn(n, cur.space, cur.time);
+      if (pl) return Math.hypot(pl.x - cur.at[0], pl.y - cur.at[1]);
     }
     return Infinity;
   };
   const geomIn = (ec: RegionCtx, path: VaultPath): Shape | Pt | null => {
     const n = ec.vault.get(path);
     if (!n || (ec.t !== null && !ec.vault.time.exists(n, ec.t))) return null;
-    const s = ec.vault.shapeAt(n, ec.t);
-    if (s && s.space === ec.space) return s.shape;
-    const pl = ec.vault.time.placeAt(n, ec.t);
-    return pl && pl.space === ec.space ? [pl.x, pl.y] : null;
+    const s = ec.vault.shapeOn(n, ec.space, ec.t);
+    if (s) return s.shape;
+    const pl = ec.vault.placeOn(n, ec.space, ec.t);
+    return pl ? [pl.x, pl.y] : null;
   };
   const nearNote = (path: VaultPath, d: (ec: RegionCtx) => number, dl: (l: Locality) => number): WNode => leaf(
     (l) => distTo(l, path) <= dl(l),
@@ -467,8 +467,8 @@ function compileFresh(src: string, vault: Vault): WhereQuery {
         return leaf(
           (l) => {
             for (let cur: Locality | undefined = l; cur; cur = cur.parent) {
-              const n = vault.get(path), s = n ? vault.shapeAt(n, cur.time) : undefined;
-              if (s && s.space === cur.space) return s.shape.kind === "area" && inShape(cur.at, s.shape) && (cur.time === null || vault.time.exists(n!, cur.time));
+              const n = vault.get(path), s = n ? vault.shapeOn(n, cur.space, cur.time) : undefined;
+              if (s) return s.shape.kind === "area" && inShape(cur.at, s.shape) && (cur.time === null || vault.time.exists(n!, cur.time));
             }
             return false;
           },

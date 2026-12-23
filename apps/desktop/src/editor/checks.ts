@@ -39,15 +39,16 @@ export function tolerances(ext: [number, number, number, number]): CheckInput["t
 
 /** The check input for a space at a date. */
 export function checkInput(vault: Vault, space: string, cursor: Cursor): CheckInput & { byId: Map<string, { n: NoteRecord; s: NoteShape }> } {
-  const items = vault.shapesIn(space, cursor);
+  // what shows through on an echo is checked on its own map; its land still counts here
+  const all = vault.shapesIn(space, cursor), items = all.filter((x) => !x.s.echo);
   const byId = new Map(items.map((x) => [x.n.path, x]));
-  const land = union(items.filter(({ n, s }) => s.shape.kind === "area" && vault.schemas.isA(n.type, "landmass")).map(({ s }) => (s.shape as { polys: MultiPoly }).polys));
+  const land = union(all.filter(({ n, s }) => s.shape.kind === "area" && vault.schemas.isA(n.type, "landmass")).map(({ s }) => (s.shape as { polys: MultiPoly }).polys));
   const features: CheckFeature[] = items.map(({ n, s }) => {
     const r = vault.schemas.editRule(n.type);
     const group = r.exclusive ? `${r.layer}${r.exclusive === "siblings" ? "|" + (parentPath(vault, n) ?? "") : ""}` : undefined;
     return { id: n.path, title: n.title, shape: s.shape, group, disputed: disputedWith(vault, n), line: isLine(vault, n.type) };
   });
-  const places = vault.placedAt(space, cursor).map(({ n, place }) => ({
+  const places = vault.placedAt(space, cursor).filter((x) => !x.place.echo).map(({ n, place }) => ({
     id: n.path, title: n.title, at: [place.x, place.y] as [number, number],
     settlement: SETTLEMENTS.some((t) => vault.schemas.isA(n.type, t)), port: (n.tags ?? []).includes("port"),
   }));

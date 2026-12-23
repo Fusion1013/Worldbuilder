@@ -1,6 +1,6 @@
 /** Portals (PLANES.md §6): their state in words, on their page, on the page of the plane they lead to, and what `opens` can be. */
 import { useMemo, useState } from "react";
-import { bleedAt, formatLength, exitSpaces, isPlane, isPortal, planeMapPlan, planeSpaces, setSpacePlane, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type Mutation, type NoteRecord, type Place, type PortalState, type Vault } from "@worldbuilder/core";
+import { echoChoices, bleedAt, formatLength, exitSpaces, isPlane, isPortal, planeMapPlan, planeSpaces, setSpacePlane, nextOpening, openUntil, portalAt, portalSpells, portalsTo, whenChoices, type Cursor, type Mutation, type NoteRecord, type Place, type PortalState, type Vault } from "@worldbuilder/core";
 import { worldRange } from "../timeui.ts";
 
 export const PORTAL_STATES: Record<PortalState, string> = { open: "Open", needs: "Open if", unpredictable: "Unpredictable", closed: "Closed", sometimes: "Opens at times", unknown: "Unknown", gone: "Not there" };
@@ -79,12 +79,13 @@ function PortalSection({ vault, version, note, cursor, onOpen, onJump, onShowOnM
 
 /** On a plane's page: its maps, and making one. */
 function PlaneMaps({ vault, version, note, onOpenMap, run }: SectionProps) {
-  const [form, setForm] = useState<{ title: string; w: string; h: string; units: string } | null>(null);
+  const [form, setForm] = useState<{ title: string; w: string; h: string; units: string; echo: string } | null>(null);
   const maps = useMemo(() => planeSpaces(vault, note.path).flatMap((s) => vault.maps(s)), [vault, version, note]);
   // maps that are on no plane yet: outermost spaces only
   const loose = useMemo(() => (run ? [...new Set(vault.maps().map((m) => m.space))].filter((s) => !vault.spaceDef(s).parent && !vault.spaceDef(s).plane) : []), [vault, version, !run]);
   if (!onOpenMap || (!maps.length && !run)) return null;
-  const plan = form && planeMapPlan(vault, note, { title: form.title, width: Number(form.w), height: Number(form.h), units: form.units });
+  const echoes = form ? echoChoices(vault, note) : [];
+  const plan = form && planeMapPlan(vault, note, { title: form.title, width: Number(form.w), height: Number(form.h), units: form.units, echoOf: form.echo || undefined });
   const create = async () => { if (plan && !("error" in plan) && await run!(`Create ${form!.title.trim()}`, plan.ms)) { setForm(null); onOpenMap(plan.path); } };
   const field = (k: "title" | "w" | "h" | "units", label: string) => <label>{label} <input value={form![k]} size={k === "title" ? 22 : 5} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} data-testid={"plane-map-" + k} /></label>;
   return (
@@ -94,13 +95,17 @@ function PlaneMaps({ vault, version, note, onOpenMap, run }: SectionProps) {
       {run && (form ? (
         <form className="plane-map-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
           {field("title", "Name")}
-          <div>{field("w", "Width")} {field("h", "Height")} {field("units", "in")}</div>
+          {echoes.length > 0 && <label>Shows <select value={form.echo} onChange={(e) => setForm({ ...form, echo: e.target.value })} data-testid="plane-map-echo">
+            <option value="">an empty map</option>
+            {echoes.map((s) => <option key={s} value={s}>the land of {vault.maps(s)[0]?.title ?? s}</option>)}
+          </select></label>}
+          {form.echo ? <div className="muted">It follows that map as it changes. Towns and borders are left out.</div> : <div>{field("w", "Width")} {field("h", "Height")} {field("units", "in")}</div>}
           {plan && "error" in plan && <div className="bad-text">{plan.error}</div>}
           <div className="time-row"><button type="submit" className="primary" disabled={!plan || "error" in plan} data-testid="plane-map-create">Create</button><button type="button" onClick={() => setForm(null)}>Cancel</button></div>
         </form>
       ) : (
         <div className="time-row">
-          <button onClick={() => setForm({ title: `${note.title} - Map`, w: "400", h: "300", units: vault.spaceDef(vault.defaultSpace).units ?? "km" })} data-testid="plane-map-new">{maps.length ? "Create another map" : "Create a map"}</button>
+          <button onClick={() => setForm({ title: `${note.title} - Map`, w: "400", h: "300", units: vault.spaceDef(vault.defaultSpace).units ?? "km", echo: note.data.echoes ? echoChoices(vault, note)[0] ?? "" : "" })} data-testid="plane-map-new">{maps.length ? "Create another map" : "Create a map"}</button>
           {loose.length > 0 && <select value="" aria-label="Use a map that is on no plane yet" onChange={(e) => e.target.value && void run(`Put ${e.target.value} on ${note.title}`, [setSpacePlane(vault, e.target.value, note)])} data-testid="plane-map-use">
             <option value="">or one you have…</option>
             {loose.map((s) => <option key={s} value={s}>{vault.maps(s)[0]?.title ?? s}</option>)}

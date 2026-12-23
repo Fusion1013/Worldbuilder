@@ -62,6 +62,13 @@ const writeSpaces = (vault: Vault, change: (doc: ReturnType<typeof parseDocument
   return { kind: "setText", path: CONFIG_PATH, text: doc.toString({ lineWidth: 0, flowCollectionPadding: false }), baseText: prev };
 };
 
+/** The spaces a plane's map can echo: outermost ones with a map, first that of the plane it `echoes`. */
+export function echoChoices(vault: Vault, plane: NoteRecord): string[] {
+  const of = linked(vault, plane.data.echoes)?.path, all = [...new Set(vault.maps().map((m) => m.space))].filter((s) => { const d = vault.spaceDef(s); return !d.parent && !d.echoOf && planeOfSpace(vault, s) !== plane.path; });
+  const rank = (s: string) => (of && planeOfSpace(vault, s) === of ? 0 : s === vault.defaultSpace ? 1 : 2);
+  return all.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
 /** Say that a space, and all inside it, is on a plane. */
 export const setSpacePlane = (vault: Vault, space: string, plane: NoteRecord): Mutation => writeSpaces(vault, (doc) => {
   if (!doc.getIn(["spaces", space])) doc.setIn(["spaces", space], doc.createNode({}));
@@ -69,12 +76,12 @@ export const setSpacePlane = (vault: Vault, space: string, plane: NoteRecord): M
 });
 
 /** A new map for a plane: a space of its own in config.yaml, and a map note to draw on. Or what is wrong. */
-export function planeMapPlan(vault: Vault, plane: NoteRecord, o: { title: string; width: number; height: number; units: string }): { ms: Mutation[]; path: VaultPath; space: string } | { error: string } {
+export function planeMapPlan(vault: Vault, plane: NoteRecord, o: { title: string; width: number; height: number; units: string; /** Show the land of this space instead of an empty map. */ echoOf?: string }): { ms: Mutation[]; path: VaultPath; space: string } | { error: string } {
   const title = o.title.trim(), units = o.units.trim();
   if (!title) return { error: "Give the map a name" };
   if (/[\\/:*?"<>|#^[\]]/.test(title)) return { error: 'Names can\'t contain \\ / : * ? " < > | # ^ [ ]' };
-  if (!(o.width > 0 && o.height > 0 && Number.isFinite(o.width) && Number.isFinite(o.height))) return { error: "The size should be two numbers above 0" };
-  if (!units) return { error: "Say what the size is measured in, like km" };
+  if (!o.echoOf && !(o.width > 0 && o.height > 0 && Number.isFinite(o.width) && Number.isFinite(o.height))) return { error: "The size should be two numbers above 0" };
+  if (!o.echoOf && !units) return { error: "Say what the size is measured in, like km" };
   const first = vault.maps()[0]?.path, folder = first?.includes("/") ? first.slice(0, first.lastIndexOf("/")) : "Maps", path = `${folder}/${title}.md`;
   if ([...vault.notes.keys()].some((k) => k.toLowerCase() === path.toLowerCase())) return { error: `There is already a note ${path}` };
   const base = plane.title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "plane";
@@ -84,8 +91,8 @@ export function planeMapPlan(vault: Vault, plane: NoteRecord, o: { title: string
   const secret = vault.isSecret(plane) ? "secret: true\n" : "";
   return {
     space, path, ms: [
-      writeSpaces(vault, (doc) => doc.setIn(["spaces", space], doc.createNode({ units, plane: linkTo(vault, plane) }))),
-      { kind: "create", path, text: `---\ntype: map\nspace: ${space}\nmap-kind: region\nbounds: [[0, 0], [${o.width}, ${o.height}]]\n${secret}---\n# ${title}\n\nA map of ${linkTo(vault, plane)}.\n` },
+      writeSpaces(vault, (doc) => doc.setIn(["spaces", space], doc.createNode(o.echoOf ? { plane: linkTo(vault, plane), "echo-of": o.echoOf } : { units, plane: linkTo(vault, plane) }))),
+      { kind: "create", path, text: `---\ntype: map\nspace: ${space}\nmap-kind: region\n${o.echoOf ? "" : `bounds: [[0, 0], [${o.width}, ${o.height}]]\n`}${secret}---\n# ${title}\n\nA map of ${linkTo(vault, plane)}.\n` },
     ],
   };
 }

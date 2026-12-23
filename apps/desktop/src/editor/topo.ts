@@ -20,7 +20,7 @@ export function layerMates(c: ToolCtx, path: string): TopoFeature[] {
   const layer = ruleOf(c, n.type).layer;
   const kind = c.vault.shapeAt(n, c.editCursor)?.shape.kind;
   return shapesNow(c)
-    .filter(({ n: m, s }) => m.path !== path && !c.locked.has(m.type) && s.shape.kind === kind && ruleOf(c, m.type).layer === layer)
+    .filter(({ n: m, s }) => m.path !== path && !s.echo && !c.locked.has(m.type) && s.shape.kind === kind && ruleOf(c, m.type).layer === layer)
     .map(({ n: m, s }) => ({ id: m.path, shape: s.shape }));
 }
 

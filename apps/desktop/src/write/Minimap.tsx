@@ -83,13 +83,13 @@ export function Minimap(p: Props) {
     if (!m || !note || !p.follow || !here || !(m as any)._mapPane) return;
     const t = setTimeout(() => {
       const view = m.getBounds();
-      if (note.place?.space === p.space) {
+      if (note.place && (note.place.space === p.space || vault.placeOn(note, p.space, p.cursor)?.echo)) {
         const ll = toLL(note.place.x, note.place.y);
         if (!view.pad(-0.1).contains(ll)) m.panTo(ll);
         return;
       }
-      const sh = vault.shapeAt(note, p.cursor);
-      if (!sh || sh.space !== p.space) return;
+      const sh = vault.shapeOn(note, p.space, p.cursor);
+      if (!sh) return;
       const pts = sh.shape.kind === "area" ? sh.shape.polys.flat(2) : sh.shape.lines.flat();
       if (!pts.length) return;
       const b = L.latLngBounds(pts.map((q) => toLL(q[0], q[1])));

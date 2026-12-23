@@ -63,7 +63,7 @@ export function newVersionMutations(vault: Vault, n: NoteRecord, cursor: number,
 /** Save map art: rewrite its file, or create one next to the map note and link it with `art`. */
 export function artMutations(vault: Vault, mapPath: string, cursor: Cursor, doc: ArtDoc): Mutation[] {
   const a = vault.artFor(mapPath, cursor);
-  if (a.path) return [{ kind: "setText", path: a.path, text: writeArt(doc), baseText: vault.fileText(a.path) }];
+  if (a.path && !a.from) return [{ kind: "setText", path: a.path, text: writeArt(doc), baseText: vault.fileText(a.path) }];
   const n = vault.get(mapPath)!;
   const folder = folderOf(mapPath);
   const name = freeName(vault, folder, slug(n.title), ".art.json");

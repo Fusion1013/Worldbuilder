@@ -248,7 +248,7 @@ export function MapEditor(p: Props) {
       if (areaOpt?.hidden && !sel && s.shape.kind === "area") continue;
       const fill = areaOpt?.opacity ?? 0.1;
       const lockedDim = p.editMode && p.locked?.has(n.type) ? 0.5 : 1;
-      const op = (ok ? 1 : 0.3) * (p.layers.opacity[n.type] ?? 1) * lockedDim;
+      const op = (ok ? 1 : 0.3) * (s.echo ? 0.6 : 1) * (p.layers.opacity[n.type] ?? 1) * lockedDim;
       let layer: L.Path;
       if (s.shape.kind === "area") {
         layer = L.polygon(s.shape.polys.map((poly) => poly.map((r) => r.map((q) => toLL(q[0], q[1])))), {
@@ -261,7 +261,7 @@ export function MapEditor(p: Props) {
         });
       }
       const mt = s.shape.kind === "area" ? formatArea(shapeArea(s.shape), units) : formatLength(lineLength(s.shape.lines[0]), units);
-      layer.bindTooltip(`${n.title} · ${mt}`, { sticky: true, className: "wb-tip" });
+      layer.bindTooltip(`${n.title} · ${mt}${s.echo ? ` · shows through from ${vault.maps(s.echo)[0]?.title ?? s.echo}` : ""}`, { sticky: true, className: "wb-tip" });
       layer.on("click", () => props.current.onSelect(n.path));
       layer.addTo(ls.features);
       layer.bringToBack();
@@ -305,8 +305,8 @@ export function MapEditor(p: Props) {
       else for (const l of s.lines) d.line(l, { color, weight: 4, ...o });
     };
     const hl = p.highlight ? vault.get(p.highlight) : undefined;
-    const hs = hl ? vault.shapeAt(hl, cursor) : undefined;
-    if (hs && hs.space === space) outline(hs.shape, GOLD);
+    const hs = hl ? vault.shapeOn(hl, space, cursor) : undefined;
+    if (hs) outline(hs.shape, GOLD);
     if (hl && !hs) for (const z of bleedZones(vault, space, cursor)) if (z.n === hl) outline(z.shape, GOLD);
     const gn = p.ghost ? vault.get(p.ghost.path) : undefined;
     const gs = gn ? vault.shapeAt(gn, p.ghost!.at) : undefined;
@@ -767,7 +767,7 @@ function ToolOptions({ c }: { c: ToolCtx }) {
   if (t.kind === "select") {
     const f = n(c.selected);
     return f ? <><span>Selected: <b>{f.title}</b> <span className="muted">{f.type}</span></span><TimeToggles c={c} path={f.path} />
-      {c.vault.shapeAt(f, c.editCursor) ? <button onClick={() => c.setTool({ kind: "edit-shape", path: f.path })} title="Drag its points (A)">Edit points</button> : <button onClick={() => startPen(c)} title="Draw its shape (P)">Draw shape</button>}</>
+      {c.vault.shapeOn(f, c.space, c.editCursor)?.echo ? <span className="muted">Shows through from another map: change it here from its page</span> : c.vault.shapeAt(f, c.editCursor) ? <button onClick={() => c.setTool({ kind: "edit-shape", path: f.path })} title="Drag its points (A)">Edit points</button> : <button onClick={() => startPen(c)} title="Draw its shape (P)">Draw shape</button>}</>
       : <span className="muted">Select a feature on the map or in the Features panel</span>;
   }
   if (t.kind === "place") {

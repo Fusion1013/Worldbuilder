@@ -453,6 +453,7 @@ export function MapView(p: Props) {
       const img = vault.resolveAsset(info.image);
       if (img) { bgBounds = boxBounds(info.bounds); url = vault.assetUrl(img); bgKey = url + JSON.stringify(info.bounds); }
     }
+    el.current?.classList.toggle("echo-map", !!info?.echoOf);   // another map's picture, tinted
     if (bgKey !== s.bgKey) {
       s.bg?.remove();
       s.bg = url && bgBounds ? L.imageOverlay(url, bgBounds, { className: "wb-bg", pane: "wbBg" }) : null;
@@ -506,18 +507,18 @@ export function MapView(p: Props) {
     }
     const keep = new Set<string>();
     const plainDots = shown.length > 3000;   // icons cost a drawImage each; plain dots above this
-    s.draggable = new Set(shown.filter((x) => x.n.place || Object.keys(x.n.data).some((k) => k.startsWith("coords@"))).map((x) => x.n.path));
+    s.draggable = new Set(shown.filter((x) => !x.place.echo && (x.n.place || Object.keys(x.n.data).some((k) => k.startsWith("coords@")))).map((x) => x.n.path));
     const timeDriven = !mapChanged && cursor !== null;
     for (const { n, place, dim, r, st: ts, alpha, pulse } of shown) {
       keep.add(n.path);
       const ll = toLL(place.x, place.y);
       const sel = n.path === selected;
-      const anchors = vault.spacesAnchoredAt(n.path).length > 0;
+      const anchors = !place.echo && vault.spacesAnchoredAt(n.path).length > 0;   // its map is the parent's
       const iconName = ts.icon;
       const portal = isPortal(vault, n);
       const opts = {
         radius: sel ? r + 3 : r, color: sel ? "#ffffff" : "#1b1f24", weight: sel ? 3 : 1.5, fillColor: ts.color, fillOpacity: 1,
-        wbAlpha: (dim ? 0.28 : 1) * (layers.opacity[n.type] ?? 1) * alpha, wbPulse: pulse,
+        wbAlpha: (dim ? 0.28 : place.echo ? 0.6 : 1) * (layers.opacity[n.type] ?? 1) * alpha, wbPulse: pulse,
         wbRing: anchors, wbSecret: vault.isSecret(n), wbPortal: portal ? portalState(vault, n, cursor) : undefined,
         wbCurrent: sel && !!p.mentions, wbMention: !sel && !!p.mentions?.has(n.path), wbBeat: p.pulse === n.path,
         wbMinZoom: ts.minZoom, wbMaxZoom: ts.maxZoom,
@@ -539,7 +540,7 @@ export function MapView(p: Props) {
         });
         m.on("dblclick", (e: L.LeafletMouseEvent) => {
           L.DomEvent.stop(e);
-          const child = props.current.vault.spacesAnchoredAt(path)[0];
+          const child = m!.options && (m!.options as any).wbRing ? props.current.vault.spacesAnchoredAt(path)[0] : undefined;
           if (child) props.current.onDrill(child.name);
         });
         m.on("contextmenu", (e: L.LeafletMouseEvent) => { L.DomEvent.stop(e); props.current.onSelect(path); });
@@ -558,7 +559,7 @@ export function MapView(p: Props) {
         else if (m.isTooltipOpen()) m.getTooltip()!.update();
         continue;
       }
-      const tip = n.title + when + (anchors ? " · double-click to open its map" : "");
+      const tip = n.title + when + (anchors ? " · double-click to open its map" : place.echo ? ` · shows through from ${vault.maps(place.echo)[0]?.title ?? place.echo}` : "");
       if (m.getTooltip()?.getContent() !== tip) { m.unbindTooltip(); m.bindTooltip(tip, { direction: "top", offset: [0, -8], className: "wb-tip" }); }
     }
     for (const [path, m] of s.markers) {

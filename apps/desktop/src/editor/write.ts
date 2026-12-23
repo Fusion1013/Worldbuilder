@@ -64,6 +64,11 @@ export async function writeShapes(c: ToolCtx, shapes: Map<string, Shape>, label:
     const n = c.vault.get(p);
     if (n && c.vault.shapeAt(n, c.editCursor)?.derived) { c.status(`${n.title}'s shape is made from its parts (shape: children): edit one of them instead`, "error"); return false; }
   }
+  // what shows through on an echo (PLANES.md §4.5) is another map's
+  for (const p of shapes.keys()) {
+    const n = c.vault.get(p);
+    if (n && (c.vault.shapeOn(n, c.space, c.editCursor)?.echo || c.vault.placeOn(n, c.space, c.editCursor)?.echo)) { c.status(`${n.title} shows through from another map. "Change it here" on its page makes one for this map`, "error"); return false; }
+  }
   const need = [...shapes.keys()].filter((p) => { const n = c.vault.get(p); return !!n && needsChoice(c, n) && !choiceOf(c, p); });
   if (need.length) {
     c.session.pending = { label, shapes, extra: o.extra ?? [], extraLabel: o.extraLabel, need };

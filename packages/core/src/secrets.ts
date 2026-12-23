@@ -458,6 +458,8 @@ export class Redactor {
           more = true;
         }
       }
+      // an echo of a map that went has no land to show
+      for (const it of spaces.items) if (gone.has(String(it.value?.get?.("echo-of")))) for (const k of ["echo-of", "echo-keeps"]) it.value.delete(k);
     }
     if (this.info.cutoff !== null) doc.set("present", this.vault.calendars.fc(this.info.cutoff));
     // comments are the GM's

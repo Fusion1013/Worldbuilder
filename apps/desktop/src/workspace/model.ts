@@ -382,11 +382,12 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     if (textShown && !shown("map") && !textPrefs.follow) return;
     // a portal seen from its other side: stay there
     if (n && isPortal(vault, n) && portalEndsOn(vault, space, mapCursor).some((x) => x.n === n)) return;
+    if (n && vault.placeOn(n, space, mapCursor)?.echo) return;   // it shows through on this map too
     if (n?.place && n.place.space !== space) goSpace(n.place.space);
   }, [vault, space, goSpace, textShown, dock.visible, textPrefs.follow, mapCursor]);   // eslint-disable-line react-hooks/exhaustive-deps
   /** "Show on map": the map a note is on (or the place given, such as a portal's other end), with it in the middle. */
   const showOnMap = useCallback((path: string, at?: Place) => {
-    const n = vault.get(path), to = at ?? (n && vault.time.placeAt(n, mapCursor));
+    const n = vault.get(path), to = at ?? (n && (vault.placeOn(n, space, mapCursor) ?? vault.time.placeAt(n, mapCursor)));
     if (!to) { openNote(path); setFocus({ path, nonce: Date.now() }); return; }
     setSelected(path);
     if (to.space !== space) goSpace(to.space);

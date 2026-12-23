@@ -200,7 +200,7 @@ export const brushTool: ToolImpl = {
 // ---------------------------------------------------------------- eraser
 
 function erasable(c: ToolCtx) {
-  return shapesNow(c).filter(({ n, s }) => s.shape.kind === "area" && pickable(c, n, s)).map(({ n, s }) => ({ id: n.path, shape: (s.shape as any).polys as MultiPoly }));
+  return shapesNow(c).filter(({ n, s }) => !s.echo && s.shape.kind === "area" && pickable(c, n, s)).map(({ n, s }) => ({ id: n.path, shape: (s.shape as any).polys as MultiPoly }));
 }
 
 export const eraserTool: ToolImpl = {
