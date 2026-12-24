@@ -31,8 +31,42 @@ export function fuzzyScore(query: string, text: string): number {
 
 export interface SwitcherHit { note: NoteRecord; score: number; matched: string; viaAlias: boolean }
 
-/** Best notes for the quick switcher: title or any alias. */
-export function quickSwitch(notes: Iterable<NoteRecord>, query: string, limit = 50): SwitcherHit[] {
+/** What decides between good matches in the quick switcher. */
+export interface SwitcherRank {
+  /** Paths opened lately, the latest first. */
+  recent?: readonly string[];
+  /** How many notes link to one. */
+  links?: (path: string) => number;
+  /** Notes that are rarely the one meant (maps, templates). */
+  low?: (n: NoteRecord) => boolean;
+}
+
+/** How good a name match is, whatever the name's length: whole name, its start, a word's start, inside a word, letters in order. */
+function matchClass(score: number, query: string, name: string): number {
+  const q = query.toLowerCase().replace(/\s+/g, " ").trim(), t = name.toLowerCase();
+  if (t === q) return 2000;
+  if (t.startsWith(q)) return 800;
+  const sub = t.indexOf(q);
+  if (sub >= 0) return /[\s\-_/(]/.test(t[sub - 1]) ? 700 : 600;
+  return Math.min(score, 400);
+}
+
+/** The notes to offer before anything is typed: those opened lately, then the most linked. */
+export function startNotes(notes: Iterable<NoteRecord>, rank: SwitcherRank, limit = 20): { recent: NoteRecord[]; linked: NoteRecord[] } {
+  const all = new Map([...notes].map((n) => [n.path, n]));
+  const recent = (rank.recent ?? []).map((p) => all.get(p)).filter((n): n is NoteRecord => !!n).slice(0, limit);
+  const had = new Set(recent.map((n) => n.path)), count = rank.links ?? (() => 0);
+  const linked = [...all.values()].filter((n) => !had.has(n.path) && !rank.low?.(n)).map((n) => ({ n, k: count(n.path) }))
+    .sort((a, b) => b.k - a.k || a.n.title.localeCompare(b.n.title)).slice(0, limit - recent.length).map((x) => x.n);
+  return { recent, linked };
+}
+
+/**
+ * Best notes for the quick switcher: title or any alias. With `rank`, names that match equally well are
+ * ordered by how lately they were opened and how many notes link to them, not by how short they are.
+ */
+export function quickSwitch(notes: Iterable<NoteRecord>, query: string, limit = 50, rank?: SwitcherRank): SwitcherHit[] {
+  const lately = new Map((rank?.recent ?? []).map((p, i) => [p, i]));
   const out: SwitcherHit[] = [];
   for (const n of notes) {
     let best = fuzzyScore(query, n.title), matched = n.title, viaAlias = false;
@@ -40,7 +74,13 @@ export function quickSwitch(notes: Iterable<NoteRecord>, query: string, limit = 
       const s = fuzzyScore(query, a) - 5;
       if (s > best) { best = s; matched = a; viaAlias = true; }
     }
-    if (best >= 0) out.push({ note: n, score: best, matched, viaAlias });
+    if (best < 0) continue;
+    if (rank) {
+      const at = lately.get(n.path);
+      best = matchClass(best, query, matched) + (at === undefined ? 0 : Math.max(20, 120 - at * 5))
+        + Math.min(80, 12 * Math.log2(1 + (rank.links?.(n.path) ?? 0))) - (rank.low?.(n) ? 250 : 0) - matched.length / 10 - (viaAlias ? 5 : 0);
+    }
+    out.push({ note: n, score: best, matched, viaAlias });
   }
   out.sort((a, b) => b.score - a.score || a.note.title.localeCompare(b.note.title));
   return out.slice(0, limit);

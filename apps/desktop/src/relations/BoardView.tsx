@@ -83,7 +83,7 @@ export function BoardView(p: Props) {
   const note = boardPath ? vault.get(boardPath) : undefined;
   const saved = !!note;
   const settings: BoardSettings = useMemo(
-    () => (note ? boardSettings(note) : { ...DEFAULT_BOARD, mentions: true, card: "compact", ...p.local, errors: [] }),
+    () => (note ? boardSettings(note) : { ...DEFAULT_BOARD, card: "compact", ...p.local, errors: [] }),
     [note, p.local],
   );
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -252,7 +252,8 @@ export function BoardView(p: Props) {
   const unpin = (id: string) => { if (!pins[id]) return; const next = { ...pins }; delete next[id]; void writePins(next, `Unpin ${data.nodes.find((n) => n.id === id)?.title ?? "a card"}`); };
 
   // ---- what's highlighted ----
-  const focus = hover ?? (p.selected && data.nodes.some((n) => n.id === p.selected) ? p.selected : null);
+  // the note in the middle fades nothing: everything shown is there because of it
+  const focus = hover ?? (p.selected && p.selected !== data.center && data.nodes.some((n) => n.id === p.selected) ? p.selected : null);
   const [trail, setTrail] = useState<string[] | null>(null);
   const [heir, setHeir] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -454,7 +455,7 @@ export function BoardView(p: Props) {
     );
     const name = `${n.crown ? "👑 " : ""}${n.title}${n.ended ? " †" : ""}`;
     const crownTip = n.crown && <title>{n.crown.now ? n.crown.what : `Once: ${n.crown.what}`}</title>;
-    const foldBtn = fam && (n.folded || (hasKids.has(n.id) && (n.id === focus))) ? (
+    const foldBtn = fam && (n.folded || (hasKids.has(n.id) && (n.id === focus || (!focus && n.id === p.selected)))) ? (
       <g className="bv-fold" data-testid="board-fold" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); toggleFold(n.id); }}>
         <title>{n.folded ? `${n.folded} descendant${n.folded > 1 ? "s" : ""} folded away: click to show them` : "Fold away this person's descendants"}</title>
         <rect x={n.w / 2 - 16} y={n.h - 2} width={32} height={14} rx={7} />
@@ -508,7 +509,7 @@ export function BoardView(p: Props) {
     );
   });
 
-  const title = note ? note.title : "All notes";
+  const title = note ? note.title : settings.center ? `Around ${settings.center.replace(/^\[\[|\]\]$/g, "").split("/").pop()}` : "All notes";
   return (
     <div className="board-view graph-view" data-testid="board-view" tabIndex={-1}
       onKeyDown={(e) => {
@@ -537,9 +538,9 @@ export function BoardView(p: Props) {
         {chart && <label>Cards <select value={settings.card} onChange={(e) => void setSetting({ card: e.target.value as BoardSettings["card"] }, "Change the cards")}>
           {CARDS.map((c) => <option key={c} value={c}>{c}</option>)}
         </select></label>}
+        {settings.center && <button onClick={() => void setSetting({ center: undefined }, "Show everything")} title={`Only what is near ${settings.center.replace(/^\[\[|\]\]$/g, "")} is shown now`} data-testid="board-everything">Show everything</button>}
         <span className="muted" data-testid="board-stats">
           {data.nodes.length} notes, {data.edges.length} relations{data.capped ? " (the best connected)" : ""}
-          {result && chart ? ` · ${result.score.crossings} crossing${result.score.crossings === 1 ? "" : "s"}, ${result.score.edgeOverlaps} under cards` : ""}
           {data.ghosts.length && !onMap ? `, ${data.ghosts.length} not true` : ""}
           {data.at !== null ? ` · ${settings.time ? "frozen at" : "in"} ${year(data.at)}` : " · timeless"}
         </span>
@@ -569,7 +570,7 @@ export function BoardView(p: Props) {
                 onBlur={(e) => { const v = e.target.value.trim().replace(/^\[\[|\]\]$/g, ""), c = v ? `[[${v}]]` : undefined; if (c !== settings.center) void setSetting({ center: c }, c ? `Show what is around ${v}` : "Show everything"); }}
                 onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} data-testid="board-center" />
             </label>
-            {settings.center && <label>Steps <input type="number" min={1} max={9} value={settings.hops} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 9) void setSetting({ hops: Math.round(n) }, "Change the steps"); }} data-testid="board-hops" /> <button className="linkish" onClick={() => void setSetting({ center: undefined }, "Show everything")}>everything</button></label>}
+            {settings.center && <label>Steps <input type="number" min={1} max={9} value={settings.hops} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 9) void setSetting({ hops: Math.round(n) }, "Change the steps"); }} data-testid="board-hops" /></label>}
             {p.selected && nodeById.get(p.selected)?.path && data.center !== p.selected && <button className="linkish" onClick={() => { const n = nodeById.get(p.selected!)!; void setSetting({ center: `[[${vault.resolve(n.title) === n.path ? n.title : n.path!.replace(/\.md$/i, "")}]]` }, `Show what is around ${n.title}`); }} data-testid="board-around">Around {nodeById.get(p.selected)!.title}</button>}
           </div>
           {chart && settings.layout === "rings" && <div className="bv-around" data-testid="board-rings">

@@ -40,11 +40,8 @@ const explorerW = (w: number) => clamp(180, w * 0.18, 260);
 const rightW = (w: number) => clamp(300, w * 0.32, 460);
 
 const explorer: Slot = { kind: "explorer", width: explorerW };
-const inspectorGroup = (ref: string): Slot[] => [
-  { kind: "inspector", ref, dir: "right", width: rightW },
-  { kind: "features", ref: "inspector", dir: "within" },
-  { kind: "locality", ref: "inspector", dir: "within" },
-];
+// Map features and Locality aren't here: they open when the user starts editing or inspecting
+const inspectorGroup = (ref: string): Slot[] => [{ kind: "inspector", ref, dir: "right", width: rightW }];
 
 export const BUILTINS: Builtin[] = [
   { id: "map", title: "Map", slots: [explorer, { kind: "map", ref: "explorer", dir: "right" }, ...inspectorGroup("map")], active: ["inspector", "map"] },
@@ -77,6 +74,8 @@ export interface SavedDock {
   version: 1;
   dock: SerializedDockview;
   closed: ClosedPlaces;
+  /** Panels a tool brought in (Map features, Locality), which go when the workspace opens again. Missing in docks saved when every layout had them. */
+  tools?: string[];
   /** Before Phase 11c: the built-in last chosen from the top bar's workspace switch (since removed). Now `wb.dock.name:<root>`. */
   workspace?: string;
 }
@@ -209,6 +208,15 @@ export function arrangementKey(dock: SerializedDockview): string {
   // each pop-out window counts too, in a stable order
   const pops = (dock.popoutGroups ?? []).map((pg) => (pg.data ? "[" + (pg.data as { views: string[] }).views.join(",") + "]" : pg.grid ? k(pg.grid.root as GridNode, pg.grid.orientation !== "VERTICAL") : "")).filter(Boolean).sort();
   return pops.length ? grid + " +" + pops.join(" +") : grid;
+}
+
+/** The panels that come and go with a tool: opening one as a tab doesn't change the layout. */
+export const TOOL_PANELS: readonly string[] = ["features", "locality"];
+
+/** Are two arrangements (see `arrangementKey`) the same layout, tabs that come with a tool aside? */
+export function sameArrangement(a: string, b: string): boolean {
+  const bare = (k: string) => k.replace(/\[([^\]]*)\]/g, (_, v: string) => "[" + v.split(",").filter((x) => !TOOL_PANELS.includes(x)).join(",") + "]");
+  return a === b || bare(a) === bare(b);
 }
 
 /**

@@ -135,10 +135,13 @@ export function shortTitle(vault: Vault, title: string): string {
 /** What a link target is compared by: the file name, without folder, `.md` or case. */
 export const linkKey = (target: string): string => target.replace(/\.md$/i, "").split("/").pop()!.trim().normalize("NFC").toLowerCase();
 
+/** Is this note in the templates folder? */
+export const isTemplate = (vault: Vault, n: NoteRecord): boolean => { const f = vault.templatesFolder.replace(/\/+$/, ""); return !!f && n.path.startsWith(f + "/"); };
+
 /** Is this note part of the world the workbench looks at: not a template, nor in a folder left out? */
 export function inWorkbench(vault: Vault, n: NoteRecord): boolean {
   const under = (f: string) => !!f && n.path.startsWith(f + "/");
-  return !under(vault.templatesFolder.replace(/\/+$/, "")) && !vault.workbench.exclude.some(under);
+  return !isTemplate(vault, n) && !vault.workbench.exclude.some(under);
 }
 
 /** What the note says it goes without, in lower case. */

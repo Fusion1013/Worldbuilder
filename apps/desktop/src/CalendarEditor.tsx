@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { parseDocument } from "yaml";
 import { Calendar, CALENDARS_FOLDER, GREGORIAN, hasMonth, mergeCalendarium, monthLayout, nextFull, planetReturns, planetSpan, seasonAt, shiftForBrightest, shiftForFull, slug, writeCalendarText, DEFAULT_NODES, measuredRates, skyErrors, startFor, type DoubleEclipseDef, type EclipseDef, type Rate, type CalendarDef, type MoonDef, type PlanetDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
 import { defaultSeasonColor, seasonColor } from "./timeui.ts";
-import { InfluenceEditor } from "./almanac/InfluenceEditor.tsx";
-import { useEscape } from "./util.ts";
+import { InfluenceEditor, type InfluenceDraft } from "./almanac/InfluenceEditor.tsx";
+import { useUnsaved } from "./Unsaved.tsx";
 
 interface Props {
   vault: Vault;
@@ -24,7 +24,6 @@ const numOr = (s: string, d?: number) => (s.trim() === "" || isNaN(Number(s)) ? 
  * Saving is one undoable step that rewrites only the keys that changed.
  */
 export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props) {
-  useEscape(onClose);
   const list = vault.calendars.list;
   const defaultId = vault.calendars.default.id;
   const [sel, setSel] = useState<string | null>(list.find((c) => c.id === defaultId && vault.fileText(pathOf(c.id)) !== null)?.id ?? list[0]?.id ?? null);
@@ -47,14 +46,21 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
   /** After a write, show what the file now says: an old draft would undo it with the next Save. */
   const reload = (id: string) => { const d = vault.calendars.list.find((c) => c.id === id)?.def; if (d && id === sel) setDraft(clone(d)); };
 
-  const save = async () => {
-    if (!draft || !sel || check.error) return;
+  const save = async (): Promise<boolean> => {
+    if (!draft || !sel || check.error) return false;
     const path = pathOf(sel);
     const prev = vault.fileText(path);
     const ok = await run(`Edit calendar ${draft.name}`, [{ kind: "setText", path, text: writeCalendarText(prev, draft), baseText: prev }]);
     if (ok) { reload(sel); onStatus(`Saved ${path}`); }
+    return ok;
   };
-  const create = async (def: CalendarDef, label: string) => {
+  // the influences keep their own draft; this window asks about it
+  const [inf, setInf] = useState<InfluenceDraft | null>(null);
+  const { guard, prompt, outside } = useUnsaved(influences
+    ? { dirty: !!inf?.dirty, canSave: !!inf?.canSave, what: "the influences", save: () => inf!.save(), onClose }
+    : { dirty, canSave: !check.error && isFile, what: draft?.name ?? "the calendar", save, onClose });
+  const create = (def: CalendarDef, label: string) => guard(() => void createNow(def, label));
+  const createNow = async (def: CalendarDef, label: string) => {
     let id = slug(def.id || def.name), k = 2;
     while (vault.fileText(pathOf(id)) !== null) id = `${slug(def.name)}-${k++}`;
     const d = { ...def, id };
@@ -79,24 +85,25 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
   const preview = cal && draft ? cal.def.months.map((_, m) => m).filter((m) => hasMonth(cal, year, m)).map((m) => monthLayout(cal, year, m)) : null;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop" onMouseDown={outside}>
+      {prompt}
       <div className="modal wide calendar-editor" role="dialog" aria-label="Calendars">
         <div className="cal-side">
           <h3>Calendars</h3>
           {list.map((c) => {
             const file = vault.fileText(pathOf(c.id)) !== null;
             return (
-              <button key={c.id} className={"cal-item" + (c.id === sel && !influences ? " on" : "")} onClick={() => { setSel(c.id); setInfluences(false); }} disabled={!file} title={file ? pathOf(c.id) : "Built in (no calendar files yet)"}>
+              <button key={c.id} className={"cal-item" + (c.id === sel && !influences ? " on" : "")} onClick={() => { if (c.id !== sel || influences) guard(() => { setSel(c.id); setInfluences(false); setDraft((d) => (c.id === sel && saved ? clone(saved) : d)); }); }} disabled={!file} title={file ? pathOf(c.id) : "Built in (no calendar files yet)"}>
                 {c.name}{c.id === defaultId && <span className="badge">default</span>}{drift.has(c.id) && <span className="badge warn">changed in Calendarium</span>}
               </button>
             );
           })}
           <div className="cal-new">
-            <button onClick={() => void create({ ...clone(GREGORIAN), id: "gregorian", name: "Gregorian" }, "Add Gregorian calendar")}>+ Gregorian</button>
-            <button onClick={() => void create({ id: "new-calendar", name: "New calendar", months: [{ name: "First month", length: 30 }, { name: "Second month", length: 30 }], weekdays: ["Oneday", "Twoday", "Threeday", "Fourday", "Fiveday"], epochName: "" }, "Add calendar")}>+ Blank</button>
+            <button onClick={() => create({ ...clone(GREGORIAN), id: "gregorian", name: "Gregorian" }, "Add Gregorian calendar")}>+ Gregorian</button>
+            <button onClick={() => create({ id: "new-calendar", name: "New calendar", months: [{ name: "First month", length: 30 }, { name: "Second month", length: 30 }], weekdays: ["Oneday", "Twoday", "Threeday", "Fourday", "Fiveday"], epochName: "" }, "Add calendar")}>+ Blank</button>
           </div>
           <h3>The sky</h3>
-          <button className={"cal-item" + (influences ? " on" : "")} onClick={() => setInfluences(true)}>Influences{vault.sky.influences.length > 0 && <span className="badge">{vault.sky.influences.length}</span>}</button>
+          <button className={"cal-item" + (influences ? " on" : "")} onClick={() => { if (!influences) guard(() => { setDraft(saved ? clone(saved) : null); setInfluences(true); }); }}>Influences{vault.sky.influences.length > 0 && <span className="badge">{vault.sky.influences.length}</span>}</button>
           <h3>Calendarium</h3>
           {!vault.calendarium && <div className="muted">No Calendarium settings in this vault (.obsidian/plugins/calendarium).</div>}
           {imports.map(({ def, hash }) => {
@@ -106,13 +113,13 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
                 <span>{def.name}</span>
                 {already
                   ? (already.def.importHash !== hash ? <button disabled={dirty && already.id === sel} title={dirty && already.id === sel ? "Save or revert your changes first" : "Take months, week, leap days, eras and moons from Calendarium; the rest stays"} onClick={() => void reimport(already.id)}>Re-import</button> : <span className="muted">imported</span>)
-                  : <button onClick={() => void create({ ...def, importHash: hash }, `Import ${def.name} from Calendarium`)}>Import</button>}
+                  : <button onClick={() => create({ ...def, importHash: hash }, `Import ${def.name} from Calendarium`)}>Import</button>}
               </div>
             );
           })}
         </div>
 
-        {influences ? <div className="cal-main"><InfluenceEditor vault={vault} version={version} run={run} onClose={onClose} onStatus={onStatus} /></div> : <div className="cal-main">
+        {influences ? <div className="cal-main"><InfluenceEditor vault={vault} version={version} run={run} onClose={() => guard(onClose)} onStatus={onStatus} onDraft={setInf} /></div> : <div className="cal-main">
           {!draft && <div className="empty">No calendar files yet. The world uses a built-in Gregorian calendar until you add or import one.</div>}
           {draft && (
             <>
@@ -262,7 +269,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
           )}
           <div className="modal-buttons">
             {draft && dirty && <button onClick={() => setDraft(saved ? clone(saved) : null)}>Revert</button>}
-            <button onClick={onClose}>Close</button>
+            <button onClick={() => guard(onClose)}>Close</button>
             {draft && <button className="primary" disabled={!dirty || !!check.error || !isFile} onClick={() => void save()}>Save</button>}
           </div>
         </div>}

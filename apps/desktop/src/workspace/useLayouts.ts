@@ -95,6 +95,16 @@ export function useLayouts(root: string, dockApi: MutableRefObject<DockviewApi |
     say(`Saved the layout "${n.name}".`);
   }, [dockApi, closedPlaces, chosen, setLibrary, setChosen, say]);
 
+  /** Save the panels as they are now over the user's layout chosen last. */
+  const updateLayout = useCallback(() => {
+    const api = dockApi.current;
+    if (!api || chosen?.kind !== "user") return;
+    const l = snapshot(api, closedPlaces.current, chosen.id);
+    setLibrary((x) => ({ ...x, [chosen.id]: l }));
+    setChosen({ kind: "user", id: chosen.id, key: arrangementKey(l.dock) });
+    say(`Saved the changes to the layout "${chosen.id}".`);
+  }, [dockApi, closedPlaces, chosen, setLibrary, setChosen, say]);
+
   const renameLayout = useCallback((from: string) => {
     const lib = store.get<LayoutLibrary>(LIBRARY_KEY, {});
     if (!lib[from]) return;
@@ -145,5 +155,5 @@ export function useLayouts(root: string, dockApi: MutableRefObject<DockviewApi |
     else say(`Imported the layout "${n.name}".`);
   }, [setLibrary, applyLayout, say]);
 
-  return { library, chosen, setChosen, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout };
+  return { library, chosen, setChosen, applyWorkspace, applyLayout, saveLayout, updateLayout, renameLayout, deleteLayout, exportLayout, importLayout };
 }

@@ -164,6 +164,7 @@ mark { background: #6b5a33; color: #ffe2a8; border-radius: 2px; }
 .switcher > input { margin: 10px; font-size: 15px; padding: 8px 10px; }
 .switcher-list { max-height: 50vh; overflow: auto; display: flex; flex-direction: column; }
 .switcher-list button { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 0; background: none; padding: 5px 12px; text-align: left; }
+.switcher-head { padding: 6px 12px 2px; }
 .switcher-list button.on { background: #3a3220; }
 .switcher-list .right { margin-left: auto; }
 .type-icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid #1b1f24; flex: none; }
@@ -586,6 +587,7 @@ button.linkish { background: none; border: 0; padding: 0; color: var(--accent); 
 button.linkish:hover { text-decoration: underline; }
 .cols-pick { position: relative; }
 .cols-pick summary { cursor: pointer; list-style: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; background: var(--panel-2); }
+.cols-all { display: flex; gap: 6px; padding-bottom: 6px; }
 .cols-pick .popover { right: 0; left: auto; max-height: 60vh; overflow: auto; }
 .graph-wrap { position: relative; flex: 1; min-height: 0; }
 .graph-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
@@ -1262,8 +1264,9 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .app:has(> .wb-dock-host) { overflow: hidden; }
 .app > main.panes.wb-dock-host { display: block; position: relative; min-height: 0; min-width: 0; }
 .wb-dock { position: absolute; inset: 0; }
-/* pop-out windows get these styles copied, but not the .wb-dock wrapper: hence .dockview-theme-dark alone */
-.dockview-theme-dark {
+/* pop-out windows get these styles copied, but not the .wb-dock wrapper: hence .dockview-theme-dark alone,
+   twice so that it wins over dockview's own theme, which is loaded later */
+.dockview-theme-dark.dockview-theme-dark {
   --dv-group-view-background-color: var(--panel);
   --dv-tabs-and-actions-container-background-color: var(--bg);
   --dv-tabs-and-actions-container-height: 28px;
@@ -1279,7 +1282,7 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
   --dv-separator-border: var(--line);
   --dv-tab-divider-color: var(--line);
   --dv-active-sash-color: var(--accent);
-  --dv-drag-over-background-color: #e0b25c26;
+  --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 15%, transparent);
   --dv-drag-over-border-color: var(--accent);
   --dv-icon-hover-background-color: var(--panel-2);
   --dv-border-radius: 0;
@@ -1297,6 +1300,10 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 .wb-tab-close { border: 0; background: transparent; color: var(--muted); padding: 0 5px; font-size: 14px; line-height: 1; visibility: hidden; }
 .wb-tab-close:hover { color: var(--text); background: var(--panel-2); }
 .dv-tab:hover .wb-tab-close, .dv-tab.dv-active-tab .wb-tab-close { visibility: visible; }
+/* a strip too narrow for its tabs: the ones behind are icons, with their names as tooltips (DockLayout's fitTabs) */
+.wb-tabs-tight .dv-inactive-tab .wb-tab { padding: 0 8px; }
+.wb-tabs-tight .dv-inactive-tab .wb-tab-title, .wb-tabs-tight .dv-inactive-tab .wb-tab-close { display: none; }
+.wb-tabs-tight .dv-inactive-tab .wb-tab-icon { font-size: 13px; opacity: 1; }
 .wb-group-actions { display: flex; align-items: center; height: 100%; padding: 0 4px; }
 .wb-group-actions .icon { border: 0; background: transparent; color: var(--muted); padding: 0 6px; }
 .wb-group-actions .icon:hover { color: var(--text); }
@@ -1315,12 +1322,17 @@ button.num.big { font-size: 18px; font-weight: 600; align-self: flex-start; }
 
 /* Phase 11e: the Map panel's own bar, Inspector locks, the Checks and Edit history panels */
 .map-col.with-bar { grid-template-rows: auto minmax(0, 1fr) auto; }
-.map-bar { display: flex; align-items: center; gap: 6px; padding: 3px 8px; background: #161a1f; border-bottom: 1px solid var(--line); flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; min-height: 32px; font-size: 13px; white-space: nowrap; }
-.map-bar:hover { scrollbar-width: thin; }
-.map-bar > * { flex: none; }
+/* one row; what doesn't fit is under More, which opens the other rows */
+.map-bar { display: flex; align-items: flex-start; gap: 6px; padding: 3px 8px; background: #161a1f; border-bottom: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
+.map-bar-items { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.map-bar-items > * { flex: none; min-height: 32px; display: flex; align-items: center; }
+.map-bar:not(.open) .map-bar-items { height: 32px; overflow: clip; }
+.map-bar-items > .chip { min-height: 26px; }
+.map-bar-more { flex: none; margin-top: 3px; }
+.map-bar .space-select { min-width: 0; max-width: 100%; }
 .map-bar .crumbs { flex: none; white-space: nowrap; }
 .map-bar .spacer { flex: 1; }
-.map-bar select { max-width: 220px; }
+.map-bar select { max-width: 180px; min-width: 0; }
 .panes-area.docked .pane-extra > .pane-header { border-bottom: 1px solid var(--line); }
 .inspector-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .inspector-col > .note-panel { flex: 1 1 auto; border: 0; }
@@ -1987,3 +1999,45 @@ select[data-testid="opens-picker"] { max-width: 100%; }
 .range-card { margin: 8px 0; max-width: 420px; }
 .range-card svg { width: 100%; max-height: 340px; border-radius: 6px; border: 1px solid var(--line); display: block; }
 .range-card figcaption { font-size: 12.5px; margin-top: 4px; }
+
+/* ---------- the text cursor, on the dark editors: CodeMirror's own is black, and its line highlight pale blue ---------- */
+.cm-editor .cm-scroller .cm-cursor, .cm-editor .cm-scroller .cm-dropCursor { border-left: 2px solid #ffd98a; margin-left: -1px; }
+.cm-editor .cm-scroller .cm-content { caret-color: #ffd98a; }
+.cm-editor .cm-scroller .cm-activeLine { background: #ffffff0a; }
+.cm-editor .cm-scroller .cm-activeLineGutter { background: #ffffff0a; color: var(--text); }
+.cm-editor .cm-scroller > .cm-selectionLayer.cm-selectionLayer .cm-selectionBackground.cm-selectionBackground { background: #4a6a8f99; }
+
+/* ---------- rename and move ---------- */
+.title-button { font: inherit; color: inherit; text-align: left; background: none; border: 1px solid transparent; border-radius: 5px; padding: 0 5px; margin-left: -6px; cursor: text; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.title-button:hover, .title-button:focus-visible { border-color: var(--line); background: var(--panel-2); }
+.title-input { font: inherit; width: 100%; min-width: 12em; box-sizing: border-box; padding: 0 5px; margin-left: -6px; }
+.tree-note.renaming { padding-top: 0; padding-bottom: 0; overflow: visible; }
+.tree-note.renaming input { flex: 1; min-width: 0; font: inherit; padding: 0 5px; height: 22px; box-sizing: border-box; }
+.folder-name.drop { background: #3a3220; color: #ffe2a8; box-shadow: inset 0 0 0 1px var(--accent); }
+.tree.drop-root { box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* ---------- edit mode: zoom and fit in a row at the top, clear of the tools under them ---------- */
+.map-pane:has(.tool-rail) .leaflet-top.leaflet-left { display: flex; }
+.map-pane:has(.tool-rail) .leaflet-top.leaflet-left .leaflet-control-zoom { display: flex; }
+.map-pane:has(.tool-rail) .leaflet-top.leaflet-left .leaflet-control-zoom-in { border-bottom: 0; border-right: 1px solid #ccc; border-radius: 2px 0 0 2px; }
+.map-pane:has(.tool-rail) .leaflet-top.leaflet-left .leaflet-control-zoom-out { border-radius: 0 2px 2px 0; }
+.tool-rail { top: 50px; max-height: calc(100% - 96px); }
+/* beside the zoom buttons, not under them, however narrow the map */
+.map-pane .map-tools { left: 52px; justify-content: flex-end; flex-wrap: wrap; pointer-events: none; }
+.map-pane .map-tools > * { pointer-events: auto; }
+.panes-area .map-pane:has(.tool-rail) .map-tools { left: 118px; }
+/* always some empty space at the end, to drop a note on for the top folder */
+.explorer .tree { padding-bottom: 32px; }
+
+/* ---------- type picker, moves on the map, the players' live badge (UX review 2, step 1) */
+.modal .field { display: grid; gap: 4px; color: var(--muted); }
+.type-picker .pick-menu { max-height: 260px; overflow-y: auto; }
+.type-picker .pick-menu button { flex: none; color: var(--text); }
+.type-picker .pick-menu button:hover { background: var(--panel-2); }
+.type-input { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.unknown-type { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 12.5px; color: var(--accent); }
+.map-moved { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 650; display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 5px 8px 5px 12px; box-shadow: 0 6px 20px #0008; white-space: nowrap; }
+.live-badge { display: flex; align-items: center; gap: 8px; padding: 2px 3px 2px 10px; border-radius: 999px; background: #7f1d1d; color: #ffe4e4; border: 1px solid #e5484d; font-size: 12.5px; }
+.live-badge > span { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-badge.withheld, .live-badge.held { background: #2a1f3d; color: #e3d2ff; border-color: #8e6fc4; }
+.live-badge button { border-radius: 999px; padding: 1px 10px; }

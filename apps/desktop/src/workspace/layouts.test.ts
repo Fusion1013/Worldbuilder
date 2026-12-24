@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arrangementKey, BUILTINS, clampBox, popoutPanels, dockToBuiltin, kindOf, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
+import { arrangementKey, BUILTINS, sameArrangement, TOOL_PANELS, clampBox, popoutPanels, dockToBuiltin, kindOf, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
 
 const KNOWN = new Set(["explorer", "map", "timeline", "table", "graph", "calculators", "text", "inspector", "features", "locality", "outline", "battle"]);
 const leaf = (id: string, views: string[], activeView = views[0], size = 100) => ({ type: "leaf", data: { id, views, activeView }, size });
@@ -194,4 +194,12 @@ test("second panels of a kind: their id names the kind, and their own state goes
   assert.deepEqual(b.slots.find((s) => s.kind === "inspector:2")?.params, { note: "Places/Aldor.md" });
   assert.equal(b.slots.find((s) => s.kind === "map:p1")?.ref, "map");
   assert.equal(b.slots.find((s) => s.kind === "map")?.params, undefined);
+});
+
+test("a tool's panel opened as a tab isn't a change to the layout; one moved out is", () => {
+  const was = "([explorer]|[map]|[inspector])";
+  assert.ok(sameArrangement("([explorer]|[map]|[inspector,features,locality])", was));
+  assert.ok(!sameArrangement("([explorer]|[map]|[inspector]|[features])", was));
+  assert.ok(!sameArrangement("([explorer]|[map,table]|[inspector])", was));
+  for (const b of BUILTINS) assert.ok(!b.slots.some((s) => TOOL_PANELS.includes(s.kind)), b.id);
 });

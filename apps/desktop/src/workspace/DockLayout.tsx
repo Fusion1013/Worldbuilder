@@ -7,7 +7,7 @@ import { DockviewReact, themeDark, type DockviewApi, type DockviewReadyEvent, ty
 import "dockview-react/dist/styles/dockview.css";
 import { applyBuiltin, applyConstraints, ensureRequired, reveal, rememberPlace, syncMapPanels } from "./dock.ts";
 import { watchDragOut } from "./dragOut.ts";
-import { arrangementKey, clampPopouts, DEFAULT_LAYOUT, fromOldView, validateDock, type Box, type SavedDock } from "./layouts.ts";
+import { arrangementKey, clampPopouts, DEFAULT_LAYOUT, fromOldView, TOOL_PANELS, validateDock, type Box, type SavedDock } from "./layouts.ts";
 import { MenuList } from "./Menu.tsx";
 import { closePanel, tabMenu, toggleMaximize } from "./menus.ts";
 import { kindOf, PANELS } from "./panels.ts";
@@ -29,7 +29,14 @@ function PanelHost({ kind, props }: { kind: string; props: IDockviewPanelProps }
   const { api } = props;
   // the panel's own state lives in dockview's params, so it is saved with the layout
   const [params, setParamsState] = useState<Record<string, unknown>>(() => ({ ...(props.params ?? {}) }));
-  useEffect(() => { const d = api.onDidParametersChange((p) => setParamsState({ ...(p as Record<string, unknown>) })); return () => d.dispose(); }, [api]);
+  const seen = useRef(props.params);
+  useEffect(() => {
+    const d = api.onDidParametersChange((p) => setParamsState({ ...(p as Record<string, unknown>) }));
+    // a panel may set its state as it opens, before this listens
+    const now = api.getParameters<Record<string, unknown>>();
+    if (JSON.stringify(now) !== JSON.stringify(seen.current ?? {})) setParamsState({ ...now });
+    return () => d.dispose();
+  }, [api]);
   const setParams = useMemo(() => (p: Record<string, unknown>) => api.updateParameters(p), [api]);
   // a panel opened with addPanel renders before addPanel applies the kind's title: set ours again after
   const setTitle = useMemo(() => {
@@ -136,6 +143,11 @@ function restore(api: DockviewApi, ws: Ws, screens: Box[]): string | null {
         // a pop-out saved on a screen left of or above the main one opens at its edge: a negative place would crash (openableBox)
         api.fromJSON(clampPopouts(v.dock, screens, openableBox));
         ws.closedPlaces.current = saved.closed ?? {};
+        // nothing is being edited or inspected yet, so the panels that came with a tool wait for it
+        for (const kind of saved.tools ?? TOOL_PANELS) {
+          const p = api.getPanel(kind);
+          if (p && p.group.panels.length > 1) { rememberPlace(p, ws.closedPlaces.current); p.api.close(); }
+        }
         // before 11c the built-in chosen was kept with the dock
         if (!ws.chosen && saved.workspace) ws.setChosen({ kind: "builtin", id: saved.workspace, key: arrangementKey(v.dock) });
         if (v.dropped.length) msg = `The saved layout had panels this version doesn't know (${[...new Set(v.dropped)].join(", ")}); they were left out.`;
@@ -154,6 +166,25 @@ function restore(api: DockviewApi, ws: Ws, screens: Box[]): string | null {
   }
   ensureRequired(api, ws.closedPlaces.current);
   return msg;
+}
+
+/** Shrink the tabs behind to icons in every strip too narrow for its tabs, and bring the front one into view. */
+function fitTabs(api: DockviewApi, strips: Set<Element>, resized: ResizeObserver) {
+  const now = new Set<Element>();
+  for (const g of api.groups) {
+    const el = g.element.querySelector<HTMLElement>(".dv-tabs-container");
+    if (!el) continue;
+    now.add(el);
+    if (!strips.has(el)) { strips.add(el); resized.observe(el.closest(".dv-tabs-and-actions-container") ?? el); }
+    el.classList.remove("wb-tabs-tight");
+    if (el.scrollWidth > el.clientWidth + 1) el.classList.add("wb-tabs-tight");
+    const front = el.querySelector<HTMLElement>(".dv-active-tab");
+    if (!front) continue;
+    const a = front.getBoundingClientRect(), b = el.getBoundingClientRect();
+    if (a.left < b.left) el.scrollLeft -= b.left - a.left;
+    else if (a.right > b.right) el.scrollLeft += a.right - b.right;
+  }
+  for (const el of strips) if (!now.has(el)) { strips.delete(el); resized.unobserve(el.closest(".dv-tabs-and-actions-container") ?? el); }
 }
 
 export const DockLayout = memo(function DockLayout() {
@@ -182,16 +213,22 @@ export const DockLayout = memo(function DockLayout() {
         const o = wins[i] && offsets.get(wins[i]);
         if (o && pg.position) pg.position = { ...pg.position, left: pg.position.left + o.dx, top: pg.position.top + o.dy };
       });
-      const data: SavedDock = { version: 1, dock, closed: w.closedPlaces.current };
+      const data: SavedDock = { version: 1, dock, closed: w.closedPlaces.current, tools: [...w.broughtIn.current] };
       store.set(dockKey(w.info.root), data);
     };
     const publish = () => queueMicrotask(() => {
+      fit();
       get().setDock({ visible: api.panels.filter((p) => p.api.isVisible).map((p) => p.id), open: api.panels.map((p) => p.id), active: api.activePanel?.id ?? null, key: arrangementKey(api.toJSON()) });
     });
     const later = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); };
     const prepare = (p: IDockviewPanel) => { if (PANELS[kindOf(p.id)]?.keepAlive && p.api.renderer !== "always") p.api.setRenderer("always"); };
     api.panels.forEach(prepare);
     applyConstraints(api);
+    // tabs that don't fit shrink to icons, and the one in front stays in view
+    let fitFrame = 0;
+    const strips = new Set<Element>();
+    const fit = () => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(() => fitTabs(api, strips, resized)); };
+    const resized = new ResizeObserver(fit);
     publish();
 
     // pop-outs (§8.2): every window gets the app's listeners; closing one closes its panels
@@ -274,7 +311,7 @@ export const DockLayout = memo(function DockLayout() {
     subs.push({ dispose: watchDragOut(api, () => get().closedPlaces.current) });
     const flush = () => { clearTimeout(saveTimer); save(); };
     addEventListener("pagehide", flush);
-    return () => { unloading.current = null; subs.forEach((s) => s.dispose()); stopClosing(); removeEventListener("pagehide", flush); flush(); };
+    return () => { unloading.current = null; subs.forEach((s) => s.dispose()); cancelAnimationFrame(fitFrame); resized.disconnect(); stopClosing(); removeEventListener("pagehide", flush); flush(); };
   }, [api, ws]);
 
   // keys (§5.5), in every window: Shift+Space maximizes the panel under the pointer, Ctrl+Tab cycles a group's tabs, Ctrl+W closes the focused one

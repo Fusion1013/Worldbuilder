@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { isLanguage, isScript, backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
+import { NoteTitle, type RenameFn } from "./NoteTitle.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
 import { colorOf } from "./mapstyle.ts";
 import { nextLabel, spanLabel } from "./timeui.ts";
@@ -13,7 +14,7 @@ import { NoteEnvironment } from "./geography/NoteEnvironment.tsx";
 import { NoteInfluences } from "./almanac/Influences.tsx";
 import { NoteSpeaks } from "./language/People.tsx";
 import { HandoutDialog, NoteScript } from "./language/Script.tsx";
-import { NoteRelations } from "./NoteRelations.tsx";
+import { MissingLink, NoteRelations } from "./NoteRelations.tsx";
 import { NotePortals } from "./planes/Portals.tsx";
 import { EchoSection } from "./planes/Echo.tsx";
 
@@ -31,6 +32,9 @@ interface Props {
   onDeleteProperty: (path: string, key: string) => void;
   onSaveBody: (path: string, text: string, base: string) => Promise<"ok" | "conflict" | "error">;
   onTrash: (path: string) => void;
+  onRename?: RenameFn;
+  /** Make the note a broken link leads to. */
+  onCreateLinked?: (target: string) => void;
   cursor: Cursor;
   onCursor: (t: Cursor) => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
@@ -122,7 +126,7 @@ export function NotePanel(p: Props) {
       {p.onBack && <button className="linkish back-to-features" onClick={p.onBack} data-testid="back-to-features">← Features</button>}
       {!only && <header className="note-head">
         <div>
-          <h2>{note.title}</h2>
+          <NoteTitle key={note.path} path={note.path} title={note.title} onRename={p.onRename} />
           <div className="note-meta">
             <span className="type-badge" style={{ background: colorOf(vault, note.type) }}>{note.type}</span>
             {secret && <span className="gm big" title={`GM-only: ${secretWhy}. Kept out of player views and exports.`}>GM only</span>}
@@ -187,7 +191,7 @@ export function NotePanel(p: Props) {
       {!only && <NotePortals vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} onShowOnMap={p.onShowOnMap} onOpenMap={p.onOpenMap} mapSpace={p.mapSpace} run={p.run} />}
       {!only && <ExpectedLine key={note.path} vault={vault} note={note} run={p.run} />}
       {!only && <FoundLine key={"found " + note.path} vault={vault} version={p.version} note={note} run={p.run} onLook={p.onFromText} />}
-      {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen}
+      {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen} onCreate={p.onCreateLinked}
         onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />}
       {!only && <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
         dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />}
@@ -263,8 +267,8 @@ export function NotePanel(p: Props) {
       {!only && isScript(vault, note) && <NoteScript vault={vault} version={p.version} note={note} onEdit={vault.player || !p.onEditLanguage ? undefined : () => p.onEditLanguage!(note.path)} />}
       {sheet === note.path && isText && <HandoutDialog key={note.path} vault={vault} version={p.version} note={note} onClose={() => setSheet(undefined)} />}
       {!only && <NoteSpeaks vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />}
-      {!only && <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} onShow={p.onShowRelations} />}
-      {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} />}
+      {!only && <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} onCreate={p.onCreateLinked} onShow={p.onShowRelations} />}
+      {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} onCreate={p.onCreateLinked} />}
     </Box>
   );
 }
@@ -328,7 +332,7 @@ const isRelationLink = (vault: Vault, n: NoteRecord, source: string) => {
  * Outgoing links and backlinks. With `context` (the Text view), each backlink shows the lines that link here.
  * Links that are relations (link fields of the schema) are left to the Relations section.
  */
-export function NoteLinks({ vault, note, onOpen, context }: { vault: Vault; note: NoteRecord; onOpen: (path: string) => void; context?: boolean }) {
+export function NoteLinks({ vault, note, onOpen, onCreate, context }: { vault: Vault; note: NoteRecord; onOpen: (path: string) => void; onCreate?: (target: string) => void; context?: boolean }) {
   // outgoing links, with the relation their schema gives them
   const seen = new Set<string>();
   const outgoing = note.links.filter((l) => !l.embed && !isRelationLink(vault, note, l.source)).map((l) => {
@@ -353,7 +357,7 @@ export function NoteLinks({ vault, note, onOpen, context }: { vault: Vault; note
         if (!t && vault.resolveAsset(l.target)) return <span key={l.target + rel} className="link file" title={vault.resolveAsset(l.target)}>{label}</span>;
         return t
           ? <button key={l.target + rel} className="link" onClick={() => onOpen(t)}>{label}</button>
-          : <span key={l.target + rel} className="link unresolved" title="No note with this name yet">{label}</span>;
+          : <MissingLink key={l.target + rel} target={l.target} onCreate={onCreate}>{label}</MissingLink>;
       })}
       <h3>Backlinks</h3>
       {backlinks.length === 0 && <div className="muted">None</div>}

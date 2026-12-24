@@ -909,3 +909,9 @@ map:
   renderer: change
 `,
 };
+
+/** A type's name as its file is called: "Sea Monster" is `sea-monster`. Undefined when it can't be one. */
+export function typeNameOf(text: string): string | undefined {
+  const t = text.trim().toLowerCase().replace(/\s+/g, "-");
+  return t && !/[\\/:*?"<>|]/.test(t) ? t : undefined;
+}

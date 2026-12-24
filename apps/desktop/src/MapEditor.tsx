@@ -22,7 +22,8 @@ import { PAINT_IMPLS } from "./editor/painttools.ts";
 import { PaintOptionsBar } from "./editor/PaintOptions.tsx";
 import { STRUCT_IMPLS } from "./editor/structtools.ts";
 import { NameDice } from "./language/NameDice.tsx";
-import { duplicateFeature, placeTool, placeTypes, renameMutations, typeName } from "./editor/extras.ts";
+import type { RenameFn } from "./NoteTitle.tsx";
+import { duplicateFeature, placeTool, placeTypes, typeName } from "./editor/extras.ts";
 import { bleedZones, layerAt, translateLayer } from "@worldbuilder/core";
 import { EditNotices, ShapeOpOptions, SplitOptions, SubdivideOptions, TimeToggles } from "./editor/StructOptions.tsx";
 import { onionLayers } from "./editor/onion.ts";
@@ -68,6 +69,8 @@ interface Props {
   // ---- edit mode (MAP-EDITOR.md §5)
   editMode?: boolean;
   onEditMode?: (on: boolean) => void;
+  /** F2 on the selected note. */
+  onRename?: RenameFn;
   /** The date edits apply to: the cursor, or a pinned date. */
   editCursor?: Cursor;
   editPinned?: boolean;
@@ -582,7 +585,7 @@ export function MapEditor(p: Props) {
       if (c && implOf(t)?.key?.(e, c)) return;
       // Ctrl+D duplicates the selected feature; F2 renames the selected note (§8.4)
       if (q.editMode && !q.inspectOnly && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); if (q.selected) void duplicateFeature(c, q.selected); else c.status("Select a feature to duplicate (Ctrl+D)", "error"); return; }
-      if (q.editMode && !q.inspectOnly && e.key === "F2") { e.preventDefault(); const n = q.selected ? c.vault.get(q.selected) : undefined; if (n) { session.renaming = { path: n.path, name: n.title }; refresh(); } else c.status("Select a note to rename (F2)", "error"); return; }
+      if (q.editMode && !q.inspectOnly && q.onRename && e.key === "F2") { e.preventDefault(); const n = q.selected ? c.vault.get(q.selected) : undefined; if (n) { session.renaming = { path: n.path, name: n.title }; refresh(); } else c.status("Select a note to rename (F2)", "error"); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
       const rest: Tool = q.editMode ? { kind: "select" } : { kind: "none" };
@@ -714,7 +717,7 @@ export function MapEditor(p: Props) {
       {!brushTool && paintRing > 0 && <div ref={ring} className={"map-editor-ui brush-ring" + (tool.kind === "eraser" ? " erase" : "") + (session.paint.shape === "square" && tool.kind !== "field-brush" ? " square" : "")}
         style={{ width: paintRing, height: paintRing, marginLeft: -paintRing / 2, marginTop: -paintRing / 2 }} />}
       {ctx && <LabelInput c={ctx} />}
-      {ctx && session.renaming && <RenameInput c={ctx} />}
+      {ctx && session.renaming && p.onRename && <RenameInput c={ctx} onRename={p.onRename} />}
       {ctx && tool.kind === "measure" && <MeasureBar c={ctx} />}
       {(hint || mText) && <div className="map-editor-ui tool-hint">{mText && <b>{mText}</b>}{mText && hint ? " · " : ""}{hint}</div>}
       {readoutEl}
@@ -811,18 +814,14 @@ function ToolOptions({ c }: { c: ToolCtx }) {
   return null;
 }
 
-/** F2: rename the selected note inline (only notes nothing links to yet). */
-function RenameInput({ c }: { c: ToolCtx }) {
+/** F2: rename the selected note inline. */
+function RenameInput({ c, onRename }: { c: ToolCtx; onRename: RenameFn }) {
   const r = c.session.renaming!;
   const n = c.vault.get(r.path);
   if (!n) return null;
   const close = () => { c.session.renaming = null; c.refresh(); };
   const save = async () => {
-    const ms = renameMutations(c.vault, n, r.name);
-    if (typeof ms === "string") { c.status(ms, "error"); return; }
-    if (!ms.length) { close(); return; }
-    const to = (n.path.includes("/") ? n.path.slice(0, n.path.lastIndexOf("/") + 1) : "") + r.name.trim() + ".md";
-    if (await c.run(`Rename ${n.title} to ${r.name.trim()}`, ms)) { close(); c.select(to); }
+    if (await onRename(n.path, r.name)) close();
   };
   return (
     <div className="map-editor-ui rename-box" data-testid="rename">

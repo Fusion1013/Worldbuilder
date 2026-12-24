@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
 import { SeasonTable, seasonTableKey } from "./SeasonTable.tsx";
 import { nextLabel, useFastPlay } from "./timeui.ts";
-import { hasSpeakers, LANGUAGES, NAMES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause } from "@worldbuilder/core";
+import { hasSpeakers, LANGUAGES, NAMES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause, newTypeMutations } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import { OpensPicker, portalText } from "./planes/Portals.tsx";
 import { NamesInput } from "./language/PlaceLanguages.tsx";
 import { SpeaksInput } from "./language/People.tsx";
 import { SpokenInput } from "./language/Spoken.tsx";
+import { TypeInput } from "./TypePicker.tsx";
 import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
 
 interface Props {
@@ -29,6 +30,8 @@ interface Props {
   onPickWhere?: (key: string) => void;
   /** Open a linked note (link fields and chips). */
   onOpen?: (path: string) => void;
+  /** Make the note a broken link leads to. */
+  onCreate?: (target: string) => void;
 }
 
 const DATE_KEYS = new Set(["fc-date", "fc-start", "fc-end"]);
@@ -119,14 +122,16 @@ export function kindOf(k: string, f: FieldDef | undefined, value: unknown): Kind
 }
 
 /** What the row's inputs need beyond the value: the note, the time cursor. */
-interface RowCtx { vault: Vault; note: NoteRecord; cursor: Cursor; onOpen?: (path: string) => void }
+interface RowCtx { vault: Vault; note: NoteRecord; cursor: Cursor; onOpen?: (path: string) => void; onCreate?: (target: string) => void; run?: Props["run"] }
 
 /** The input for one property, by its field's type, else by its name and value. Also used by the Workbench's Fill in. */
-export function PropertyInput({ vault, note, k, value, field, cursor, disabled, ghost, asText, onSet, onDelete, onOpen }: {
+export function PropertyInput({ vault, note, k, value, field, cursor, disabled, ghost, asText, onSet, onDelete, onOpen, onCreate, run }: {
   vault: Vault; note: NoteRecord; k: string; value: unknown; field?: FieldDef; cursor: Cursor; disabled: boolean;
   /** The note doesn't have the property yet: nothing is written until there is a value. */
   ghost?: boolean; asText?: boolean;
-  onSet: Props["onSet"]; onDelete: Props["onDelete"]; onOpen?: (path: string) => void;
+  onSet: Props["onSet"]; onDelete: Props["onDelete"]; onOpen?: (path: string) => void; onCreate?: (target: string) => void;
+  /** To make a new type and set it in one step; without it the property is just set. */
+  run?: Props["run"];
 }) {
   const kind = kindOf(k, field, value);
   const set = (v: unknown) => { if (ghost && (v === null || v === "" || (Array.isArray(v) && !v.length))) return; onSet(k, v); };
@@ -173,15 +178,20 @@ export function PropertyInput({ vault, note, k, value, field, cursor, disabled, 
       );
       break;
     case "number": input = <NumberInput k={k} value={value} disabled={disabled} placeholder={placeholder} onSet={set} />; break;
-    case "link": input = <LinkInput vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} placeholder={placeholder} onSet={set} onOpen={onOpen} />; break;
-    case "links": input = base === NAMES && field?.target?.includes("language") ? <NamesInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : base === LANGUAGES && field?.target?.includes("language") && hasSpeakers(vault, note) ? <SpeaksInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : base === LANGUAGES && field?.target?.includes("language") ? <SpokenInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : <LinkChips vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} />; break;
+    case "link": input = <LinkInput vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} placeholder={placeholder} onSet={set} onOpen={onOpen} onCreate={onCreate} />; break;
+    case "links": input = base === NAMES && field?.target?.includes("language") ? <NamesInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : base === LANGUAGES && field?.target?.includes("language") && hasSpeakers(vault, note) ? <SpeaksInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : base === LANGUAGES && field?.target?.includes("language") ? <SpokenInput vault={vault} from={note.path} k={k} value={value} target={field.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} /> : <LinkChips vault={vault} from={note.path} k={k} value={value} target={field?.target} disabled={disabled} onSet={set} onDelete={del} onOpen={onOpen} onCreate={onCreate} />; break;
     case "date": input = <DateInput vault={vault} k={k} value={valueToText(value)} cal={vault.time.noteTime(note).calendar} cursor={cursor} disabled={disabled} placeholder={ghost ? "date" : undefined} onCommit={commitText} />; break;
     case "coords": input = <CoordsInput k={k} value={value} disabled={disabled} onSet={set} />; break;
     case "image": input = <ImageInput vault={vault} k={k} value={value} disabled={disabled} onSet={set} />; break;
     case "tags": case "chips": input = <ChipList vault={vault} k={k} value={value} disabled={disabled} tags={kind === "tags"} onSet={set} onDelete={del} />; break;
     default:
+      if (k === "type" && !asText) {
+        input = <TypeInput key={note.path} vault={vault} value={valueToText(value)} label={k} disabled={disabled} onSet={set}
+          onNewType={(t) => { if (run) void run(`Create the ${t} type`, [...newTypeMutations(vault, t), { kind: "setProperty", path: note.path, key: k, value: t }]); else set(t); }} />;
+        break;
+      }
       input = <TextInput k={k} value={valueToText(value)} disabled={disabled} placeholder={placeholder} onCommit={commitText}
-        list={base === "type" ? "wb-type-list" : base === "space" ? "wb-space-list" : undefined} />;
+        list={base === "space" ? "wb-space-list" : undefined} />;
   }
   return <>{input}</>;
 }
@@ -191,7 +201,7 @@ function TextRow({ ctx, k, value, disabled, field, hints, onSet, onDelete, ghost
   onSet: Props["onSet"]; onDelete: Props["onDelete"];
 } & RowExtras) {
   const kind = kindOf(k, field, value);
-  const input = <PropertyInput vault={ctx.vault} note={ctx.note} k={k} value={value} field={field} cursor={ctx.cursor} disabled={disabled} ghost={ghost} asText={asText} onSet={onSet} onDelete={onDelete} onOpen={ctx.onOpen} />;
+  const input = <PropertyInput onCreate={ctx.onCreate} vault={ctx.vault} note={ctx.note} k={k} value={value} field={field} cursor={ctx.cursor} disabled={disabled} ghost={ghost} asText={asText} onSet={onSet} onDelete={onDelete} onOpen={ctx.onOpen} run={ctx.run} />;
   return (
     <>
       <div className={"prop-row kind-" + kind + (ghost ? " ghost" : "") + (hints.length ? " has-hint" : "")}>
@@ -414,7 +424,7 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
   );
 }
 
-export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, run, mapSpace, ranges, onRanges, onPickWhere, onOpen }: Props) {
+export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, run, mapSpace, ranges, onRanges, onPickWhere, onOpen, onCreate }: Props) {
   const [newKey, setNewKey] = useState("");
   const [newVal, setNewVal] = useState("");
   const disabled = note.errors.length > 0;
@@ -431,7 +441,7 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
   };
   const hintsFor = (k: string) => hints.filter((h) => h.key === k);
   const nt = vault.time.noteTime(note);
-  const ctx: RowCtx = { vault, note, cursor, onOpen };
+  const ctx: RowCtx = { vault, note, cursor, onOpen, onCreate, run };
   const allTypes = useMemo(() => [...new Set([...vault.schemas.types(), ...[...vault.notes.values()].map((n) => n.type)])].sort(), [vault, version]);
   const spaces = useMemo(() => vault.spaces(), [vault, version]);
   const datedBases = [...nt.changes.keys()];

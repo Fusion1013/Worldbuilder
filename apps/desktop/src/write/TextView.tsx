@@ -13,6 +13,7 @@ import {
   type Lens, type Vault,
 } from "@worldbuilder/core";
 import { NOTE_DRAG_TYPE } from "../MapView.tsx";
+import { NoteTitle, type RenameFn } from "../NoteTitle.tsx";
 import { focusDim } from "./comfort.ts";
 import { colorOf } from "../mapstyle.ts";
 import { Markdown, type MdContext } from "../markdown/render.tsx";
@@ -50,6 +51,7 @@ interface Props {
   onGoTo: () => void;
   onShowOnMap: (path: string) => void;
   onTrash: (path: string) => void;
+  onRename?: RenameFn;
   prefs: TextPrefs;
   onPrefs: (p: TextPrefs) => void;
   /** The time cursor's date in the vault's calendar, for the World date insert (null: no cursor). */
@@ -80,6 +82,12 @@ interface Props {
 const recent: string[] = [];
 /** Where each note was left (cursor and scroll), so a tab comes back as it was. */
 const places = new Map<string, { anchor: number; head: number; top: number }>();
+/** A note was renamed or moved: its place in the text goes with it. */
+export function movePlace(from: string, to: string) {
+  const at = places.get(from), i = recent.indexOf(from);
+  if (at) { places.set(to, at); places.delete(from); }
+  if (i >= 0) recent[i] = to;
+}
 const HOVER_DELAY = 400;
 type Card = CardAt & { span?: LinkSpan; key: string };
 
@@ -467,7 +475,7 @@ function NoteWriter(p: Props & { path: string }) {
       {p.tabStrip}
       <header className="tv-head">
         <div className="tv-title">
-          <h2>{note.title}</h2>
+          <NoteTitle key={note.path} path={note.path} title={note.title} onRename={p.onRename} />
           <div className="note-meta">
             <span className="type-badge" style={{ background: colorOf(vault, note.type) }}>{note.type}</span>
             {secret && <span className="gm big" title="GM-only: kept out of player views and exports">GM only</span>}

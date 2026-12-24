@@ -59,6 +59,8 @@ interface Props {
   onReady?: (h: MapHandle | null) => void;
   /** A tool has the mouse: right-click doesn't create notes. */
   toolActive?: boolean;
+  /** Markers can be dragged to move their notes (edit mode). Otherwise a drag that starts on one pans the map. */
+  canMove?: boolean;
   /** Markers neither drag nor open their note (the inspector handles clicks on them). */
   markersInert?: boolean;
   // ---- the Text view's minimap (TEXT-EDITOR.md §7)
@@ -304,6 +306,8 @@ type MapState = {
   icons: IconImages;
   /** The other ends of portals: the map keeps one marker per note in `markers`. */
   ends: L.LayerGroup;
+  /** The marker the mouse went down on, when only a click on it counts. */
+  pressed: string | null;
   drag: { path: string; marker: L.CircleMarker; moved: boolean; from: L.LatLng; /** Which property moves: coords, unless it is a portal's other end. */ prop?: string } | null;
   mapKey: string | null; orderKey: string; assetsKey: string;
   /** Redraw the link overlay (arrowheads are sized in screen pixels, so after each zoom). */
@@ -311,6 +315,30 @@ type MapState = {
   /** Frame the current map (its view, else its bounds, else its places). */
   frame: () => void;
 };
+
+/**
+ * The map's panel changed size. A map still as it was framed is framed again; one the user panned or
+ * zoomed keeps its centre, zoomed so that what was in view still is. `_wbView` is the last view set here
+ * or by framing: any other view means someone moved the map since.
+ */
+function keepView(map: L.Map, frame: () => void) {
+  type View = { center: L.LatLng; zoom: number };
+  const m = map as unknown as { _wbBlind?: boolean; _wbView?: View; _wbFrom?: View & { size: L.Point } | null };
+  const old = map.getSize(), center = map.getCenter(), zoom = map.getZoom();
+  map.invalidateSize({ animate: false, pan: false });
+  const size = map.getSize();
+  if (!size.x || !size.y) return;
+  if (m._wbBlind) { frame(); return; }
+  if (size.equals(old)) return;
+  const v = m._wbView;
+  const same = !!v && v.zoom === zoom && map.project(v.center, zoom).distanceTo(map.project(center, zoom)) < 1.5;
+  if (same && !m._wbFrom) { frame(); return; }
+  // measured from the size it had when last moved, so dragging a border back and forth ends where it began
+  if (!same || !m._wbFrom) m._wbFrom = { center, zoom, size: old.x && old.y ? old : size };
+  const from = m._wbFrom;
+  map.setView(from.center, from.zoom + Math.log2(Math.min(size.x / from.size.x, size.y / from.size.y)), { animate: false });
+  m._wbView = { center: map.getCenter(), zoom: map.getZoom() };
+}
 
 export function MapView(p: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -337,7 +365,7 @@ export function MapView(p: Props) {
       queued = true;
       requestAnimationFrame(() => { queued = false; (renderer as any)._redraw(); });
     });
-    const s: MapState = { map, renderer, markers: new Map(), bg: null, bgKey: "", grid: null, gridKey: "", links, extents, children, childZoom: Infinity, history, ends: L.layerGroup().addTo(map), draggable: new Set(), labels, icons, drag: null, mapKey: null, orderKey: "", assetsKey: "", redrawLinks: () => {}, frame: () => {} };
+    const s: MapState = { map, renderer, markers: new Map(), bg: null, bgKey: "", grid: null, gridKey: "", links, extents, children, childZoom: Infinity, history, ends: L.layerGroup().addTo(map), draggable: new Set(), labels, icons, pressed: null, drag: null, mapKey: null, orderKey: "", assetsKey: "", redrawLinks: () => {}, frame: () => {} };
     st.current = s;
     map.setView([0, 0], 0);
     // ⌂ button: back to the map's starting view
@@ -355,6 +383,12 @@ export function MapView(p: Props) {
     new Home({ position: "topleft" }).addTo(map);
     if (import.meta.env.DEV) (window as any).__wbMap = { map, toPoint: (x: number, y: number) => map.latLngToContainerPoint(toLL(x, y)), container: el.current, labels };
 
+    // the click that ends a move would select whatever is under the drop
+    let dropped = false;
+    const press = () => { dropped = false; };
+    const swallow = (e: MouseEvent) => { if (dropped) { dropped = false; e.stopImmediatePropagation(); e.preventDefault(); } };
+    el.current!.addEventListener("mousedown", press, true);
+    el.current!.addEventListener("click", swallow, true);
     const endDrag = () => {
       const d = s.drag;
       if (!d) return;
@@ -366,6 +400,7 @@ export function MapView(p: Props) {
         const z = map.getZoom();
         const n = props.current.vault.get(d.path);
         const key = (n && props.current.vault.time.effectiveKey(n, d.prop ?? "coords", props.current.cursor)) ?? d.prop ?? "coords";
+        dropped = true;
         props.current.onMove(d.path, roundCoord(x, z), roundCoord(y, z), key).then((ok) => { if (!ok) d.marker.setLatLng(d.from); });
       } else {
         props.current.onSelect(d.path);
@@ -414,9 +449,7 @@ export function MapView(p: Props) {
       w.cancelAnimationFrame(sizeFrame);
       sizeFrame = w.requestAnimationFrame(() => { 
         if (!c.isConnected) return;
-        map.invalidateSize();
-        const size = map.getSize();
-        if ((map as any)._wbBlind && size.x && size.y) st.current?.frame?.();
+        keepView(map, () => st.current?.frame?.());
       });
     });
     ro.observe(c);
@@ -533,7 +566,9 @@ export function MapView(p: Props) {
         const path = n.path, marker = m;
         m.on("mousedown", (e: L.LeafletMouseEvent) => {
           if (e.originalEvent.button !== 0) return;
+          s.pressed = null;
           if (props.current.markersInert) return;   // the inspector has the mouse: no dragging or opening
+          if (!props.current.onMarkerDown && !props.current.canMove) { s.pressed = path; return; }   // a click opens it, a drag pans
           L.DomEvent.stop(e);
           if (props.current.onMarkerDown) { props.current.onMarkerDown(path, e.originalEvent); return; }
           if (!s.draggable.has(path)) { props.current.onSelect(path); return; }   // placed by `at`: follows its place
@@ -541,6 +576,7 @@ export function MapView(p: Props) {
           el.current?.classList.add("dragging");
           s.drag = { path, marker, moved: false, from: marker.getLatLng() };
         });
+        m.on("click", () => { if (s.pressed === path) { s.pressed = null; props.current.onSelect(path); } });   // not fired after a pan
         m.on("dblclick", (e: L.LeafletMouseEvent) => {
           L.DomEvent.stop(e);
           const child = m!.options && (m!.options as any).wbRing ? props.current.vault.spacesAnchoredAt(path)[0] : undefined;
@@ -631,6 +667,8 @@ export function MapView(p: Props) {
       if (frame && frame.isValid()) s.map.fitBounds(frame, { animate: false, padding: [24, 24] });
       else s.map.setView([0, 0], 0, { animate: false });
       (s.map as any)._wbHome = s.map.getZoom();
+      (s.map as any)._wbView = { center: s.map.getCenter(), zoom: s.map.getZoom() };
+      (s.map as any)._wbFrom = null;
       const size = s.map.getSize();
       (s.map as any)._wbBlind = !size.x || !size.y;   // made in a background tab: framed again once it has a size
     };
@@ -657,7 +695,9 @@ export function MapView(p: Props) {
         return d;
       }, { direction: "top", offset: [0, -8], className: "wb-tip" });
       m.on("mousedown", (e: L.LeafletMouseEvent) => {
+        s.pressed = null;
         if (e.originalEvent.button !== 0 || props.current.markersInert) return;
+        if (!props.current.onMarkerDown && !props.current.canMove) { s.pressed = path; return; }
         L.DomEvent.stop(e);
         if (props.current.onMarkerDown) { props.current.onMarkerDown(path, e.originalEvent); return; }
         if (!own) { props.current.onSelect(path); return; }
@@ -665,6 +705,7 @@ export function MapView(p: Props) {
         el.current?.classList.add("dragging");
         s.drag = { path, marker: m, moved: false, from: m.getLatLng(), prop: "exit" };
       });
+      m.on("click", () => { if (s.pressed === path) { s.pressed = null; props.current.onSelect(path); } });
       m.on("contextmenu", (e: L.LeafletMouseEvent) => { L.DomEvent.stop(e); props.current.onSelect(path); });
       m.addTo(s.ends);
       if (own) items.push({ ll, text: label(n), radius: r, dim: !ok, priority: (sel ? 1e9 : 0) + r * 1000, minZoom: ts.labelZoom, selected: sel }); else m.bringToBack();
@@ -840,7 +881,11 @@ function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, l
   const token = (ll: L.LatLng, color: string, tip: string, path: string, big = false) =>
     new IconMarker(ll, { renderer: s.renderer, radius: big ? 7 : 6, color: "#ffffff", weight: 2, fillColor: color, fillOpacity: 1, bubblingMouseEvents: false })
       .bindTooltip(tip, { direction: "top", offset: [0, -8], className: "wb-tip" })
-      .on("click", () => open(path)).addTo(s.history);
+      .on("click", (e: L.LeafletMouseEvent) => {
+        // a place under the travelers wins; once it is open, the next click reaches the journey
+        const under = [...s.markers].find(([, m]) => s.map.latLngToContainerPoint(m.getLatLng()).distanceTo(e.containerPoint) <= m.getRadius() + 2)?.[0];
+        open(under && under !== f.selected ? under : path);
+      }).addTo(s.history);
 
   // portals with both ends on this map: a line between them
   for (const n of portals(vault)) {
@@ -881,7 +926,9 @@ function drawHistory(s: MapState, vault: Vault, space: string, cursor: Cursor, l
         if (lls.length > 1) line([...lls.slice(0, prog.leg + 1), here], { weight: sel ? 4 : 3, opacity: 0.95 * alpha });
         const next = pieces[i + 1]?.pts.find((p) => p.day !== undefined)?.day;
         const left = i < pieces.length - 1 && (cursor === null || next === undefined || cursor >= next);   // the travelers have gone on to another map
-        if (alpha > 0.5 && !left) {
+        // after the journey only its fading line stays: the travelers are where their own notes say
+        const ended = cursor !== null && !time.exists(n, cursor) && !days.some((d) => d !== undefined && d >= cursor);
+        if (alpha > 0.5 && !left && !ended) {
           const travelers = (Array.isArray(n.data.travelers) ? n.data.travelers : []).map((x) => String(x).replace(/^\[\[|\]\]$/g, "").split("|")[0]);
           token(here, color, `${travelers.length ? travelers.join(", ") : n.title}${cursor !== null ? " · " + vault.calendars.format(cursor) : ""}`, n.path);
         }

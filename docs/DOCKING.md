@@ -261,7 +261,7 @@ At the top right, as in Unity, a dropdown showing the current layout's name:
 - **Export layout…** / **Import layout…**: a `.wblayout.json` file;
 - **Reset to default**: restores Default, closes pop-outs, keeps saved layouts, after a confirmation.
 
-The name shows an asterisk once the current layout differs from the one last chosen ("Writing*"). Choosing the same layout again reverts the changes.
+The button says "(changed)" once the current layout differs from the one last chosen ("Layout: Writing (changed)"), and the menu then starts with saving the changes and going back. *Map features* and *Locality* opened as tabs by Edit mode and the Inspect tool don't count.
 
 ### 7.2 Built-in layouts
 

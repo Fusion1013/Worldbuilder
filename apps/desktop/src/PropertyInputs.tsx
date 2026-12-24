@@ -86,9 +86,9 @@ export function LinkPicker({ vault, from, target, value, placeholder, disabled, 
 }
 
 /** One link: a picker with the linked note's type dot, an open button, and a warning when it leads nowhere. */
-export function LinkInput({ vault, from, k, value, target, disabled, placeholder, onSet, onOpen }: {
+export function LinkInput({ vault, from, k, value, target, disabled, placeholder, onSet, onOpen, onCreate }: {
   vault: Vault; from: string; k: string; value: unknown; target?: string[]; disabled?: boolean; placeholder?: string;
-  onSet: (v: unknown) => void; onOpen?: (path: string) => void;
+  onSet: (v: unknown) => void; onOpen?: (path: string) => void; /** Make the note a broken link leads to. */ onCreate?: (target: string) => void;
 }) {
   const name = linkName(value);
   const path = name ? vault.resolve(name) : undefined;
@@ -99,14 +99,15 @@ export function LinkInput({ vault, from, k, value, target, disabled, placeholder
       <LinkPicker vault={vault} from={from} target={target} value={name} disabled={disabled} label={k} placeholder={placeholder}
         onPick={(t) => onSet(t ? asLink(t) : null)} />
       {n && onOpen && <button className="icon open" title={`Open ${n.title}`} onClick={() => onOpen(n.path)}>↗</button>}
+      {name && !n && !disabled && onCreate && <button className="icon open" title={`Create a note called "${name}"`} onClick={() => onCreate(name)} data-testid="create-missing">+</button>}
     </div>
   );
 }
 
 /** Several links as chips (click one to open it), with a picker to add another. */
-export function LinkChips({ vault, from, k, value, target, disabled, onSet, onDelete, onOpen }: {
+export function LinkChips({ vault, from, k, value, target, disabled, onSet, onDelete, onOpen, onCreate }: {
   vault: Vault; from: string; k: string; value: unknown; target?: string[]; disabled?: boolean;
-  onSet: (v: unknown) => void; onDelete: () => void; onOpen?: (path: string) => void;
+  onSet: (v: unknown) => void; onDelete: () => void; onOpen?: (path: string) => void; onCreate?: (target: string) => void;
 }) {
   const list = (Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value]).map(String);
   return (
@@ -117,7 +118,9 @@ export function LinkChips({ vault, from, k, value, target, disabled, onSet, onDe
         return (
           <span key={i} className={"link-chip" + (n ? "" : " unresolved")} title={n ? `${n.title} (${n.type})` : "No note with this name"}>
             <span className="dot" style={{ background: n ? colorOf(vault, n.type) : "transparent" }} />
-            {n && onOpen ? <button className="chip-open" onClick={() => onOpen(n.path)}>{linkName(l)}</button> : <span>{linkName(l)}</span>}
+            {n && onOpen ? <button className="chip-open" onClick={() => onOpen(n.path)}>{linkName(l)}</button>
+              : !disabled && onCreate ? <button className="chip-open" title={`There's no note called "${linkName(l)}" yet. Click to create it.`} onClick={() => onCreate(linkName(l))} data-testid="create-missing">{linkName(l)}</button>
+              : <span>{linkName(l)}</span>}
             {!disabled && <button className="x" title="Remove" aria-label={`Remove ${linkName(l)}`} onClick={() => { const next = list.filter((_, j) => j !== i); next.length ? onSet(next) : onDelete(); }}>×</button>}
           </span>
         );

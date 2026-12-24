@@ -3,7 +3,7 @@
  * as they stand at the time cursor. Cells edit the note's frontmatter in place.
  */
 import { useEffect, useMemo, useState } from "react";
-import { noteHere } from "@worldbuilder/core";
+import { expectedFields, isFilled, noteHere } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { textToValue, valueToText } from "./PropertiesForm.tsx";
@@ -16,10 +16,13 @@ interface Props {
   selected: string | null;
   onSelect: (path: string) => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
-  /** Remembered per vault. */
-  initial?: { type?: string; hidden?: string[] };
-  onPrefs?: (p: { type: string; hidden: string[] }) => void;
+  /** Remembered per vault: the type last shown, and the columns chosen for each type. */
+  initial?: TablePrefs;
+  onPrefs?: (p: { type: string; columns: Record<string, string[]> }) => void;
 }
+export interface TablePrefs { type?: string; columns?: Record<string, string[]> }
+/** How many columns a type starts with. */
+const START_COLUMNS = 8;
 
 /** Keys the table never shows as columns: placement, time and Obsidian's own. */
 const TECHNICAL = new Set(["type", "space", "coords", "shape", "path", "fc-date", "fc-start", "fc-end", "fc-calendar", "fc-display-name", "aliases", "tags", "cssclasses", "image", "icon", "map"]);
@@ -49,11 +52,12 @@ export function TableView(p: Props) {
     return [...c].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [vault, p.version]);
   const [type, setType] = useState(() => p.initial?.type && types.some(([t]) => t === p.initial!.type) ? p.initial.type : types[0]?.[0] ?? "");
-  const [hidden, setHidden] = useState<Set<string>>(() => new Set(p.initial?.hidden ?? []));
+  /** Type → the columns chosen for it; a type not here shows its first few. */
+  const [chosen, setChosen] = useState<Record<string, string[]>>(() => p.initial?.columns ?? {});
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "", dir: 1 });
   const [editing, setEditing] = useState<{ path: string; key: string; text: string } | null>(null);
   const [onlyNow, setOnlyNow] = useState(false);
-  useEffect(() => { p.onPrefs?.({ type, hidden: [...hidden] }); }, [type, hidden]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { p.onPrefs?.({ type, columns: chosen }); }, [type, chosen]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (type && !types.some(([t]) => t === type) && types[0]) setType(types[0][0]); }, [types, type]);
 
   const rows = useMemo(() => {
@@ -81,9 +85,22 @@ export function TableView(p: Props) {
     if (rows.some((n) => vault.time.placeAt(n, cursor) || vault.shapeAt(n, cursor))) for (const a of vault.environment.attributes.values()) cols.push({ key: HERE + a.name, here: a.name });
     return cols;
   }, [vault, p.version, type, rows]);
-  // environment columns start hidden: they are kept as shown ones, with a + before their key
-  const isShown = (c: Col) => (c.here ? hidden.has("+" + c.key) : !hidden.has(c.key));
-  const cols = allCols.filter(isShown);
+  // to begin with: what these notes are expected to have, then what most of them have filled in
+  const first = useMemo(() => {
+    const filled = new Map<string, number>();
+    for (const n of vault.notes.values()) {
+      if (n.type !== type && !vault.schemas.isA(n.type, type)) continue;
+      for (const k of new Set(Object.keys(n.data).filter((x) => isFilled(vault, n.data[x])).map((x) => x.split("@")[0]))) filled.set(k, (filled.get(k) ?? 0) + 1);
+    }
+    const expected = expectedFields(vault, type).map((f) => [...f.names].sort((a, b) => (filled.get(b) ?? 0) - (filled.get(a) ?? 0))[0]);
+    const rest = allCols.filter((c) => !c.here && !expected.includes(c.key)).map((c) => c.key).sort((a, b) => (filled.get(b) ?? 0) - (filled.get(a) ?? 0));
+    const have = new Set(allCols.map((c) => c.key));
+    return [...expected.filter((k) => have.has(k)), ...rest].slice(0, START_COLUMNS);
+  }, [vault, p.version, type, allCols]);
+  const shownKeys = new Set(chosen[type] ?? first);
+  const isShown = (c: Col) => shownKeys.has(c.key);
+  const cols = [...shownKeys].map((k) => allCols.find((c) => c.key === k)).filter((c): c is Col => !!c);
+  const choose = (keys: string[] | null) => setChosen((x) => { const { [type]: _, ...rest } = x; return keys ? { ...rest, [type]: keys } : rest; });
 
   const cell = (n: NoteRecord, key: string) => (key.startsWith(HERE) ? noteHere(vault, n, key.slice(HERE.length), cursor)?.value : vault.time.valueAt(n, key, cursor));
   const sorted = useMemo(() => {
@@ -163,8 +180,12 @@ export function TableView(p: Props) {
         <details className="cols-pick">
           <summary>Columns ({cols.length}/{allCols.length})</summary>
           <div className="popover">
+            <div className="cols-all">
+              <button onClick={() => choose(allCols.filter((c) => !c.here).map((c) => c.key))} data-testid="table-cols-all">Show all</button>
+              <button disabled={!chosen[type]} onClick={() => choose(null)} title={`The ${START_COLUMNS} columns a type starts with`} data-testid="table-cols-reset">Back to the first {START_COLUMNS}</button>
+            </div>
             {allCols.map((c) => (
-              <label key={c.key} className="chk"><input type="checkbox" checked={isShown(c)} onChange={() => setHidden((h) => { const x = new Set(h), k = c.here ? "+" + c.key : c.key; if (x.has(k)) x.delete(k); else x.add(k); return x; })} /> {c.here ? `${c.here} (where it is)` : c.key}{!c.field && !c.here && <span className="muted"> (not in schema)</span>}</label>
+              <label key={c.key} className="chk"><input type="checkbox" checked={isShown(c)} onChange={() => choose(isShown(c) ? [...shownKeys].filter((k) => k !== c.key) : [...shownKeys, c.key])} /> {c.here ? `${c.here} (where it is)` : c.key}{!c.field && !c.here && <span className="muted"> (not in schema)</span>}</label>
             ))}
           </div>
         </details>

@@ -6,11 +6,11 @@ import { WriteSidebar } from "../../write/WriteSidebar.tsx";
 import { useWs } from "../store.ts";
 
 export const OutlinePanel = memo(function OutlinePanel() {
-  const { allMaps, editorRef, filter, goMap, goSpace, info, insertLink, layers, mapCursor, mapInfo, match, onSaveBody, openBattle, openNote, players, previewing, ranges, reveal, run, selected, setFocus, showOnMap, setMapCursor, setPlayers, setPropertyOf, setRanges, setStatus, setTextPrefs, setToolMode, setWhere, showOnTimeline, showRings, space, spaces, tabs, textPrefs, title, tool, trash, vault, version, windowDays, writing } = useWs();
+  const { createMissing, allMaps, editorRef, filter, goMap, goSpace, info, insertLink, layers, mapCursor, mapInfo, match, onSaveBody, openBattle, openNote, players, previewing, ranges, reveal, run, selected, setFocus, showOnMap, setMapCursor, setPlayers, setPropertyOf, setRanges, setStatus, setTextPrefs, setToolMode, setWhere, showOnTimeline, showRings, space, spaces, tabs, textPrefs, title, tool, trash, vault, version, windowDays, writing } = useWs();
   return (
     previewing
     ? <aside className="note-panel"><div className="empty">Previewing what players see. Nothing can be edited while previewing.</div></aside>
-    : <WriteSidebar vault={vault} version={version} path={selected} cursor={mapCursor} run={run} mapSpace={space} onOpen={openNote}
+    : <WriteSidebar vault={vault} version={version} path={selected} cursor={mapCursor} run={run} mapSpace={space} onOpen={openNote} onCreateLinked={createMissing}
         onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)} onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
         ranges={ranges} onRanges={setRanges}
         text={selected ? writing.text : undefined} line={writing.line} editor={() => editorRef.current}

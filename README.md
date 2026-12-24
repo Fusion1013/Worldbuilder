@@ -83,13 +83,13 @@ Players see only what you've revealed. Secret notes are notes with `secret: true
 
 - On a secret note, **Players → Reveal in…** picks the session it becomes known in (`revealed-in: "[[Session 3]]"`). A callout titled `> [!secret] Revealed in [[Session 5]]` shows from that session on.
 - **Players ▾ → Preview as player** shows the whole app as players know it, as of any session, optionally without anything that happens later. It is read-only.
-- **Open player window** opens a second window for the players' screen. It only ever gets a copy with the secrets removed, and it follows your map, time and battle; turn **follows my view** off and use **Send this view** to choose what they see.
+- **Open player window** opens a second window for the players' screen. It only ever gets a copy with the secrets removed, and it follows your map, time and battle; turn **follows my view** off and use **Send this view** to choose what they see. While it is open, the top bar says **Live to players**, and names what they see when that isn't what you are looking at. **Hold** (Ctrl+Shift+H) keeps their picture while you look elsewhere.
 - Map art layers have a **GM** switch for layers players never see.
 
 ## Table, graph and exports
 
-- **Table** lists the notes of one type with their properties at the time cursor. Click a column to sort, double-click a cell to edit, and **Export CSV**.
-- **Graph** shows how notes link at the time cursor, with the schema's relation names on the links. Drag a note to pin it.
+- **Table** lists the notes of one type with their properties at the time cursor. It starts with the selected note's type and at most eight columns; **Columns** adds others, remembered per type. Click a column to sort, double-click a cell to edit, and **Export CSV**.
+- **Graph** shows how notes link at the time cursor, with the schema's relation names on the links. It starts around the selected note; **Show everything** shows them all. Drag a note to pin it.
 - **Export map** saves the map as SVG or PNG, for players (no secrets) or for yourself.
 - **Types → Obsidian property types** adds the schemas' property types to `.obsidian/types.json`, so Obsidian shows numbers as numbers. Keys Obsidian already types are left alone; `obsidian-types: false` in the config turns this off.
 
@@ -105,7 +105,9 @@ Everything Worldbuilder adds lives in `_worldbuilder/` inside the vault:
 | `assets/icons/` | Icons that replace or add to the built-in ones (manage them in **Icons**) |
 | `assets/units/custom/` | Unit images by kind (`cavalry.png`, `infantry.svg`, …) for `unit-symbols: custom` |
 
-Shortcuts: **Ctrl+O** quick switcher, **Ctrl+Shift+F** search, **L** links, **Ctrl+Z / Ctrl+Shift+Z** undo and redo. Double-click a ringed place to open its map.
+Shortcuts: **Ctrl+O** quick switcher (recent notes first; it can create a note that isn't there), **Ctrl+Shift+F** search, **L** links, **Ctrl+Z / Ctrl+Shift+Z** undo and redo. Double-click a ringed place to open its map.
+
+Rename a note with **F2** or a right-click in the Explorer, or by clicking its title in the Text view or the Inspector. Drag it onto a folder to move it. Links in other notes, boards, scenarios and settings are updated, and it is one undo step.
 
 ## Layout
 

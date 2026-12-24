@@ -36,15 +36,27 @@ export function usePreviewVault(gm: Vault, version: number, lens: Lens | null): 
  * The view, with nothing in it players don't have: a map, battle, board or space they don't know about
  * would leak its name, so it falls back to the world map.
  */
-export function safeView(v: PlayerViewState, files: Map<string, string>): PlayerViewState {
+export function safeView(gm: Vault, v: PlayerViewState, files: Map<string, string>): PlayerViewState {
   const cfg = parseConfig(files.get(CONFIG_PATH) ?? null);
   const spaces = new Set([cfg.defaultSpace, ...Object.keys(cfg.spaces)]);
   const out: PlayerViewState = { ...v };
-  if (out.mapPath && !files.has(out.mapPath)) delete out.mapPath;
+  const known = (space: string) => gm.maps(space).some((m) => files.has(m.path));
+  // a map kept from them, and no other of that place: an empty space would show, so the world instead
+  if (out.mapPath && !files.has(out.mapPath)) { delete out.mapPath; if (!known(out.space)) { out.space = cfg.defaultSpace; delete out.center; delete out.zoom; } }
   if (out.battle && !files.has(out.battle.path)) { delete out.battle; if (out.mode === "battle") out.mode = "map"; }
   if (out.board && !files.has(out.board)) { delete out.board; if (out.mode === "board") out.mode = "map"; }
   if (!spaces.has(out.space)) { out.space = cfg.defaultSpace; delete out.mapPath; delete out.center; delete out.zoom; }
   return out;
+}
+
+/** What the player window shows, by name, and whether something of the GM's own was kept from it. */
+export function shownTo(gm: Vault, wanted: PlayerViewState, sent: PlayerViewState, files: Map<string, string>): { text: string; withheld: boolean } {
+  const map = gm.maps(sent.space).find((m) => files.has(m.path))?.title ?? "an empty map";
+  const text = sent.mode === "battle" && sent.battle ? gm.get(sent.battle.path)?.title ?? "a battle"
+    : sent.mode === "board" && sent.board ? gm.get(sent.board)?.title ?? "a board"
+    : sent.mode === "timeline" ? "the timeline"
+    : (sent.mapPath ? gm.get(sent.mapPath)?.title : undefined) ?? map;
+  return { text, withheld: wanted.mode !== sent.mode || wanted.space !== sent.space || (sent.mode === "map" && wanted.mapPath !== sent.mapPath) };
 }
 
 export function usePlayerLink(gm: Vault, version: number, lens: Lens, view: PlayerViewState | null) {
@@ -54,6 +66,14 @@ export function usePlayerLink(gm: Vault, version: number, lens: Lens, view: Play
   const sentAssets = useRef<Set<string>>(new Set());
   const lensRef = useRef(lens); lensRef.current = lens;
   const viewRef = useRef(view); viewRef.current = view;
+
+  const [showing, setShowing] = useState<{ text: string; withheld: boolean } | null>(null);
+  const sendView = () => {
+    if (!viewRef.current || !sent.current) return;
+    const safe = safeView(gm, viewRef.current, sent.current), now = shownTo(gm, viewRef.current, safe, sent.current);
+    chan.current?.send({ type: "view", view: safe });
+    setShowing((was) => (was && was.text === now.text && was.withheld === now.withheld ? was : now));
+  };
 
   const sync = (full: boolean) => {
     const c = chan.current;
@@ -76,7 +96,7 @@ export function usePlayerLink(gm: Vault, version: number, lens: Lens, view: Play
       if (m.type === "hello") {
         setConnected(true);
         sync(true);
-        if (viewRef.current && sent.current) c.send({ type: "view", view: safeView(viewRef.current, sent.current) });
+        sendView();
       } else if (m.type === "bye") setConnected(false);
     });
     chan.current = c;
@@ -94,7 +114,7 @@ export function usePlayerLink(gm: Vault, version: number, lens: Lens, view: Play
     lastLens.current = lensKey;
     const t = setTimeout(() => {
       sync(full);
-      if (full && viewRef.current && sent.current) chan.current?.send({ type: "view", view: safeView(viewRef.current, sent.current) });
+      if (full) sendView();
     }, full ? 0 : 300);
     return () => clearTimeout(t);
   }, [connected, version, lensKey]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -107,12 +127,12 @@ export function usePlayerLink(gm: Vault, version: number, lens: Lens, view: Play
     const wait = Math.max(0, 80 - (performance.now() - lastSentAt.current));
     const t = setTimeout(() => {
       lastSentAt.current = performance.now();
-      if (sent.current) chan.current?.send({ type: "view", view: safeView(viewRef.current!, sent.current) });
+      sendView();
     }, wait);
     return () => clearTimeout(t);
   }, [connected, viewKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { connected, close: () => { chan.current?.send({ type: "close" }); setConnected(false); } };
+  return { connected, showing, close: () => { chan.current?.send({ type: "close" }); setConnected(false); } };
 }
 
 export interface PlayersState {
@@ -123,6 +143,18 @@ export interface PlayersState {
   follow: boolean;
   /** Players may pan, zoom and open notes in their window. */
   controls: boolean;
+}
+
+/** While a player window is open: says so, says what is on it, and holds the picture. */
+export function LiveBadge({ showing, held, onHold }: { showing: { text: string; withheld: boolean } | null; held: boolean; onHold: () => void }) {
+  return (
+    <div className={"live-badge" + (held ? " held" : "") + (showing?.withheld ? " withheld" : "")} role="status" data-testid="live-badge"
+      title={(held ? "The player window keeps the map, place and date it had. Edits to what players know still show there." : "The player window follows your map, zoom, date, battle and board.")
+        + (showing?.withheld ? " What you are looking at isn't known to players, so they see something else." : "")}>
+      <span><b>{held ? "Players on hold" : "● Live to players"}</b>{showing && (held || showing.withheld) ? ` · they see: ${showing.text}` : ""}</span>
+      <button onClick={onHold} aria-pressed={held} title={(held ? "Follow my view again" : "Keep what players see now, while you look elsewhere") + " (Ctrl+Shift+H)"} data-testid="hold-players">{held ? "Go live" : "Hold"}</button>
+    </div>
+  );
 }
 
 export function PlayersMenu(p: {

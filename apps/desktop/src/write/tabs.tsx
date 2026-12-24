@@ -104,7 +104,13 @@ export function useTabs(vault: Vault, root: string, selected: string | null, sel
     if (s.tabs.length > 1) activate((s.active + dir + s.tabs.length) % s.tabs.length);
   }, [activate]);
 
-  return { tabs: st.tabs, active: st.active, activate, openTab, close, pin, go, cycle };
+  /** A note was renamed or moved: its tabs and history follow. */
+  const moved = useCallback((from: string, to: string) => {
+    const s = ref.current, f = (x: string) => (x === from ? to : x);
+    save({ ...s, tabs: s.tabs.map((t) => ({ ...t, path: f(t.path), back: t.back.map(f), fwd: t.fwd.map(f) })) });
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  return { tabs: st.tabs, active: st.active, activate, openTab, close, pin, go, cycle, moved };
 }
 
 export function TabStrip({ vault, tabs, active, onPick, onClose, onPin, onBack, onForward }: {

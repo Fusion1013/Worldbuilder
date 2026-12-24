@@ -1,9 +1,8 @@
 /**
  * Quick creation (MAP-EDITOR.md §8.4): rapid placement (click, click, click to make numbered markers
- * of one type), Duplicate (Ctrl+D: a new note with a copy of the shape, offset a little) and F2 to
- * rename a note nothing links to yet.
+ * of one type) and Duplicate (Ctrl+D: a new note with a copy of the shape, offset a little).
  */
-import { newNoteText, type Mutation, type NoteRecord, type Shape, type Vault } from "@worldbuilder/core";
+import { newNoteText, type Shape, type Vault } from "@worldbuilder/core";
 import { newFeatureMutations } from "../shapeedit.ts";
 import { BAD_NAME } from "../util.ts";
 import { bboxOf, translate } from "./geom.ts";
@@ -86,24 +85,3 @@ export async function duplicateFeature(c: ToolCtx, path: string): Promise<string
   c.status(`${finalName}: a copy of ${n.title}, ready to reshape. It isn't taken from its neighbours until you paint it.`);
   return np;
 }
-
-// ---------------------------------------------------------------- rename (F2)
-
-/**
- * Rename a note that nothing links to yet (a freshly placed marker): the file moves and its heading
- * follows. Notes with links are left to Obsidian, which updates the links.
- */
-export function renameMutations(vault: Vault, n: NoteRecord, name: string): Mutation[] | string {
-  const clean = name.trim();
-  if (!clean) return "Give it a name.";
-  if (BAD_NAME.test(clean)) return "Names can't contain \\ / : * ? \" < > | # ^ [ ]";
-  if (clean === n.title) return [];
-  const links = vault.backlinks(n.path).length;
-  if (links) return `${n.title} has ${links} link${links === 1 ? "" : "s"} to it: rename it in Obsidian, which updates them.`;
-  const path = join(folderOf(n.path), `${clean}.md`);
-  if (exists(vault, path)) return `There's already a note ${path}.`;
-  const text = n.text;
-  const body = text.replace(new RegExp(`^# ${n.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m"), `# ${clean}`);
-  return [{ kind: "create", path, text: body }, { kind: "trash", path: n.path }];
-}
-

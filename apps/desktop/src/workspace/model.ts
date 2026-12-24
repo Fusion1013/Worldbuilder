@@ -4,8 +4,10 @@ import type { Inspected } from "../editor/tool.ts";
 // The workspace's state, derived values and commands (DOCKING.md §5.1). One owner, the Workspace component,
 // calls this hook; each render's result is published to the workspace store, where panels read it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isPortal, isScript, languagesIn, planeSpaceErrors, portalEndsOn, type Place, type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, folderFor, linkTarget, newNoteText, parseBox, relationProblems } from "@worldbuilder/core";
-import { DEFAULT_TEXT_PREFS, type TextPrefs } from "../write/TextView.tsx";
+import { isPortal, isScript, languagesIn, planeSpaceErrors, portalEndsOn, type Place, type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, folderFor, newTypeMutations, linkTarget, movedPath, moveNote, newNoteText, renamedPath, parseBox, relationProblems } from "@worldbuilder/core";
+import { flushSync } from "react-dom";
+import { DEFAULT_TEXT_PREFS, movePlace, type TextPrefs } from "../write/TextView.tsx";
+import { flushEdits } from "../write/useNoteEditor.ts";
 import { EMPTY_FILTER, type FilterState, buildQuery } from "../FilterBar.tsx";
 import { type EditorView } from "@codemirror/view";
 import { HINTERLAND_DEFAULT, type HinterlandState } from "../calc/HinterlandOverlay.tsx";
@@ -24,8 +26,9 @@ import { rewrite, shapeIssues } from "../editor/checks.ts";
 import { useTabs } from "../write/tabs.tsx";
 import { useVaultVersion } from "../util.ts";
 import type { DockviewApi } from "dockview-react";
-import { isDockedLayout, newInstance, reveal as revealIn } from "./dock.ts";
-import { kindOf, type ClosedPlaces } from "./layouts.ts";
+import { missingRequest } from "../workbench/WantedTab.tsx";
+import { isDockedLayout, newInstance, rememberPlace, reveal as revealIn } from "./dock.ts";
+import { kindOf, sameArrangement, type ClosedPlaces } from "./layouts.ts";
 import { useLayouts } from "./useLayouts.ts";
 import { imageSize, layersKey, loadLayers, MAP_BOUNDS, newMapSpace, store, DEFAULT_LINKS, RELATIONS_LAYER } from "./prefs.ts";
 import { winOff, winOn } from "./windows.ts";
@@ -47,7 +50,9 @@ export interface WorkspaceProps {
 export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInfo, status, setStatus, onOpenVault }: WorkspaceProps) {
   // ---- players: "preview as player" swaps in a vault built with the secrets removed
   const [players, setPlayersRaw] = useState<PlayersState>(() => ({ lens: {}, follow: true, controls: false, ...store.get(`wb.players:${info.root}`, {}), preview: false }));
-  const setPlayers = (x: PlayersState) => { setPlayersRaw(x); store.set(`wb.players:${info.root}`, { lens: x.lens, follow: x.follow, controls: x.controls }); };
+  const viewNow = useRef<PlayerViewState | null>(null);
+  // on hold, players keep the view of this moment
+  const setPlayers = (x: PlayersState) => { if (players.follow && !x.follow) setSentView(viewNow.current); setPlayersRaw(x); store.set(`wb.players:${info.root}`, { lens: x.lens, follow: x.follow, controls: x.controls }); };
   const pv = usePreviewVault(gm, gmVersion, players.preview ? players.lens : null);
   const pvVersion = useVaultVersion(pv);
   const vault = pv ?? gm;
@@ -76,6 +81,8 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const space = mapInfo?.space ?? where.space;
   const target = useMemo<MapTarget>(() => ({ space, info: mapInfo }), [space, mapInfo]);
   const mapKey = mapInfo?.path ?? "space:" + space;
+  /** The `mapKey` a place to go would have. */
+  const keyOf = (w: { space: string; mapPath?: string }) => w.mapPath ?? firstMapOf(w.space) ?? "space:" + w.space;
   const goSpace = useCallback((s: string) => setWhere({ space: s, mapPath: firstMapOf(s) }), [firstMapOf]);
   /** Open a board note in a Graph panel: the one already showing it, or a new one (RELATIONS.md §5). */
   const openBoard = useCallback((path: string) => {
@@ -116,9 +123,9 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   // named layouts (§7): the built-ins, the user's own, and the one this vault chose last
   const sayLayout = useCallback((text: string, kind: "info" | "error" = "info") => setStatus({ text, kind }), [setStatus]);
   const layouts = useLayouts(info.root, dockApi, closedPlaces, sayLayout);
-  const { library, chosen, setChosen, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout } = layouts;
-  /** The current arrangement differs from the layout last chosen: its name shows an asterisk. */
-  const layoutModified = !!chosen && !!dock.key && dock.key !== chosen.key;
+  const { library, chosen, setChosen, applyWorkspace, applyLayout, saveLayout, updateLayout, renameLayout, deleteLayout, exportLayout, importLayout } = layouts;
+  /** The current arrangement differs from the layout last chosen: its name says "(changed)". */
+  const layoutModified = !!chosen && !!dock.key && !sameArrangement(dock.key, chosen.key);
   // the last of Map and Timeline to be focused: what Ctrl+Shift+E goes back to, and what the player window shows
   const lastMain = useRef<"map" | "timeline">("map");
   const activeKind = dock.active ? kindOf(dock.active) : null;
@@ -151,16 +158,28 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const timelineCursor = sync.timeline === "main" ? cursors.main : cursors.timeline;
   const setMapCursor = useCallback((t: Cursor) => setCursors((c) => (sync.map === "main" ? { ...c, main: t } : { ...c, map: t })), [sync.map]);
   const setTimelineCursor = useCallback((t: Cursor) => setCursors((c) => (sync.timeline === "main" ? { ...c, main: t } : { ...c, timeline: t })), [sync.timeline]);
+  /** The date was changed by something other than the time bar: what happened, and the way back. Shown while the map is at `at`. */
+  const [dateNote, setDateNote] = useState<{ at: Cursor; text: string; to: Cursor; label: string } | null>(null);
+  const dateText = (c: Cursor) => (c === null ? "all time" : vault.calendars.format(Math.floor(c)));
+  /** The map being gone to (for a battle, or back from one) that shouldn't bring its own date. */
+  const keepDate = useRef<string | null>(null);
   // a map note with a `date` opens at that date
   const lastMap = useRef(mapKey);
   useEffect(() => {
     if (lastMap.current === mapKey) return;
     lastMap.current = mapKey;
+    const keep = keepDate.current === mapKey;
+    keepDate.current = null;
     const c = mapStartCursor(vault, mapInfo?.date);
-    if (c !== undefined) setMapCursor(c);
+    if (c === undefined || keep || c === mapCursor) return;
+    setMapCursor(c);
+    setDateNote({ at: c, text: `Now showing ${dateText(c)}, the date of this map.`, to: mapCursor, label: `Back to ${dateText(mapCursor)}` });
   }, [mapKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const [selected, setSelected] = useState<string | null>(null);
+  /** The notes opened lately, the latest first, for the quick switcher. */
+  const recentNotes = useCallback(() => store.get<string[]>(`wb.recent:${info.root}`, []), [info.root]);
+  useEffect(() => { if (selected) store.set(`wb.recent:${info.root}`, [selected, ...recentNotes().filter((p) => p !== selected)].slice(0, 30)); }, [selected, info.root, recentNotes]);
   const [filter, setFilter] = useState<FilterState>(() => ({ ...EMPTY_FILTER, ...store.get(`wb.filter:${info.root}`, {}) }));
   useEffect(() => store.set(`wb.filter:${info.root}`, filter), [filter, info.root]);
   const [links, setLinks] = useState<LinkSettings>(() => ({ ...DEFAULT_LINKS, ...store.get(`wb.links:${info.root}`, {}) }));
@@ -240,22 +259,29 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   }, [reveal]);
   const [exportOpen, setExportOpen] = useState(false);
   // the battle view: a history note's scenario on its map; where to go back to afterwards
-  const [battle, setBattle] = useState<{ path: string; atWorld?: number; ret: { space: string; mapPath?: string }; nonce: number } | null>(null);
+  const [battle, setBattle] = useState<{ path: string; atWorld?: number; ret: { space: string; mapPath?: string; day: Cursor }; nonce: number } | null>(null);
   const openBattle = useCallback((path: string, atWorld?: number) => {
     const n = vault.get(path);
     if (!n) return;
     const sp = vault.scenarioFor(n)?.space;
-    setBattle((b) => ({ path, atWorld, ret: b?.ret ?? where, nonce: Date.now() }));
-    if (sp && vault.spaceDef(sp)) setWhere({ space: sp, mapPath: firstMapOf(sp) });
+    setBattle((b) => ({ path, atWorld, ret: b?.ret ?? { ...where, day: mapCursor }, nonce: Date.now() }));
+    // the battle's own clock sets the date from here
+    if (sp && vault.spaceDef(sp)) { const mapPath = firstMapOf(sp); keepDate.current = keyOf({ space: sp, mapPath }); setWhere({ space: sp, mapPath }); }
     setSelected(path);
-  }, [vault, where, firstMapOf]);
+    if (!battle) setStatus({ text: `The date follows the battle. Closing it goes back to ${dateText(mapCursor)}.`, kind: "info" });
+  }, [vault, where, firstMapOf, mapCursor, battle]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /** Close it and go back to the map and date from before; `worldEnd` is the day the battle was at, offered as the way there. */
   const closeBattle = useCallback((worldEnd?: number) => {
     if (!battle) return;
-    setWhere(battle.ret);
-    if (worldEnd !== undefined) setMapCursor(Math.floor(worldEnd));
+    const { day, ...to } = battle.ret, end = worldEnd === undefined ? undefined : Math.floor(worldEnd);
+    keepDate.current = keyOf(to);
+    setWhere(to);
+    setMapCursor(day);
+    setDateNote(end === undefined || end === day ? null : { at: day, text: `Back at ${dateText(day)}, as before the battle.`, to: end, label: `Go to ${dateText(end)}` });
     setBattle(null);
-  }, [battle, setMapCursor]);
-  useEffect(() => { if (battle && !vault.get(battle.path)) setBattle(null); }, [vault, version, battle]);
+    setStatus(null);
+  }, [battle, setMapCursor]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (battle && !vault.get(battle.path)) closeBattle(); }, [vault, version, battle]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the battle's playhead and the map's view, for a player window that follows this one
   const [battleT, setBattleT] = useState(0);
   const battleTRef = useRef({ t: 0, timer: 0 as unknown as ReturnType<typeof setTimeout> | 0 });
@@ -347,6 +373,12 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const queryError = compiled.ok ? null : `Filter not applied: ${compiled.error}`;
   const shownNow = useMemo(() => vault.placedAt(space, mapCursor), [vault, version, space, mapCursor]);
   const shownCount = useMemo(() => shownNow.filter(({ n }) => !layers.hidden.has(n.type) && (!match || match(n))).length, [shownNow, layers, match]);
+  /** How many places there now aren't drawn, and what hides them. */
+  const hiddenBy = useMemo(() => {
+    const byLayer = shownNow.filter(({ n }) => layers.hidden.has(n.type)).length;
+    const byFilter = filter.mode === "hide" && match ? shownNow.filter(({ n }) => !layers.hidden.has(n.type) && !match(n)).length : 0;
+    return { count: byLayer + byFilter, by: [byFilter && "the filter", byLayer && "the layers"].filter(Boolean).join(" and ") };
+  }, [shownNow, layers, match, filter.mode]);
   const allTypes = useMemo(() => [...new Set([...vault.schemas.types(), ...[...vault.notes.values()].map((n) => n.type)])].sort(), [vault, version]);
 
   const run = useCallback(async (label: string, ms: Mutation[]) => {
@@ -398,6 +430,8 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     if (n && vault.placeOn(n, space, mapCursor)?.echo) return;   // it shows through on this map too
     if (n?.place && n.place.space !== space) goSpace(n.place.space);
   }, [vault, space, goSpace, textShown, dock.visible, textPrefs.follow, mapCursor]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /** Make the note a broken link asks for: its name, and the type and folder the notes that link to it suggest. */
+  const createMissing = useCallback((target: string) => setNewNote(missingRequest(vault, target)), [vault]);
   /** "Show on map": the map a note is on (or the place given, such as a portal's other end), with it in the middle. */
   const showOnMap = useCallback((path: string, at?: Place) => {
     const n = vault.get(path), to = at ?? (n && (vault.placeOn(n, space, mapCursor) ?? vault.time.placeAt(n, mapCursor)));
@@ -468,8 +502,21 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   }, [vault]);
 
   const title = (path: string) => vault.get(path)?.title ?? path;
-  const onMove = useCallback((path: string, x: number, y: number, key: string) =>
-    run(`Move ${title(path)}${key !== "coords" ? ` (${key})` : ""}`, [{ kind: "setProperty", path, key, value: [x, y] }]), [run]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /** The last move on the map: said over it for a while, with an Undo. */
+  const [moved, setMoved] = useState<{ label: string; text: string } | null>(null);
+  useEffect(() => { if (!moved) return; const t = setTimeout(() => setMoved(null), 10000); return () => clearTimeout(t); }, [moved]);
+  const onMove = useCallback(async (path: string, x: number, y: number, key: string) => {
+    const label = `Move ${title(path)}${key !== "coords" ? ` (${key})` : ""}`, n = vault.get(path), was = n?.data[key];
+    const from = Array.isArray(was) && typeof was[0] === "number" && typeof was[1] === "number" ? was : null;
+    const units = vault.spaceDef(n?.place?.space ?? vault.defaultSpace).units ?? "units";
+    const ok = await run(label, [{ kind: "setProperty", path, key, value: [x, y] }]);
+    if (ok) {
+      const d = from ? Math.hypot(x - from[0], y - from[1]) : 0;
+      setSelected(path);   // attention stays on what moved
+      setMoved({ label, text: `Moved ${title(path)}${d ? ` ${d >= 10 ? Math.round(d) : Math.round(d * 10) / 10} ${units}` : ""}` });
+    }
+    return ok;
+  }, [run, vault]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const onPlace = useCallback((path: string, sp: string, x: number, y: number) => {
     const n = vault.get(path);
@@ -490,7 +537,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   }, [vault, setStatus]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /** New note: the type's template (if any) plus type, space, coords and any dates from the timeline. */
-  const create = async (path: string, name: string, type: string, req: NewNoteRequest = newNote!) => {
+  const create = async (path: string, name: string, type: string, req: NewNoteRequest = newNote!, newType = false) => {
     const props: Record<string, unknown> = { type, ...req.props };
     if (vault.schemas.isA(type, "map")) {
       // a map is its own space with a frame for its image; it isn't a pin where the click was
@@ -514,7 +561,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     }
     setNewNote(null);
     if (req.stay) lastLinkType.current = type;
-    const ok = await run(`Create ${name}`, [{ kind: "create", path, text: newNoteText(props, body) }]);
+    const ok = await run(`Create ${name}`, [...(newType ? newTypeMutations(vault, type) : []), { kind: "create", path, text: newNoteText(props, body) }]);
     if (ok && !req.stay) setSelected(path);
     req.onDone?.();
   };
@@ -599,15 +646,79 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     if (await run(`Delete ${title(path)}`, [{ kind: "trash", path }])) setSelected(null);
   };
 
+  // ---- renaming and moving notes: links to them follow, and so does everything here that shows them
+  const relocate = useCallback(async (from: string, to: string): Promise<boolean> => {
+    if (previewing || from === to) return from === to;
+    const fail = (text: string) => { setStatus({ text, kind: "error" }); return false; };
+    if (!(await flushEdits())) return fail("Nothing was renamed or moved: some text couldn't be saved first. Choose which version of it to keep.");
+    const was = vault.get(from)?.title ?? from, r = moveNote(vault, from, to);
+    if (typeof r === "string") return fail(r);
+    const name = to.split("/").pop()!.replace(/\.md$/i, ""), folder = to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "the top folder";
+    const label = name === was ? `Move ${was} to ${folder}` : `Rename ${was} to ${name}`;
+    const a = await vault.apply(label, r.mutations, { from, to });
+    if (!a.ok) return fail(a.error);
+    const players = r.secrecy === "hidden" ? ". Players can't see it there" : r.secrecy === "shown" ? ". It left a secret folder, so players can see it now" : "";
+    setStatus({ text: `${label}${r.linked ? `: links updated in ${r.linked} file${r.linked === 1 ? "" : "s"}` : ""}${players}`, kind: "info" });
+    return true;
+  }, [vault, previewing, setStatus]);
+  const renameNote = useCallback((path: string, name: string) => {
+    if (!name.trim()) { setStatus({ text: "Give it a name.", kind: "error" }); return Promise.resolve(false); }
+    // a slash would make it a move
+    if (/[\\/]/.test(name)) { setStatus({ text: "Names can't contain \\ / : * ? \" < > | # ^ [ ]", kind: "error" }); return Promise.resolve(false); }
+    return relocate(path, renamedPath(path, name));
+  }, [relocate, setStatus]);
+  const moveNoteTo = useCallback((path: string, folder: string) => relocate(path, movedPath(path, folder)), [relocate]);
+  const follow = (from: string, to: string) => {
+    const f = <T,>(x: T): T | string => (x === from ? to : x), title = (x: string) => x.split("/").pop()!.replace(/\.md$/i, "");
+    const shownLayers = store.get<unknown>(layersKey(info.root, from), null);
+    if (shownLayers) store.set(layersKey(info.root, to), shownLayers);
+    if (lastMap.current === from) lastMap.current = to;   // the same map: its date isn't applied again
+    store.set(`wb.recent:${info.root}`, recentNotes().map((x) => (x === from ? to : x)));
+    movePlace(from, to);
+    tabs.moved(from, to);
+    setSelected((x) => f(x));
+    setWhere((x) => (x.mapPath === from ? { ...x, mapPath: to } : x));
+    updatePanes((o) => (o.panes.some((x) => x.mapPath === from) ? { ...o, panes: o.panes.map((x) => (x.mapPath === from ? { ...x, mapPath: to } : x)) } : o));
+    if (ranges.includes(from)) setRanges(ranges.map(f));
+    setBattle((b) => b && { ...b, path: f(b.path), ret: { ...b.ret, mapPath: f(b.ret.mapPath) } });
+    setTool((t) => ("path" in t && t.path === from ? { ...t, path: to } as Tool : t));
+    setActiveFeature((x) => f(x));
+    setLocked((x) => (x.has(from) ? new Set([...x].map(f)) : x));
+    setGhost((x) => x && { ...x, path: f(x.path) });
+    setPickWhere((x) => x && { ...x, path: f(x.path) });
+    // panels opened on the note: a locked Inspector, a board, a language, relations around it
+    const names = new Map([[from, to], [`[[${title(from)}]]`, `[[${title(to)}]]`], [`[[${from.replace(/\.md$/i, "")}]]`, `[[${to.replace(/\.md$/i, "")}]]`]]);
+    const deep = (v: unknown): unknown => typeof v === "string" ? names.get(v) ?? v : Array.isArray(v) ? v.map(deep)
+      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
+    for (const p of dockApi.current?.panels ?? []) {
+      const next = deep(p.params ?? {});
+      if (JSON.stringify(next) !== JSON.stringify(p.params ?? {})) p.api.updateParameters(next as Record<string, unknown>);
+    }
+  };
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  // in one render with the vault's change, so nothing sees the note as gone in between
+  useEffect(() => gm.subscribe((c) => { const m = c.moved; if (m) flushSync(() => followRef.current(m.from, m.to)); }), [gm]);
+
   const lensLbl = useMemo(() => lensLabel(gm, players.lens), [gm, gmVersion, players.lens]);   // eslint-disable-line react-hooks/exhaustive-deps
   const currentView: PlayerViewState = {
     mode: battle ? "battle" : lastBoard.current ? "board" : lastMain.current === "timeline" ? "timeline" : "map", space, mapPath: mapInfo?.path, center: viewport?.center, zoom: viewport?.zoom,
     cursor: !lastBoard.current && lastMain.current === "timeline" ? timelineCursor : mapCursor, battle: battle ? { path: battle.path, T: battleT } : undefined, controls: players.controls, lensLabel: lensLbl,
     board: lastBoard.current ?? undefined,
   };
+  viewNow.current = currentView;
   const [sentView, setSentView] = useState<PlayerViewState | null>(null);
   useEffect(() => { if (!players.follow) setSentView(currentView); }, [players.follow]);   // eslint-disable-line react-hooks/exhaustive-deps
   const link = usePlayerLink(gm, gmVersion, players.lens, players.follow ? currentView : { ...(sentView ?? currentView), controls: players.controls, lensLabel: lensLbl });
+
+  const connected = link.connected;
+  const holdRef = useRef(() => {});
+  holdRef.current = () => { if (connected) setPlayers({ ...players, follow: !players.follow }); };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (connected && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "h" && !e.repeat) { e.preventDefault(); holdRef.current(); } };
+    winOn("keydown", onKey);
+    return () => winOff("keydown", onKey);
+  }, [connected]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- panes: what each one shows, the links between them, and the focused one (the tools' UI is there)
   const mapsShown = shown("map");
@@ -672,16 +783,33 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const inspecting = !!inspect && tool.kind === "inspect" && paneInfos.some((x) => x.space === inspect.space);
   const context = inspecting ? "locality" : editMode && !previewing && (editPanel === "features" || !selected) ? "features" : textShown ? "outline" : "inspector";
   const prevContext = useRef(context);
+  const bringIn = (kind: "features" | "locality") => {
+    if (dockApi.current && !dockApi.current.getPanel(kind)) broughtIn.current.add(kind);
+    reveal(kind);
+  };
   useEffect(() => {
     const prev = prevContext.current;
     prevContext.current = context;
     const api = dockApi.current;
     if (prev === context || !api) return;
-    if (context === "locality" || context === "features") reveal(context);
+    if (context === "locality" || context === "features") bringIn(context);
     else if (context === "outline") { if (api.getPanel("outline")) reveal("outline"); }
     // back from a tool or edit mode: the Inspector, if the panel it was showing is in front
     else if (shown(prev) || prev === "outline") reveal("inspector");
   }, [context]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Map features and Locality come with their tool: opened by it, they go when it's put away (one the user opened stays)
+  const broughtIn = useRef(new Set<string>());
+  useEffect(() => {
+    const api = dockApi.current;
+    if (!api) return;
+    for (const [kind, on] of [["features", editMode && !previewing], ["locality", inspecting]] as const) {
+      if (on || !broughtIn.current.delete(kind)) continue;
+      const p = api.getPanel(kind);
+      if (p && p.group.panels.length > 1) { rememberPlace(p, closedPlaces.current); p.api.close(); }
+    }
+  }, [editMode, previewing, inspecting]);
+  // choosing a layout while editing or inspecting: the tool's panel is still needed
+  useEffect(() => { if (context === "features" || context === "locality") bringIn(context); }, [chosen]);   // eslint-disable-line react-hooks/exhaustive-deps
   // selecting a note reveals the Inspector when nothing shows the note
   useEffect(() => {
     if (selected && context === "inspector" && !shown("inspector") && !shown("outline")) reveal("inspector");
@@ -701,7 +829,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const configErrors = [...vault.config.errors.map((e) => (e.startsWith("config.yaml") ? e : `config.yaml: ${e}`)), ...vault.relationErrors(), ...(previewing ? [] : ruleErrors(vault)), ...(previewing ? [] : planeSpaceErrors(vault))];
 
   return {
-    envLayer, setEnvLayer, environmentEditor, setEnvironmentEditor, langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+    dateNote, setDateNote, hiddenBy, recentNotes, createMissing, broughtIn, updateLayout, moved, setMoved, envLayer, setEnvLayer, environmentEditor, setEnvironmentEditor, langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, renameNote, moveNoteTo, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
   };
 }
 

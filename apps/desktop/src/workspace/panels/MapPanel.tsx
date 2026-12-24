@@ -2,7 +2,7 @@
 // the editor overlays and the map's time bar. A second Map panel shows one of the map's extra panes
 // (side by side, stacked, grid are docking now: DOCKING.md §9); overlay and inset stay inside the first.
 import { placeLabel, spaceGroups, type Cursor, type NoteRecord, type Vault } from "@worldbuilder/core";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlignMenu, LAYOUTS, MAIN, OverlayBlend, PaneHeader, type PaneInfo, type PaneLayout, type PaneState, compareDates, othersOf, parentPaneOf, withLayout } from "../../MapPanes.tsx";
 import { LayersPanel, LinksPanel, RangesPanel } from "../../LayersPanel.tsx";
 import { RelationsLayer, RelationsPanel } from "../../relations/RelationsLayer.tsx";
@@ -19,7 +19,7 @@ import { rangeColor } from "../../LayersPanel.tsx";
 import { paneIdOf } from "../dock.ts";
 import type { PanelProps } from "../panels.ts";
 import { rewrite } from "../../editor/checks.ts";
-import { loadLayers } from "../prefs.ts";
+import { loadLayers, store } from "../prefs.ts";
 import { useWs } from "../store.ts";
 
 /** One of the map's extra panes: in its own Map panel (`docked`), or drawn over the main map (overlay, inset). */
@@ -30,7 +30,7 @@ function useLabels(vault: Vault, version: number, s: LanguagesLayerState): ((n: 
 }
 
 const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docked?: boolean }) {
-  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, envLayer, setEnvLayer, langLayer, setLangLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
+  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, envLayer, setEnvLayer, langLayer, setLangLayer, renameNote, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
   const alignFor = (me: PaneInfo) => {
     const parent = parentPaneOf(vault, paneInfos, me);
     if (!parent || previewing) return null;
@@ -84,7 +84,7 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
           <MapView labelOf={labelOf} vault={vault} version={version} target={targetOf(x)} selected={selected} match={match} filterMode={filter.mode} layers={lyr} links={plainLinks} focus={null}
             cursor={x.cursor} windowDays={windowDays} onSelect={openNote} onMove={onMove} onCreateAt={(sp, cx, cy) => setNewNote({ space: sp, x: cx, y: cy })}
             onDrill={(sp) => updatePane({ ...ps, space: sp, mapPath: firstMapOf(sp) })} onPlace={onPlace}
-            onReady={(h) => setPaneHandle(ps.id, h)} toolActive={toolP.kind !== "none"} markersInert={toolP.kind === "inspect"} />
+            onReady={(h) => setPaneHandle(ps.id, h)} canMove={editMode && !previewing && !ps.locked} toolActive={toolP.kind !== "none"} markersInert={toolP.kind === "inspect"} />
           <MapEditor keys={mapKeys} sketch={sketchSel} vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} info={x.info} cursor={x.cursor} match={match} filterMode={filter.mode}
             layers={lyr} selected={selected} onSelect={(pth) => (pth ? openNote(pth) : setSelected(null))} run={run} tool={toolP} setTool={ps.locked ? () => {} : setToolMode}
             viewOnly={previewing} inspectOnly={previewing} editMode={editMode && !ps.locked} onEditMode={previewing || ps.locked ? undefined : setEditMode}
@@ -92,7 +92,7 @@ const ExtraPane = memo(function ExtraPane({ ps, docked }: { ps: PaneState; docke
             locked={locked} ghost={ghost} active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
             pin={inspect} highlight={highlight} onShowField={showField} onInspect={(q) => setInspect(q ? { space: x.space, ...q } : null)}
             ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
-            onStatus={paneStatus} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length}
+            onRename={renameNote} onStatus={paneStatus} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length}
             paneId={ps.id} focused={isFocused && !floating} paneLocked={ps.locked} others={othersOf(vault, paneInfos, ps.id)} />
           {envLayer.on && !floating && <EnvironmentLayer vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} cursor={x.cursor} state={envLayer} onChange={setEnvLayer} />}
           {langLayer.on && !floating && <LanguagesLayer vault={vault} version={version} handle={paneHandles.get(ps.id) ?? null} space={x.space} cursor={x.cursor} state={langLayer} onChange={setLangLayer} onOpenPane={() => reveal("languages", { focus: true })} />}
@@ -121,8 +121,30 @@ function MapPanePanel({ paneId, setTitle }: { paneId: string; setTitle: (t: stri
 /** The map's own bar (UX review §1.1): what only the map uses, so it's in the Map panel, not the top bar. */
 const MapBar = memo(function MapBar() {
   const { allMaps, battle, chain, goMap, goSpace, layers, layout, links, mapCursor, mapInfo, panes, ranges, relLayer, envLayer, setEnvLayer, langLayer, setLangLayer, setEnvironmentEditor, previewing, setExportOpen, setLayers, setLinks, setRelLayer, setPanes, setRanges, setWhere, space, spaces, typeCounts, vault, version } = useWs();
+  // what doesn't fit on one row waits under More
+  const items = useRef<HTMLDivElement>(null);
+  const [open, setOpenRaw] = useState(() => store.get("wb.mapBarOpen", false));
+  const setOpen = (x: boolean) => { setOpenRaw(x); store.set("wb.mapBarOpen", x); };
+  const [over, setOver] = useState(false);
+  const measure = useRef(() => {});
+  measure.current = () => {
+    const el = items.current;
+    if (!el) return;
+    const kids = [...el.children] as HTMLElement[], top = kids[0].offsetTop;
+    const below = kids.map((k) => k.offsetTop > top + 16);
+    // the hidden rows can't be reached with Tab either
+    kids.forEach((k, i) => { k.inert = !open && below[i]; });
+    setOver(below.some(Boolean));
+  };
+  useLayoutEffect(() => measure.current());
+  useEffect(() => {
+    const ro = new ResizeObserver(() => measure.current());
+    ro.observe(items.current!);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className="map-bar" data-testid="map-bar">
+    <div className={"map-bar" + (open ? " open" : "")} data-testid="map-bar">
+      <div className="map-bar-items" ref={items}>
       <label className="space-select">Map
         <select value={mapInfo ? mapInfo.path : "space:" + space} aria-label="Map"
           onChange={(e) => { const v = e.target.value; if (v.startsWith("space:")) setWhere({ space: v.slice(6) }); else goMap(v); }}>
@@ -137,8 +159,8 @@ const MapBar = memo(function MapBar() {
           })}
         </select>
       </label>
-      <nav className="crumbs" aria-label="Map breadcrumb">
-        {chain.map((s, i) => {
+      {(chain.length > 1 || vault.childSpaces(space).length > 0) && <nav className="crumbs" aria-label="Map breadcrumb">
+        {chain.length > 1 && chain.map((s, i) => {
           const last = i === chain.length - 1;
           const label = last ? (mapInfo?.title ?? s) : (vault.maps(s)[0]?.title ?? s);
           return (
@@ -154,7 +176,7 @@ const MapBar = memo(function MapBar() {
             {vault.childSpaces(space).map((c) => <option key={c.name} value={c.name}>{vault.maps(c.name)[0]?.title ?? c.name}</option>)}
           </select>
         )}
-      </nav>
+      </nav>}
       <div className="spacer" />
       <label className="chip panes-control" title="Show several maps at once: side by side, stacked or a grid open more Map panels; an overlay or an inset draws inside this one">Panes
         <select value={layout} aria-label="Panes layout" data-testid="panes-layout" onChange={(e) => {
@@ -173,6 +195,9 @@ const MapBar = memo(function MapBar() {
       <EnvironmentControl vault={vault} version={version} state={envLayer} onChange={setEnvLayer} onEdit={previewing ? undefined : () => setEnvironmentEditor(true)} />
       <LanguagesControl vault={vault} version={version} cursor={mapCursor} state={langLayer} onChange={setLangLayer} />
       {mapInfo && !battle && <button className="chip" onClick={() => setExportOpen(true)} title="Save this map as SVG or PNG, for the GM or for players" data-testid="export-map">Export map</button>}
+      </div>
+      {(over || open) && <button className={"chip map-bar-more" + (open ? " active" : "")} aria-expanded={open} onClick={() => setOpen(!open)} data-testid="map-bar-more"
+        title={open ? "Back to one row" : "Show the controls that don't fit on this row"}>{open ? "Less ▴" : "More ▾"}</button>}
     </div>
   );
 });
@@ -184,7 +209,7 @@ export const MapPanel = memo(function MapPanel({ id, setTitle }: PanelProps) {
 
 /** The first Map panel: the main map, with an overlay or inset pane over it. */
 const MainMap = memo(function MainMap() {
-  const { mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, envLayer, setEnvLayer, langLayer, setLangLayer, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
+  const { dateNote, setDateNote, moved, setMoved, undo, mapKeys, activeFeature, allMaps, closePane, diff, diffs, editCursor, editMode, editPin, extras, filter, firstMapOf, flash, floating, focus, focusPane, focusedId, footprint, ghost, goSpace, highlight, hinterland, historyCount, info, inspect, layers, layout, link, links, locked, mapCursor, mapHandle, mapInfo, match, onMove, onPlace, openBattle, openNote, paneHandles, paneInfos, paneStatus, panes, previewing, ranges, regionIssues, relLayer, envLayer, setEnvLayer, langLayer, setLangLayer, renameNote, reveal, rewriteAt, run, selected, setActiveFeature, setChecksOpen, setEditMode, setEditPin, setFootprint, setHinterland, setInspect, setMapCursor, setMapHandle, setNewNote, setPaneHandle, setPanes, setSelected, setStatus, setSync, setTool, setToolMode, setWindowDays, shapeList, showMismatch, sketchSel, space, spaces, status, sync, target, title, tool, updatePane, vault, version, windowDays } = useWs();
   const alignFor = (me: PaneInfo) => {
     const parent = parentPaneOf(vault, paneInfos, me);
     if (!parent || previewing) return null;
@@ -235,7 +260,7 @@ const MainMap = memo(function MainMap() {
         <MapView labelOf={labelOf} vault={vault} version={version} target={target} selected={selected} match={match} filterMode={filter.mode} layers={layers} links={plainLinks} focus={focus}
           cursor={mapCursor} windowDays={windowDays}
           onSelect={openNote} onMove={onMove} onCreateAt={(s, x, y) => setNewNote({ space: s, x, y })} onDrill={goSpace} onPlace={onPlace}
-          onReady={setMapHandle} toolActive={!panes.mainLocked && tool.kind !== "none"} markersInert={!panes.mainLocked && tool.kind === "inspect"} />
+          onReady={setMapHandle} canMove={editMode && !previewing && !(panes.mainLocked && extras.length > 0)} toolActive={!panes.mainLocked && tool.kind !== "none"} markersInert={!panes.mainLocked && tool.kind === "inspect"} />
         <MapEditor keys={mapKeys} sketch={sketchSel} vault={vault} version={version} handle={mapHandle} space={space} info={mapInfo} cursor={mapCursor} match={match} filterMode={filter.mode}
           layers={layers} selected={selected} onSelect={(p) => (p ? openNote(p) : setSelected(null))} run={run} tool={panes.mainLocked && extras.length ? noTool : tool} setTool={setToolMode} viewOnly={previewing} inspectOnly={previewing}
           paneId={MAIN} focused={focusedId === MAIN} paneLocked={panes.mainLocked && extras.length > 0} others={othersOf(vault, paneInfos, MAIN)}
@@ -244,7 +269,7 @@ const MainMap = memo(function MainMap() {
           active={activeFeature && (activeFeature === SKETCH_ACTIVE || vault.get(activeFeature)) ? activeFeature : null} onActive={setActiveFeature}
           pin={inspect} highlight={highlight} onShowField={showField} onInspect={(x) => setInspect(x ? { space, ...x } : null)}
           ranges={ranges.filter((r) => vault.get(r)).map((path, i) => ({ path, color: rangeColor(i) }))}
-          onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash}
+          onRename={renameNote} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} onChecks={() => setChecksOpen(true)} checks={regionIssues.length + historyCount + shapeList.length} flash={flash}
           extraTools={!previewing && <button className={hinterland.on ? "on" : ""} aria-pressed={hinterland.on} data-testid="tool-hinterland"
             title="Hinterland: the farmland, pasture and woodland a settlement needs, as rings on the map; click anywhere to try a town there"
             onClick={() => setHinterland({ ...hinterland, on: !hinterland.on, probe: null, fit: hinterland.on ? undefined : Date.now() })}>🌾 Hinterland</button>} />
@@ -255,7 +280,9 @@ const MainMap = memo(function MainMap() {
         <InlinePlayback vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} player={previewing} onOpenBattle={openBattle} />
         {!previewing && <HinterlandOverlay vault={vault} version={version} handle={mapHandle} space={space} cursor={mapCursor} selected={selected} state={hinterland} onState={setHinterland}
           toolActive={editMode || tool.kind !== "none"} onSelect={openNote} onNewNote={(r) => setNewNote(r)} onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} />}
-        <div className="map-hint" hidden={tool.kind !== "none" || extras.length > 0}>E to edit · I to inspect a point · Drag to move · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it · Ctrl+Alt+drag moves a map-art layer (with Shift: the map's image; from a corner: scales it)</div>
+        <div className="map-hint" hidden={tool.kind !== "none" || extras.length > 0}>E to edit and move places · I to inspect a point · Drag to pan · Right-click to add · Double-click a ringed place to open its map · Drag a note from the list to place it · Ctrl+Alt+drag moves a map-art layer (with Shift: the map's image; from a corner: scales it)</div>
+        {dateNote && dateNote.at === mapCursor && !moved && <div className="map-moved" role="status" data-testid="date-note">{dateNote.text} <button onClick={() => { setMapCursor(dateNote.to); setDateNote(null); }}>{dateNote.label}</button><button className="icon" title="Dismiss" onClick={() => setDateNote(null)}>×</button></div>}
+        {moved && vault.undoLabel() === moved.label && <div className="map-moved" role="status" data-testid="map-moved">{moved.text} <button onClick={() => { setMoved(null); void undo(); }}>Undo</button><button className="icon" title="Dismiss" onClick={() => setMoved(null)}>×</button></div>}
         {floating && extras[0] && <ExtraPane ps={extras[0]} />}
       </div>
       </div>

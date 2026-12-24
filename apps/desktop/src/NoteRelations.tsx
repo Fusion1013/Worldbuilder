@@ -12,7 +12,14 @@ export function relationsOf(vault: Vault, note: NoteRecord, cursor: Cursor): Rel
   return vault.relationGraph(cursor).of(note.path).filter((r) => r.rel.category !== "link");
 }
 
-export function NoteRelations({ vault, note, cursor, onOpen, onShow }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpen: (path: string) => void; onShow?: (path: string) => void }) {
+/** A link to a note that doesn't exist: a button that makes the note, where notes can be made. */
+export function MissingLink({ target, onCreate, children }: { target: string; onCreate?: (target: string) => void; children?: React.ReactNode }) {
+  return onCreate
+    ? <button className="link unresolved" onClick={() => onCreate(target)} title={`There's no note called "${target}" yet. Click to create it.`} data-testid="create-missing"><span aria-hidden>+ </span>{children ?? target}</button>
+    : <span className="link unresolved" title="No note with this name yet">{children ?? target}</span>;
+}
+
+export function NoteRelations({ vault, note, cursor, onOpen, onCreate, onShow }: { vault: Vault; note: NoteRecord; cursor: Cursor; onOpen: (path: string) => void; onCreate?: (target: string) => void; onShow?: (path: string) => void }) {
   const g = vault.relationGraph(cursor);
   const views = relationsOf(vault, note, cursor);
   const cats = [...vault.relations.categories.values()];
@@ -33,7 +40,7 @@ export function NoteRelations({ vault, note, cursor, onOpen, onShow }: { vault: 
     const stated = [...g.edges, ...g.claims].filter((e) => e.sources.some((x) => x.kind === "note" && x.path === note.path));
     const end = (id: string) => {
       const n = g.nodes.get(id)!;
-      return n.path ? <button className="link" onClick={() => onOpen(n.path!)}>{n.title}</button> : <span className={"link unresolved" + (n.placeholder ? " placeholder" : "")}>{n.title}</span>;
+      return n.path ? <button className="link" onClick={() => onOpen(n.path!)}>{n.title}</button> : n.placeholder ? <span className="link unresolved placeholder">{n.title}</span> : <MissingLink target={n.title} onCreate={onCreate} />;
     };
     return (
       <section className="note-time note-relations" data-testid="note-relations">
@@ -75,7 +82,8 @@ export function NoteRelations({ vault, note, cursor, onOpen, onShow }: { vault: 
                   <span className="rel">{v.backwards ? "← " : ""}{v.label}</span>
                   {o.path
                     ? <button className="link" onClick={() => onOpen(o.path!)}>{o.title}</button>
-                    : <span className={"link unresolved" + (o.placeholder ? " placeholder" : "")} title={o.placeholder ? `No note yet: written as text in ${vault.get(o.owner!)?.title ?? o.owner}` : "No note with this name yet"}>{o.title}</span>}
+                    : o.placeholder ? <span className="link unresolved placeholder" title={`No note yet: written as text in ${vault.get(o.owner!)?.title ?? o.owner}`}>{o.title}</span>
+                    : <MissingLink target={o.title} onCreate={onCreate} />}
                   {childOrder && <span className="muted">{childOrder}</span>}
                   {r.variant && <span className="muted">{r.variant}</span>}
                   {r.reasons.length > 0 && <span className="muted">{r.reasons.join(", ")}</span>}

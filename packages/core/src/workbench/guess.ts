@@ -3,6 +3,8 @@ import { splitNote } from "../frontmatter.ts";
 import { headingsOf } from "../linking.ts";
 import type { VaultPath } from "../types.ts";
 import type { Vault } from "../vault.ts";
+import type { Mutation } from "../mutations.ts";
+import { TYPES_FOLDER, writeSchemaText } from "../schema.ts";
 import { inWorkbench } from "./settings.ts";
 import type { Wanted } from "./wanted.ts";
 
@@ -64,7 +66,8 @@ function guessType(vault: Vault, w: Wanted): { type?: string; sure: boolean } {
 
 /**
  * The folder a new note of a type would go in: one that holds notes of that type already, the closest
- * to the notes it is mentioned in, then the fullest. A GM-only folder only when `secret`.
+ * to the notes it is mentioned in, then the fullest with what is in the folders below it (so a character with
+ * nothing near goes in People, not in the biggest family's folder). A GM-only folder only when `secret`.
  */
 export function folderFor(vault: Vault, type: string, near: VaultPath[] = [], secret = false): string {
   const folders = new Map<string, number>();
@@ -75,7 +78,25 @@ export function folderFor(vault: Vault, type: string, near: VaultPath[] = [], se
   }
   const shared = (a: string, b: string) => { const x = a.split("/"), y = b.split("/"); let k = 0; while (k < x.length && k < y.length && x[k] && x[k] === y[k]) k++; return k; };
   const close = (f: string) => near.reduce((k, p) => k + shared(f, p.split("/").slice(0, -1).join("/")), 0);
-  return [...folders].map(([f, count]) => ({ f, count, close: close(f) })).sort((a, b) => b.close - a.close || b.count - a.count || a.f.localeCompare(b.f))[0]?.f ?? "";
+  const within = (f: string) => [...folders].reduce((k, [g, c]) => k + (g === f || f !== "" && g.startsWith(f + "/") ? c : 0), 0);
+  return [...folders].map(([f]) => ({ f, count: within(f), close: close(f) })).sort((a, b) => b.close - a.close || b.count - a.count || a.f.localeCompare(b.f))[0]?.f ?? "";
+}
+
+/**
+ * The folder the New note dialog starts with, given the open note. A plain `note` says nothing about where
+ * it belongs, so it goes beside the open one (not in a GM-only folder, unless it is secret), else in the root.
+ */
+export function folderForNew(vault: Vault, type: string, open?: VaultPath | null, secret = false): string {
+  if (type !== "note") return folderFor(vault, type, open ? [open] : [], secret);
+  const f = (open && vault.get(open)?.folder) || "";
+  return !secret && vault.config.secretFolders.some((x) => (f + "/").startsWith(x + "/")) ? "" : f;
+}
+
+/** What makes a type: its file, with its name and no fields. Nothing when it has one already. */
+export function newTypeMutations(vault: Vault, type: string): Mutation[] {
+  const path = `${TYPES_FOLDER}/${type}.yaml`;
+  if (vault.schemas.has(type) || vault.fileText(path) !== null) return [];
+  return [{ kind: "setText", path, text: writeSchemaText(null, { name: type[0].toUpperCase() + type.slice(1).replace(/-/g, " "), fields: [], marker: {}, label: {}, edit: {} }), baseText: null }];
 }
 
 /** A starting point for the New note dialog. */

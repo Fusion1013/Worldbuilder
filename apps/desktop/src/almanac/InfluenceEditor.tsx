@@ -1,5 +1,5 @@
 /** Influences (ALMANAC.md §4.6): what the sky does to the world, kept in `_worldbuilder/sky.yaml`. */
-import { useDeferredValue, useMemo, useState } from "react";
+import { useEffect, useRef, useDeferredValue, useMemo, useState } from "react";
 import { compileWhen, influencedNotes, influenceErrors, influenceMutations, nextWhen, SKY_PATH, whenChoices, type Influence, type Mutation, type Vault } from "@worldbuilder/core";
 
 interface Props {
@@ -8,9 +8,13 @@ interface Props {
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
   onClose: () => void;
   onStatus: (text: string, kind?: "error") => void;
+  /** The unsaved state, for the window around it: it asks before closing. */
+  onDraft: (d: InfluenceDraft | null) => void;
 }
 
-export function InfluenceEditor({ vault, version, run, onClose, onStatus }: Props) {
+export interface InfluenceDraft { dirty: boolean; canSave: boolean; save: () => Promise<boolean> }
+
+export function InfluenceEditor({ vault, version, run, onClose, onStatus, onDraft }: Props) {
   const saved = vault.sky.influences;
   const [draft, setDraft] = useState<Influence[]>(saved);
   const [of, setOf] = useState(saved);
@@ -21,7 +25,11 @@ export function InfluenceEditor({ vault, version, run, onClose, onStatus }: Prop
   const missing = draft.some((i) => !i.name.trim() || !i.when.trim());
   const choices = useMemo(() => whenChoices(vault), [vault, version]);
   const set = (k: number, patch: Partial<Influence>) => setDraft((d) => d.map((x, i) => (i === k ? { ...x, ...patch } : x)));
-  const save = async () => { if (await run("Edit influences", influenceMutations(vault, draft))) onStatus(`Saved ${SKY_PATH}`); };
+  const save = async () => { const ok = await run("Edit influences", influenceMutations(vault, draft)); if (ok) onStatus(`Saved ${SKY_PATH}`); return ok; };
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => onDraft({ dirty, canSave: !missing && !unread, save: () => saveRef.current() }), [dirty, missing, unread, onDraft]);
+  useEffect(() => () => onDraft(null), [onDraft]);
 
   return (
     <>

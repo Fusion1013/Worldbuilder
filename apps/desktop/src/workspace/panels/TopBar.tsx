@@ -3,7 +3,7 @@
 import { memo, useRef } from "react";
 import { FilterBar } from "../../FilterBar.tsx";
 import { HistoryMenu } from "../../HistoryMenu.tsx";
-import { PlayersMenu } from "../../player/gm.tsx";
+import { LiveBadge, PlayersMenu } from "../../player/gm.tsx";
 import { isTauri } from "../../platform.ts";
 import { useWorkspaceStore, useWs } from "../store.ts";
 import { MenuButton } from "../Menu.tsx";
@@ -29,10 +29,11 @@ export const TopBar = memo(function TopBar() {
           { label: "Import a family tree…", testid: "world-gedcom", title: previewing ? "Not while previewing as a player" : "Read a GEDCOM file from a genealogy program", disabled: previewing, onClick: () => setGedcomImport(true) },
         ]} />
         <MenuButton label="Window ▾" title="Open or bring forward any panel" testid="window-menu" items={() => windowMenu(snapshot())} />
-        <MenuButton label={<>{chosenName(chosen)}{layoutModified ? "*" : ""} ▾</>} title={"Layouts: the arrangement of the panels" + (layoutModified ? ". Changed since it was chosen (*)." : "")} testid="layout-menu"
+        <MenuButton label={<><span aria-hidden>▦</span> Layout: {chosenName(chosen)}{layoutModified ? <span className="muted"> (changed)</span> : null} ▾</>} title={"Layouts: the arrangement of the panels" + (layoutModified ? ". Changed since it was chosen: the menu can save the changes or go back." : "")} testid="layout-menu"
           items={() => layoutMenu(snapshot(), () => importRef.current?.click())} />
         <input ref={importRef} type="file" accept=".json,application/json" hidden data-testid="import-layout-file"
           onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) void importLayout(f); }} />
+        {link.connected && <LiveBadge showing={link.showing} held={!players.follow} onHold={() => setPlayers({ ...players, follow: !players.follow })} />}
         <PlayersMenu gm={gm} version={gmVersion} state={players} onChange={setPlayers} connected={link.connected} onSendView={() => setSentView(currentView)}
           onClosePlayer={link.close} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
         <button onClick={undo} disabled={!vault.canUndo()} title={vault.canUndo() ? `Undo: ${vault.undoLabel()} (Ctrl+Z)` : "Nothing to undo"}>Undo</button>

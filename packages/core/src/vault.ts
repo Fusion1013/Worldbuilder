@@ -110,10 +110,13 @@ export interface VaultChange {
   removed: VaultPath[];
   /** Config, schemas or assets changed. */
   world?: boolean;
+  /** A note was renamed or moved (or that was undone): what showed `from` can show `to`. */
+  moved?: Moved;
 }
 
 export interface FileChangeRecord { path: VaultPath; before: FileContent | null; after: FileContent | null }
-export interface UndoEntry { label: string; changes: FileChangeRecord[] }
+export interface Moved { from: VaultPath; to: VaultPath }
+export interface UndoEntry { label: string; changes: FileChangeRecord[]; moved?: Moved }
 
 export type ApplyResult = { ok: true; entry: UndoEntry } | { ok: false; error: string };
 
@@ -170,6 +173,8 @@ export class Vault {
   private queue: Promise<unknown> = Promise.resolve();      // serialises mutations and external reloads
   private stopWatching: (() => void) | null = null;
   private concurrency: number;
+  /** While a note moves, its many files' changes are gathered here and reported as one. */
+  private held: VaultChange | null = null;
   version = 0;
   lastExternalChange: { paths: VaultPath[]; at: number } | null = null;
 
@@ -277,6 +282,8 @@ export class Vault {
       }
       if (own?.has(c.hash)) { own.delete(c.hash); if (this.hashOf(path) === c.hash) continue; }
       if (this.hashOf(path) === c.hash) continue;   // touched but unchanged
+      // Varn.md renamed to varn.md: on Windows both names read the one file
+      if (this.hashOf(path) === undefined && [...this.notes.values()].some((n) => n.hash === c!.hash && n.path !== path && n.path.toLowerCase() === path.toLowerCase())) continue;
       this.setRecord(path, c);
       changed.push(path);
       world ||= isWorldFile(path);
@@ -1182,11 +1189,15 @@ export class Vault {
 
   // ---------- changes ----------
 
-  /** Apply mutations as one undoable step. Conflicting writes are replayed on the fresh file once. */
-  apply(label: string, mutations: Mutation[]): Promise<ApplyResult> {
+  /**
+   * Apply mutations as one undoable step. Conflicting writes are replayed on the fresh file once.
+   * `moved` says the step renames or moves a note (see rename.ts).
+   */
+  apply(label: string, mutations: Mutation[], moved?: Moved): Promise<ApplyResult> {
     if (this.player) return Promise.resolve({ ok: false, error: "This is the players' view: it can't be edited." });
     return this.enqueue(async () => {
       const changes: FileChangeRecord[] = [];
+      if (moved) this.held = { source: "local", changed: [], removed: [] };
       try {
         // group by path so several mutations to one file become one write
         const byPath = new Map<VaultPath, Mutation[]>();
@@ -1198,10 +1209,12 @@ export class Vault {
       } catch (e) {
         // roll back what we already wrote in this step
         if (changes.length) await this.revert(changes);
+        this.release();
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
       }
-      const entry: UndoEntry = { label, changes };
+      const entry: UndoEntry = { label, changes, ...(moved && { moved }) };
       if (changes.length) { this.undoStack.push(entry); this.redoStack = []; if (this.undoStack.length > 200) this.undoStack.shift(); }
+      this.release(moved);
       return { ok: true, entry };
     });
   }
@@ -1285,6 +1298,8 @@ export class Vault {
       const entry = from.at(-1);
       if (!entry) return { ok: false, error: "nothing to " + (backwards ? "undo" : "redo") };
       const done: FileChangeRecord[] = [];
+      const moved = entry.moved && (backwards ? { from: entry.moved.to, to: entry.moved.from } : entry.moved);
+      if (moved) this.held = { source: "local", changed: [], removed: [] };
       try {
         for (const c of backwards ? [...entry.changes].reverse() : entry.changes) {
           const [a, b] = backwards ? [c.after, c.before] : [c.before, c.after];
@@ -1295,6 +1310,7 @@ export class Vault {
         }
       } catch (e) {
         await this.revert(done);
+        this.release();
         // A step whose files were changed elsewhere can never be applied again: drop it, so it doesn't
         // block the steps behind it. (Other errors, such as a locked file, may be temporary: keep it.)
         if (e instanceof StaleHistoryError) { from.pop(); return { ok: false, error: e.message + " It was removed from the history." }; }
@@ -1302,6 +1318,7 @@ export class Vault {
       }
       from.pop();
       to.push(entry);
+      this.release(moved);
       this.emit({ source: backwards ? "undo" : "redo", changed: entry.changes.map((c) => c.path), removed: [], world: entry.changes.some((c) => isWorldFile(c.path)) });
       return { ok: true, entry };
     });
@@ -1350,7 +1367,15 @@ export class Vault {
     this.aliasIndex = null;
   }
 
+  /** Report what was held as one change. */
+  private release(moved?: Moved) {
+    const h = this.held;
+    this.held = null;
+    if (h && (h.changed.length || h.removed.length)) this.emit({ ...h, ...(moved && { moved }) });
+  }
+
   private emit(c: VaultChange) {
+    if (this.held) { this.held.changed.push(...c.changed); this.held.removed.push(...c.removed); this.held.world ||= c.world; return; }
     this.version++;
     for (const fn of this.listeners) fn(c);
     this.readFieldImages();

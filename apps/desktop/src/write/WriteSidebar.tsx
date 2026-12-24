@@ -23,6 +23,8 @@ interface Props {
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
   mapSpace: string;
   onOpen: (path: string) => void;
+  /** Make the note a broken link leads to. */
+  onCreateLinked?: (target: string) => void;
   onSetProperty: (path: string, key: string, value: unknown) => void;
   onDeleteProperty: (path: string, key: string) => void;
   ranges?: string[];
@@ -60,11 +62,11 @@ export function WriteSidebar(p: Props) {
     <aside className="note-panel write-sidebar" data-testid="write-sidebar">
       {p.minimap}
       {fold("properties", "Properties",
-        <PropertiesForm vault={p.vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onOpen={p.onOpen}
+        <PropertiesForm vault={p.vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onOpen={p.onOpen} onCreate={p.onCreateLinked}
           onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />)}
       {fold("outline", "Outline", <Outline text={text} line={p.line ?? 1} editor={p.editor} />)}
-      {fold("relations", "Relations", <NoteRelations vault={p.vault} note={note} cursor={p.cursor} onOpen={p.onOpen} />)}
-      {fold("links", "Links", <NoteLinks vault={p.vault} note={note} onOpen={p.onOpen} context />)}
+      {fold("relations", "Relations", <NoteRelations vault={p.vault} note={note} cursor={p.cursor} onOpen={p.onOpen} onCreate={p.onCreateLinked} />)}
+      {fold("links", "Links", <NoteLinks vault={p.vault} note={note} onOpen={p.onOpen} onCreate={p.onCreateLinked} context />)}
       {fold("mentions", "Unlinked mentions", <Mentions vault={p.vault} version={p.version} path={note.path} run={p.run} onOpen={p.onOpen} />)}
       {p.sections && fold("sections", "Timeline, shape and players", p.sections)}
     </aside>

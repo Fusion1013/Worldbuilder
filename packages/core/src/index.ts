@@ -59,6 +59,7 @@ export * from "./edit/knockon.ts";
 export * from "./markdown.ts";
 export * from "./format.ts";
 export * from "./linking.ts";
+export * from "./rename.ts";
 export * from "./relations/registry.ts";
 export * from "./relations/graph.ts";
 export * from "./relations/layout.ts";

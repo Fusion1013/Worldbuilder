@@ -21,6 +21,15 @@ export interface NoteEditorOptions {
 
 const SAVE_DELAY = 1000;
 
+/** Every open editor's "save what's unsaved"; resolves false if it couldn't be saved. */
+const open = new Set<() => Promise<boolean>>();
+/** Save all unsaved typing now, before something that needs the notes as they are (renaming). */
+export async function flushEdits(): Promise<boolean> {
+  let ok = true;
+  for (const f of [...open]) ok = (await f()) && ok;
+  return ok;
+}
+
 /** Marks a transaction that loads the disk version: it isn't an edit and isn't saved back. */
 export const fromDisk = Annotation.define<boolean>();
 
@@ -68,6 +77,11 @@ export function useNoteEditor({ path, body, onSave, extensions, onChange }: Note
   };
   const saveNow = useRef(save);
   saveNow.current = save;
+  useEffect(() => {
+    const flush = async () => { if (saving.current) await saving.current; await saveNow.current(); return !dirty.current; };
+    open.add(flush);
+    return () => { open.delete(flush); };
+  }, []);
 
   // one editor per note
   useEffect(() => {

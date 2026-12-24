@@ -5,7 +5,7 @@ import type { Ws } from "./model.ts";
 import { dockBack, isPoppedOut, moveToEdge, newInstance, popOut, rememberPlace } from "./dock.ts";
 import { SEP, type MenuItem } from "./Menu.tsx";
 import { kindOf, PANELS, type PanelKind } from "./panels.ts";
-import { BUILTINS, DEFAULT_LAYOUT, sortedLayouts } from "./layouts.ts";
+import { BUILTINS, chosenName, DEFAULT_LAYOUT, sortedLayouts } from "./layouts.ts";
 
 /** Close a panel, remembering where it was. The Battle tab ends the battle; the Explorer can't be closed. */
 export function closePanel(ws: Ws, p: IDockviewPanel) {
@@ -97,7 +97,17 @@ export function layoutMenu(ws: Ws, pickImport: () => void): MenuItem[] {
   const mine = sortedLayouts(ws.library);
   const isChosen = (kind: "builtin" | "user", id: string) => ws.chosen?.kind === kind && ws.chosen.id === id;
   const star = (kind: "builtin" | "user", id: string) => (isChosen(kind, id) && ws.layoutModified ? " (changed: choose it again to go back)" : "");
+  const now = ws.layoutModified ? ws.chosen : null;
   return [
+    // changed since it was chosen: keep the changes, or drop them
+    ...(now ? [
+      now.kind === "user" && ws.library[now.id]
+        ? { label: `Save changes to "${now.id}"`, testid: "layout-save-changes", title: "Keep the panels as they are now under this name", onClick: () => ws.updateLayout() }
+        : { label: "Save changes as…", testid: "layout-save-changes", title: `"${chosenName(now)}" is built in, so the changes are kept under a name of your own`, onClick: () => ws.saveLayout() },
+      ...(now.kind === "builtin" || ws.library[now.id]
+        ? [{ label: `Go back to "${chosenName(now)}"`, testid: "layout-go-back", title: "Put the panels back as this layout has them", onClick: () => (now.kind === "builtin" ? ws.applyWorkspace(now.id) : ws.applyLayout(now.id)) }] : []),
+      SEP,
+    ] : []),
     ...BUILTINS.map((b): MenuItem => ({ label: b.title + (b.id === DEFAULT_LAYOUT.id ? " (default)" : ""), checked: isChosen("builtin", b.id), testid: "layout-builtin-" + b.id, title: "Built-in" + star("builtin", b.id), onClick: () => ws.applyWorkspace(b.id) })),
     ...(mine.length ? [SEP, ...mine.map((n): MenuItem => ({ label: n, checked: isChosen("user", n), testid: "layout-user-" + n, title: (ws.library[n]?.saved ? "Saved " + ws.library[n].saved!.slice(0, 10) : "") + star("user", n), onClick: () => ws.applyLayout(n) }))] : []),
     SEP,

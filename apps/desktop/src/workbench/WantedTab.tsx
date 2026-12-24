@@ -1,6 +1,6 @@
 /** Notes that are linked but don't exist (WORKBENCH.md §5.1). */
 import { useState } from "react";
-import { folderFor, guessNote, ignoreLinkMutations, splitLink, type Vault, type Wanted, type WantedMention } from "@worldbuilder/core";
+import { folderFor, guessNote, ignoreLinkMutations, linkKey, splitLink, wantedNotes, type Vault, type Wanted, type WantedMention } from "@worldbuilder/core";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
 import { RelinkDialog } from "./RelinkDialog.tsx";
 import { More, PAGE, type WorkbenchProps } from "./WorkbenchView.tsx";
@@ -37,6 +37,14 @@ export function wantedRequest(vault: Vault, w: Wanted): NewNoteRequest {
     // a folder in the link itself is where the note has to be
     folderFor: w.target.includes("/") ? undefined : (type, secret) => folderFor(vault, type, near, secret),
   };
+}
+
+/** The same for a link's target, wherever the broken link was seen. */
+export function missingRequest(vault: Vault, target: string): NewNoteRequest {
+  const key = linkKey(target);
+  const w = wantedNotes(vault).find((x) => x.key === key) ?? wantedNotes(vault, { notNeeded: true }).find((x) => x.key === key);
+  const name = target.replace(/\.md$/i, "").split("/").pop()!.trim();
+  return w ? wantedRequest(vault, w) : { name, linked: name };
 }
 
 function WantedRow({ w, vault, run, onWrite, onOpen, onNewNote, onRelink, prefs }: WorkbenchProps & { w: Wanted; onRelink: () => void }) {

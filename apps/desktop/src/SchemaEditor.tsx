@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { FIELD_TYPES, OBSIDIAN_TYPES_PATH, planObsidianTypes, STARTER_SCHEMAS, syncObsidianTypes, type TypesPlan, TYPES_FOLDER, writeSchemaText, type ClipTo, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
 import { iconEntries, colorOf } from "./mapstyle.ts";
-import { typeColor, useEscape } from "./util.ts";
+import { typeColor } from "./util.ts";
+import { useUnsaved } from "./Unsaved.tsx";
 
 interface Props {
   vault: Vault;
@@ -23,7 +24,6 @@ function draftOf(vault: Vault, type: string): SchemaDraft {
 
 /** Edit `_worldbuilder/types/*.yaml` with a form. Saving edits the YAML in place (comments survive) and can be undone. */
 export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
-  useEscape(onClose);
   const used = useMemo(() => {
     const m = new Map<string, number>();
     for (const n of vault.notes.values()) m.set(n.type, (m.get(n.type) ?? 0) + 1);
@@ -53,10 +53,7 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
   const without = (name: string, to?: string) => expected.map((x) => x.flatMap((y) => (y === name ? (to !== undefined ? [to] : []) : [y]))).filter((x) => x.length);
   const expect = (name: string, on: boolean) => edit({ expectedFields: on ? [...expected, [name]] : without(name) });
 
-  const select = (t: string) => {
-    if (dirty && !confirm("Discard unsaved changes to this type?")) return;
-    setDirty(false); setError(null); setType(t); setDraft(draftOf(vault, t));
-  };
+  const select = (t: string) => guard(() => { setDirty(false); setError(null); setType(t); setDraft(draftOf(vault, t)); });
   const edit = (patch: Partial<SchemaDraft>) => { setDraft((d) => d && { ...d, ...patch }); setDirty(true); };
   const editField = (i: number, patch: Partial<FieldDef>) => edit({
     // a renamed field stays expected
@@ -64,19 +61,21 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
     fields: draft!.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)),
   });
 
-  const save = async () => {
-    if (!type || !draft) return;
+  const save = async (): Promise<boolean> => {
+    if (!type || !draft) return false;
     const path = pathOf(vault, type);
     const prev = vault.fileText(path);
     const names = draft.fields.map((f) => f.name.trim());
-    if (names.some((n) => !n)) { setError("Every field needs a name."); return; }
-    if (new Set(names).size !== names.length) { setError("Two fields have the same name."); return; }
-    if (draft.extends && draft.extends === type) { setError("A type can't extend itself."); return; }
+    if (names.some((n) => !n)) { setError("Every field needs a name."); return false; }
+    if (new Set(names).size !== names.length) { setError("Two fields have the same name."); return false; }
+    if (draft.extends && draft.extends === type) { setError("A type can't extend itself."); return false; }
     const text = writeSchemaText(prev, { ...draft, fields: draft.fields.map((f) => ({ ...f, name: f.name.trim() })), ...(draft.expectedFields ? { expectedFields: draft.expectedFields.map((x) => x.map((y) => y.trim()).filter(Boolean)).filter((x) => x.length) } : {}) });
     const ok = await run(`${prev === null ? "Create" : "Edit"} the ${type} type`, [{ kind: "setText", path, text, baseText: prev }]);
     if (ok) { setDirty(false); setError(null); }
     else setError("Couldn't save: the file was changed elsewhere. Reopen the type to see the new version.");
+    return ok;
   };
+  const { guard, prompt, outside } = useUnsaved({ dirty, what: `the ${type} type`, save, onClose });
 
   const remove = async () => {
     if (!type) return;
@@ -89,8 +88,7 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
   const create = () => {
     const t = newType.trim().toLowerCase().replace(/\s+/g, "-");
     if (!t || /[\\/:*?"<>|]/.test(t)) return;
-    setNewType("");
-    setDirty(true); setType(t); setDraft(draftOf(vault, t));
+    guard(() => { setNewType(""); setError(null); setDirty(true); setType(t); setDraft(draftOf(vault, t)); });
   };
 
   const hasFile = type ? vault.fileText(pathOf(vault, type)) !== null : false;
@@ -98,14 +96,15 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
   const sizeText = typeof draft?.marker.size === "number" ? String(draft.marker.size) : draft?.marker.size ?? "";
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop" onMouseDown={outside}>
+      {prompt}
       <div className="modal schema-editor" role="dialog" aria-label="Types">
         <div className="modal-head">
           <h3>Types</h3>
           <div className="spacer" />
           {missingStarters.length > 0 && <button onClick={addStarters} title={missingStarters.join(", ")}>Add starter types ({missingStarters.length})</button>}
           <ObsidianSync vault={vault} version={version} />
-          <button onClick={onClose}>Close</button>
+          <button onClick={() => guard(onClose)}>Close</button>
         </div>
         <div className="schema-body">
           <div className="schema-list">
