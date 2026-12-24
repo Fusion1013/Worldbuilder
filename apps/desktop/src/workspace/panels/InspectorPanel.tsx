@@ -9,7 +9,7 @@ import type { PanelProps } from "../panels.ts";
 import { useWs } from "../store.ts";
 
 export const InspectorPanel = memo(function InspectorPanel({ id, params, setParams, setTitle }: PanelProps) {
-  const { createMissing, closedPlaces, dockApi, editMode, openAround, openBoard, goMap, goSpace, mapCursor, openAt, editLanguage, openBattle, openNote, paneStatus, players, previewing, ranges, renameNote, reveal, run, selected, setEditPanel, showOnMap, setMapCursor, setPlayers, setPropertyOf, setRanges, setSelected, setToolMode, showOnTimeline, showRings, space, startPick, title, tool, trash, vault, version } = useWs();
+  const { createMissing, closedPlaces, dockApi, editMode, openAround, openBoard, goMap, goSpace, hideNotes, mapCursor, openAt, editLanguage, openBattle, openNote, paneStatus, players, previewing, ranges, renameNote, reveal, run, selected, setEditPanel, showOnMap, setMapCursor, setPlayers, setPropertyOf, setRanges, setSelected, setToolMode, showOnTimeline, showRings, showWorkbench, space, startPick, title, tool, trash, vault, version } = useWs();
   const lockedTo = typeof params.note === "string" ? params.note : null;
   const gone = !!lockedTo && !vault.get(lockedTo);
   const path = lockedTo ? (gone ? null : lockedTo) : selected;
@@ -45,10 +45,10 @@ export const InspectorPanel = memo(function InspectorPanel({ id, params, setPara
         onShowOnTimeline={showOnTimeline} onOpenSpace={goSpace} onOpenMap={goMap} onOpenBoard={openBoard} onShowRelations={openAround}
         onSetProperty={(p, k, v) => void setPropertyOf(p, k, v)}
         onDeleteProperty={(p, k) => void run(`Remove ${k} from ${title(p)}`, [{ kind: "deleteProperty", path: p, key: k }])}
-        onWrite={openAt} onStatus={paneStatus} onTrash={trash} onRename={renameNote} onCreateLinked={createMissing} onEditLanguage={editLanguage} onOpenBattle={openBattle}
+        onWrite={openAt} onStatus={paneStatus} onTrash={trash} onHide={(x, on) => hideNotes([x], on)} onRename={renameNote} onCreateLinked={createMissing} onEditLanguage={editLanguage} onOpenBattle={openBattle}
         onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
         onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} onShowRings={showRings}
-        onFromText={() => { reveal("workbench", { focus: true }); const w = dockApi.current?.getPanel("workbench"); if (w) w.api.updateParameters({ ...w.params, workbench: { ...(w.params?.workbench as object | undefined), tab: "text", textList: "facts", notNeeded: false, scoped: false } }); }} />
+        onFromText={() => showWorkbench("text", { textList: "facts", notNeeded: false, scoped: false })} />
     : gone || previewing || players.preview ? <aside className="note-panel"><div className="empty">{gone ? "Unlock this Inspector to follow the selection again." : "Pick a note in the list or on the map."}</div></aside>
     : <StartPage />;
   return <div className="inspector-col">{(path || lockedTo) && bar}{body}</div>;

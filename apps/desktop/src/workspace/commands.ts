@@ -55,7 +55,7 @@ export function commands(ws: Ws): Command[] {
     // a layout can have a panel's name
     ...fromMenu("Layouts", layoutMenu(ws, () => pickLayoutFile(ws))).map((x) => (/^layout-(builtin|user)-/.test(x.id) ? { ...x, label: "Layout: " + x.label } : x)),
     ...fromMenu("World", worldMenu(ws)),
-    ...gm([c("World")("starters", "Add starter types", () => ws.setSchemaEditor(""), { about: "In the Types window, when some are missing" })]),
+    ...gm([c("World")("starters", "Add starter types", () => ws.openWorld("types"), { about: "In the Types window, when some are missing" })]),
 
     ...ws.allMaps.map((m) => map("map:" + m.path, `Open the map ${m.title}`, onMap(() => ws.goMap(m.path)), { checked: m.path === ws.mapInfo?.path })),
     ...LAYOUTS.map(([k, label, about]) => map("panes:" + k, `Map panes: ${label}`, onMap(() => ws.setPanes(withLayout(vault, ws.panes, k, main))), { about, checked: ws.layout === k })),

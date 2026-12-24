@@ -1,5 +1,6 @@
 import { type EnvironmentIssue, describePlace, environmentChecks, placeVars, ruleErrors } from "@worldbuilder/core";
 import { ENVIRONMENT_LAYER, type EnvironmentLayerState } from "../geography/layerState.ts";
+import type { WorldSection } from "../WorldWindow.tsx";
 import type { Inspected } from "../editor/tool.ts";
 // The workspace's state, derived values and commands (DOCKING.md §5.1). One owner, the Workspace component,
 // calls this hook; each render's result is published to the workspace store, where panels read it.
@@ -20,7 +21,7 @@ import { type PlayersState, lensLabel, usePlayerLink, usePreviewVault } from "..
 import { type Clock, type OwnDate, type SyncGroup, timeKeys, useTime } from "./time.ts";
 import { type Tool } from "../MapEditor.tsx";
 import { type VaultInfo } from "../platform.ts";
-import { issueId, loadDismissed } from "../RegionChecks.tsx";
+import { openProblems } from "../RegionChecks.tsx";
 import { mapStartCursor } from "../timeui.ts";
 import { rewrite, shapeIssues } from "../editor/checks.ts";
 import { useTabs } from "../write/tabs.tsx";
@@ -231,10 +232,9 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const [switcher, setSwitcher] = useState(false);
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
-  const [schemaEditor, setSchemaEditor] = useState<string | null>(null);
-  const [assets, setAssets] = useState(false);
-  const [calendarEditor, setCalendarEditor] = useState(false);
-  const [environmentEditor, setEnvironmentEditor] = useState(false);
+  /** World settings: the section it is open at, and the type to show there. */
+  const [worldAt, setWorldAt] = useState<{ at: WorldSection; type?: string } | null>(null);
+  const openWorld = useCallback((at: WorldSection, type?: string) => setWorldAt({ at, type }), []);
   const [canvasImport, setCanvasImport] = useState(false);
   const [gedcomImport, setGedcomImport] = useState(false);
   const [searchNonce, setSearchNonce] = useState(0);
@@ -269,11 +269,17 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   useEffect(() => { if (textShown && selected) store.set(`wb.textNote:${info.root}`, selected); }, [textShown, selected, info.root]);
   // nothing can be edited while previewing: only the inspector stays
   useEffect(() => { if (previewing) { setEditModeRaw(false); setTool((t) => (t.kind === "inspect" ? t : { kind: "none" })); } }, [previewing]);
-  /** The Checks panel (region, shape and history checks): it used to be a dialog. */
-  const setChecksOpen = useCallback((on: boolean) => {
-    if (on) { reveal("checks", { focus: true }); return; }
-    dockApi.current?.getPanel("checks")?.api.close();
+  /** The Workbench at one of its tabs. The map's Checks open its Problems. */
+  const showWorkbench = useCallback((tab: string, more: object = {}, beside?: "inspector") => {
+    const api = dockApi.current;
+    if (!api) return;
+    // from the map it opens beside it, so a problem and its place can be seen together
+    if (beside && !api.getPanel("workbench") && !closedPlaces.current.workbench && api.getPanel(beside)) closedPlaces.current.workbench = { tabWith: beside };
+    reveal("workbench", { focus: true });
+    const w = api.getPanel("workbench");
+    w?.api.updateParameters({ ...w.params, workbench: { ...(w.params?.workbench as object | undefined), ...more, tab } });
   }, [reveal]);
+  const openChecks = useCallback(() => showWorkbench("problems", {}, "inspector"), [showWorkbench]);
   const [exportOpen, setExportOpen] = useState(false);
   // the battle view: a history note's scenario on its map; where to go back to afterwards
   const [battle, setBattle] = useState<{ path: string; atWorld?: number; ret: { space: string; mapPath?: string; day: Cursor }; nonce: number } | null>(null);
@@ -399,7 +405,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   // worked out once editing and playing pause: it goes over the whole map
   const [environmentIssues, setEnvironmentIssues] = useState<EnvironmentIssue[]>([]), environmentDay = mapCursor === null ? null : Math.floor(mapCursor);
   useEffect(() => { const h = window.setTimeout(() => setEnvironmentIssues(environmentChecks(vault, space, environmentDay)), 1200); return () => window.clearTimeout(h); }, [vault, version, space, environmentDay]);
-  const historyCount = useMemo(() => { const d = loadDismissed(info.root); return [...vault.historyChecks(), ...relationProblems(vault), ...environmentIssues].filter((i) => !d.has(issueId(i))).length; }, [vault, version, info.root, dismissTick, environmentIssues]);
+  const problems = useMemo(() => openProblems(vault, info.root, space, { shapes: shapeList, regions: regionIssues, environment: environmentIssues, world: [...vault.historyChecks(), ...relationProblems(vault)] }), [vault, version, info.root, space, dismissTick, environmentIssues, shapeList, regionIssues]);   // eslint-disable-line react-hooks/exhaustive-deps
   const compiledTl = useMemo(() => (timelineCursor === mapCursor ? compiled : compileQuery(query, vault.queryContext(timelineCursor))), [compiled, query, vault, version, timelineCursor, mapCursor]);
   const matchTl = compiledTl.ok && !compiledTl.empty ? compiledTl.test : null;
   const queryError = compiled.ok ? null : `Filter not applied: ${compiled.error}`;
@@ -604,6 +610,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     const ok = await run(`Create ${name}`, [...(newType ? newTypeMutations(vault, type) : []), { kind: "create", path, text: newNoteText(props, body) }]);
     if (ok && !req.stay) setSelected(path);
     req.onDone?.();
+    return ok;
   };
   /** The type last used for a note made from a link in the Text view. */
   const lastLinkType = useRef<string | null>(null);
@@ -734,6 +741,11 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     else setNewNote({ space: sp, x: at[0], y: at[1], name: what.name || undefined });
   };
   /** Notes that are being given a property together; `key`: which one, when it's known. */
+  /** Keep notes from players, or let them see them again: their own `secret` property. */
+  const hideNotes = (paths: string[], on: boolean) => {
+    const what = paths.length === 1 ? title(paths[0]) : `${paths.length} notes`;
+    void run(on ? `Hide ${what} from players` : `Show ${what} to players`, paths.map((path): Mutation => (on ? { kind: "setProperty", path, key: "secret", value: true } : { kind: "deleteProperty", path, key: "secret" })));
+  };
   const [setting, setSetting] = useState<{ paths: string[]; key?: string } | null>(null);
 
   // ---- renaming and moving notes: links to them follow, and so does everything here that shows them
@@ -935,7 +947,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const configErrors = [...vault.config.errors.map((e) => (e.startsWith("config.yaml") ? e : `config.yaml: ${e}`)), ...vault.relationErrors(), ...(previewing ? [] : ruleErrors(vault)), ...(previewing ? [] : planeSpaceErrors(vault))];
 
   return {
-    palette, setPalette, shortcuts, setShortcuts, time, ownDate, setOwnDate, timeBar, setTimeBar, clock, dateNote, setDateNote, hiddenBy, recentNotes, createMissing, broughtIn, updateLayout, envLayer, setEnvLayer, environmentEditor, setEnvironmentEditor, langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, duplicate, copyText, copyLink, newNoteIn, setting, setSetting, mapMenu, setMapMenu, openMapMenu, battleAlone, setBattleAlone, placing, setPlacing, startPlacing, placeOnce, renameNote, moveNotesTo, renameFolder, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+    palette, setPalette, shortcuts, setShortcuts, time, ownDate, setOwnDate, timeBar, setTimeBar, clock, dateNote, setDateNote, hiddenBy, recentNotes, createMissing, broughtIn, updateLayout, envLayer, setEnvLayer, langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, worldAt, setWorldAt, openWorld, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, openChecks, showWorkbench, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, problems, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, duplicate, copyText, copyLink, newNoteIn, hideNotes, setting, setSetting, mapMenu, setMapMenu, openMapMenu, battleAlone, setBattleAlone, placing, setPlacing, startPlacing, placeOnce, renameNote, moveNotesTo, renameFolder, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
   };
 }
 

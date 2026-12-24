@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "../FilterBar.tsx";
-import { CONFIG_PATH, lensInfo, parseConfig, playerFiles, playerVault, type Lens, type Vault } from "@worldbuilder/core";
+import { CONFIG_PATH, lensInfo, parseConfig, playerFiles, playerVault, type Lens, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { gmChannel, openPlayerWindow, type Channel, type GmMessage, type PlayerViewState } from "./channel.ts";
 
 export function lensLabel(vault: Vault, lens: Lens): string {
@@ -29,6 +29,13 @@ export function usePreviewVault(gm: Vault, version: number, lens: Lens | null): 
     return () => { dead = true; clearTimeout(t); };
   }, [gm, version, key]);   // eslint-disable-line react-hooks/exhaustive-deps
   return lens ? pv : null;
+}
+
+/** Something in the note is kept from players: a secret callout, a comment, or a property only the GM sees. */
+function hasSecretParts(n: NoteRecord, vault: Vault): boolean {
+  if (/^\s*>\s*(>\s*)*\[!secret/im.test(n.text) || /%%[\s\S]+?%%/.test(n.text)) return true;
+  const only = new Set([...vault.config.secretProperties, ...(vault.schemas.resolve(n.type)?.fields.filter((f) => f.secret).map((f) => f.name) ?? [])]);
+  return Object.keys(n.data).some((k) => only.has(k.split("@")[0]));
 }
 
 /** Keeps a player window (if one is open) supplied with redacted files and the view to show. */
@@ -157,9 +164,38 @@ export function LiveBadge({ showing, held, onHold }: { showing: { text: string; 
   );
 }
 
+/** What players don't get to see, as counts that open lists. Worked out when the menu opens. */
+function Hidden({ gm, version, lens, onOpen }: { gm: Vault; version: number; lens: Lens; onOpen: (path: string) => void }) {
+  const [open, setOpen] = useState<"whole" | "part" | null>(null);
+  const key = JSON.stringify(lens);
+  const { whole, part } = useMemo(() => {
+    const { files } = playerFiles(gm, lens), whole: NoteRecord[] = [], part: NoteRecord[] = [];
+    for (const n of gm.notes.values()) { const t = files.get(n.path); if (t === undefined) whole.push(n); else if (hasSecretParts(n, gm)) part.push(n); }
+    const by = (a: NoteRecord, b: NoteRecord) => a.title.localeCompare(b.title);
+    return { whole: whole.sort(by), part: part.sort(by) };
+  }, [gm, version, key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const row = (k: "whole" | "part", list: NoteRecord[], text: string) => (
+    <div>
+      {list.length ? <button className="linkish" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)} data-testid={`hidden-${k}`}>{open === k ? "▾" : "▸"} {text}</button> : <span className="muted">{text}</span>}
+      {open === k && <ul className="hidden-list">{list.slice(0, 200).map((n) => <li key={n.path}><button className="linkish" onClick={() => onOpen(n.path)}>{n.title}</button> <span className="muted">{n.type}</span></li>)}{list.length > 200 && <li className="muted">and {list.length - 200} more</li>}</ul>}
+    </div>
+  );
+  return (
+    <div className="players-hidden">
+      {row("whole", whole, `${whole.length || "No"} note${whole.length === 1 ? "" : "s"} hidden from players`)}
+      {row("part", part, `${part.length || "No"} note${part.length === 1 ? "" : "s"} with a hidden part`)}
+      <details className="small"><summary>How to hide something</summary><div className="muted">
+        <p>A note: <b>Hide from players</b> in its menu in the Explorer, or in the Inspector. It sets <code>secret: true</code>. A folder of secrets is set in the world's config.</p>
+        <p>Part of a text: a callout that begins with <code>&gt; [!secret]</code>, or <code>%% a comment %%</code>.</p>
+        <p>To let players know later, add <code>revealed-in: "[[Session 4]]"</code>: they know it from that session on.</p>
+      </div></details>
+    </div>
+  );
+}
+
 export function PlayersMenu(p: {
   gm: Vault; version: number; state: PlayersState; onChange: (s: PlayersState) => void;
-  connected: boolean; onSendView: () => void; onClosePlayer: () => void; onStatus: (text: string, kind?: "info" | "error") => void;
+  connected: boolean; onSendView: () => void; onClosePlayer: () => void; onStatus: (text: string, kind?: "info" | "error") => void; onOpen: (path: string) => void;
 }) {
   const sessions = useMemo(() => p.gm.time.sessions(p.gm.notes.values()), [p.gm, p.version]);
   const st = p.state;
@@ -177,7 +213,7 @@ export function PlayersMenu(p: {
             </select>
           </label>
           <label className="chk"><input type="checkbox" checked={!!st.lens.hideFuture} onChange={(e) => set({ lens: { ...st.lens, hideFuture: e.target.checked } })} /> Leave out what happens after that session</label>
-          <div className="muted small">Secrets: notes with <code>secret: true</code> or in a secret folder, <code>&gt; [!secret]</code> callouts, <code>%% comments %%</code> and secret properties. <code>revealed-in: "[[Session 4]]"</code> shows a secret from that session on.</div>
+          <Hidden gm={p.gm} version={p.version} lens={st.lens} onOpen={p.onOpen} />
           <hr />
           <div className="row">
             <button className="primary" onClick={() => { openPlayerWindow().catch((e) => p.onStatus(String(e instanceof Error ? e.message : e), "error")); }} data-testid="open-player-window">

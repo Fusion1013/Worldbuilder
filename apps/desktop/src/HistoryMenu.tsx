@@ -19,7 +19,7 @@ export function HistoryMenu({ vault, version, onStatus, onPanel }: { vault: Vaul
   return (
     <div className="history-menu" ref={ref}>
       <button className={open ? "on" : ""} aria-expanded={open} data-testid="history" disabled={!h.undo.length && !h.redo.length}
-        title="Edit history: every step of this session; click one to go back to it" onClick={() => setOpen(!open)}>History ▾</button>
+        title="Edit history: every step of this session; click one to go back to it" onClick={() => setOpen(!open)}>Edit history ▾</button>
       {open && (
         <div className="history-pop" role="listbox" aria-label="Edit history" data-testid="history-list">
           <HistoryList vault={vault} version={version} onStatus={onStatus} />

@@ -1,3 +1,4 @@
+import { WorldWindow, type WorldSection } from "./WorldWindow.tsx";
 import { addStarterTypes, missingStarters } from "./starters.ts";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { FIELD_TYPES, OBSIDIAN_TYPES_PATH, planObsidianTypes, syncObsidianTypes, type TypesPlan, TYPES_FOLDER, writeSchemaText, type ClipTo, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
@@ -11,6 +12,7 @@ interface Props {
   version: number;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
   onClose: () => void;
+  onGo: (s: WorldSection) => void;
   initial?: string;
 }
 
@@ -25,7 +27,7 @@ function draftOf(vault: Vault, type: string): SchemaDraft {
 }
 
 /** Edit `_worldbuilder/types/*.yaml` with a form. Saving edits the YAML in place (comments survive) and can be undone. */
-export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
+export function SchemaEditor({ vault, version, run, onClose, onGo, initial }: Props) {
   const used = useMemo(() => {
     const m = new Map<string, number>();
     for (const n of vault.notes.values()) m.set(n.type, (m.get(n.type) ?? 0) + 1);
@@ -97,16 +99,14 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
   const sizeText = typeof draft?.marker.size === "number" ? String(draft.marker.size) : draft?.marker.size ?? "";
 
   return (
-    <div className="modal-backdrop" onMouseDown={outside}>
-      {prompt}
-      <div className="modal schema-editor" role="dialog" aria-label="Types">
-        <div className="modal-head">
-          <h3>Types</h3>
-          <div className="spacer" />
-          {missing.length > 0 && <button onClick={addStarters} title={missing.join(", ")}>Add starter types ({missing.length})</button>}
-          <ObsidianSync vault={vault} version={version} />
-          <button onClick={() => guard(onClose)}>Close</button>
-        </div>
+    <WorldWindow at="types" onGo={(x) => guard(() => onGo(x))} onClose={() => guard(onClose)} outside={outside} prompt={prompt}
+      tools={<>{missing.length > 0 && <button onClick={addStarters} title={missing.join(", ")}>Add starter types ({missing.length})</button>}<ObsidianSync vault={vault} version={version} /></>}
+      saving={<>
+        {hasFile && <button className="danger" onClick={remove} title="Notes of this type keep all their data. You can undo this.">Delete type</button>}
+        <div className="spacer" />
+        {dirty && type && <button onClick={() => { setDirty(false); setDraft(draftOf(vault, type)); setError(null); }}>Revert</button>}
+        <button className="primary" disabled={!dirty} onClick={save}>{hasFile ? "Save" : "Create"}</button>
+      </>}>
         <div className="schema-body">
           <div className="schema-list">
             {types.map((t) => (
@@ -127,20 +127,20 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
               <div className="muted small">{pathOf(vault, type)}{!hasFile && " (not created yet)"} · {used.get(type) ?? 0} notes{resolved && resolved.chain.length > 1 && ` · inherits from ${resolved.chain.slice(1).join(" → ")}`}</div>
               {resolved?.errors.map((e, i) => <div key={i} className="banner warn">{e}</div>)}
               <div className="form-grid">
-                <label>Name<input value={draft.name} onChange={(e) => edit({ name: e.target.value })} /></label>
-                <label>Extends
+                <label><span>Name</span><small>What the app calls this type</small><input value={draft.name} onChange={(e) => edit({ name: e.target.value })} /></label>
+                <label><span>Based on</span><small>Takes over the fields and look of another type</small>
                   <select value={draft.extends ?? ""} onChange={(e) => edit({ extends: e.target.value || undefined })}>
                     <option value="">—</option>
                     {vault.schemas.types().filter((t) => t !== type).map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </label>
-                <label>Colour
+                <label><span>Colour</span><small>Its markers, dots and shapes</small>
                   <span className="row">
                     <input type="color" value={draft.color ?? (resolved?.color ?? typeColor(type)).slice(0, 7)} onChange={(e) => edit({ color: e.target.value })} />
                     {draft.color && <button className="icon" title="Use the inherited colour" onClick={() => edit({ color: undefined })}>×</button>}
                   </span>
                 </label>
-                <label>Icon
+                <label><span>Icon</span><small>The picture in its marker</small>
                   <span className="row">
                     <select value={draft.icon ?? ""} onChange={(e) => edit({ icon: e.target.value || undefined })}>
                       <option value="">{resolved?.icon && !draft.icon ? `(inherited: ${resolved.icon})` : "—"}</option>
@@ -151,16 +151,17 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
                     </span>
                   </span>
                 </label>
-                <label>Template<input value={draft.template ?? ""} placeholder="Templates/City.md" onChange={(e) => edit({ template: e.target.value || undefined })} /></label>
-                <label title="A number of pixels, or by <property>">Marker size<input value={sizeText} placeholder="7, or by population"
+                <label><span>Template</span><small>A note whose text new ones start with</small><input value={draft.template ?? ""} placeholder="Templates/City.md" onChange={(e) => edit({ template: e.target.value || undefined })} /></label>
+                <label><span>Marker size</span><small>In pixels, or “by” a property</small><input value={sizeText} placeholder="7, or by population"
                   onChange={(e) => { const v = e.target.value.trim(); edit({ marker: { ...draft.marker, size: v === "" ? undefined : /^\d+(\.\d+)?$/.test(v) ? Number(v) : v } }); }} /></label>
-                <label title="Hide markers below this zoom level">Min zoom<input type="number" step={0.5} value={draft.marker.minZoom ?? ""} onChange={(e) => edit({ marker: { ...draft.marker, minZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
-                <label title="Hide markers above this zoom level">Max zoom<input type="number" step={0.5} value={draft.marker.maxZoom ?? ""} onChange={(e) => edit({ marker: { ...draft.marker, maxZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
-                <label title="Show names from this zoom level">Labels from zoom<input type="number" step={0.5} value={draft.label.showAtZoom ?? ""} onChange={(e) => edit({ label: { showAtZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
+                <label><span>Shown from zoom</span><small>Hidden when zoomed out further</small><input type="number" step={0.5} value={draft.marker.minZoom ?? ""} onChange={(e) => edit({ marker: { ...draft.marker, minZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
+                <label><span>Shown up to zoom</span><small>Hidden when zoomed in further</small><input type="number" step={0.5} value={draft.marker.maxZoom ?? ""} onChange={(e) => edit({ marker: { ...draft.marker, maxZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
+                <label><span>Names from zoom</span><small>Its name is written from here on</small><input type="number" step={0.5} value={draft.label.showAtZoom ?? ""} onChange={(e) => edit({ label: { showAtZoom: e.target.value === "" ? undefined : Number(e.target.value) } })} /></label>
               </div>
               <h4>Fields</h4>
               <div className="fields">
-                <div className="field-row head"><span>Name</span><span>Type</span><span>Values / targets</span><span>Relation</span><span title="Symmetric relation (no arrow)">Sym.</span><span title="GM-only">GM</span><span title="Expected: the Workbench lists notes without it">Exp.</span><span /></div>
+                <div className="field-row head"><span>Name</span><span>Kind</span><span>Choices, or types it links to</span><span>Relation</span><span>Both ways</span><span>GM only</span><span>Expected</span><span /></div>
+                <p className="muted small">Relation: what the link means, in words. Both ways: it holds in either direction, like a marriage. GM only: players don't see it. Expected: the Workbench lists notes without it, and a new note asks for it.</p>
                 {draft.fields.map((f, i) => (
                   <Fragment key={i}><div className="field-row">
                     <input value={f.name} aria-label="Field name" onChange={(e) => editField(i, { name: e.target.value })} />
@@ -193,38 +194,31 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
                   })()}</div>
                 )}
               </div>
-              <h4 title="How the map editor paints this type (map.edit)">Editing</h4>
+              <h4>Drawing on the map</h4>
               <div className="form-grid" data-testid="schema-editing">
-                <label title="The feature layer it paints into; types in one layer share its rules (land and water bodies, say)">Layer
+                <label><span>Layer</span><small>Types in one layer share its rules, like land and lakes</small>
                   <input value={draft.edit?.layer ?? ""} placeholder={resolved?.edit?.layer ? `(inherited: ${resolved.edit.layer})` : type} onChange={(e) => edit({ edit: { ...draft.edit, layer: e.target.value || undefined } })} /></label>
-                <label title="Exclusive: features in the layer don't overlap, and painting takes from neighbours">Overlap
+                <label><span>Overlap</span><small>Exclusive: painting takes from the neighbours</small>
                   <select value={draft.edit?.exclusive === undefined ? "" : String(draft.edit.exclusive)} onChange={(e) => edit({ edit: { ...draft.edit, exclusive: e.target.value === "" ? undefined : e.target.value === "siblings" ? "siblings" : e.target.value === "true" } })}>
                     <option value="">{resolved?.edit?.exclusive !== undefined ? `(inherited: ${String(resolved.edit.exclusive)})` : "May overlap"}</option>
                     <option value="false">May overlap</option>
                     <option value="true">Exclusive</option>
                     <option value="siblings">Exclusive among siblings (same part-of)</option>
                   </select></label>
-                <label title="The brush's default mask">Paint inside
+                <label><span>Paint only on</span><small>Where the brush leaves a mark</small>
                   <select value={draft.edit?.clipTo ?? ""} onChange={(e) => edit({ edit: { ...draft.edit, clipTo: (e.target.value || undefined) as ClipTo | undefined } })}>
                     <option value="">{resolved?.edit?.clipTo ? `(inherited: ${resolved.edit.clipTo})` : "Anywhere"}</option>
                     <option value="none">Anywhere</option><option value="land">Land only</option><option value="water">Water only</option><option value="parent">The parent region</option>
                   </select></label>
-                <label title="Fields shown in the map editor's selection card">Quick fields
+                <label><span>Fields on the map</span><small>Shown when a shape is selected while editing</small>
                   <input value={csv(draft.edit?.quick)} placeholder="ruler, biome" onChange={(e) => edit({ edit: { ...draft.edit, quick: fromCsv(e.target.value) } })} /></label>
               </div>
               <datalist id="wb-schema-types">{vault.schemas.types().map((t) => <option key={t} value={t} />)}</datalist>
               {error && <div className="banner error">{error}</div>}
-              <div className="modal-buttons">
-                {hasFile && <button className="danger" onClick={remove} title="Notes of this type keep all their data. You can undo this.">Delete type</button>}
-                <div className="spacer" />
-                {dirty && <button onClick={() => { setDirty(false); setDraft(draftOf(vault, type)); setError(null); }}>Revert</button>}
-                <button className="primary" disabled={!dirty} onClick={save}>{hasFile ? "Save" : "Create"}</button>
-              </div>
             </div>
           ) : <div className="muted pad">Pick a type.</div>}
         </div>
-      </div>
-    </div>
+    </WorldWindow>
   );
 }
 

@@ -4,6 +4,7 @@ import {
   adoptable, changeSounds, daughtersOf, evolutionReport, languageFile, lexicon, ownWords, parentsOf, previewChanges, ruleOrder, stageOf, startEvolving, storeWords,
   type Entry, type Evolution, type RuleReport,
 } from "@worldbuilder/core";
+import { ChangesForm, useAsText } from "../LineForms.tsx";
 import { SoundKeys, TextField } from "../fields.tsx";
 import { Reconstruct } from "../Reconstruct.tsx";
 import { History, when } from "../History.tsx";
@@ -26,6 +27,7 @@ function Changes(p: TabProps) {
   const { vault, version, path, title } = p, s = stageOf(vault, path), up = parentsOf(vault, vault.get(path)!)[0], upTitle = up && vault.get(up)?.title;
   const ev: Evolution = languageFile(vault, path).data.evolution ?? { changes: [] }, saved = ev.changes.join("\n");
   const [text, setText] = useState(saved), [pick, setPick] = useState<{ rule?: number; word?: string }>({});
+  const [asText, asTextButtons] = useAsText();
   useEffect(() => setText(saved), [saved]);
   const typing = useDeferredValue(text), draft = typing !== saved;
   const report = useMemo(() => evolutionReport(vault, path), [vault, version, path]);
@@ -61,15 +63,17 @@ function Changes(p: TabProps) {
       <div className="le-cols">
         <div>
           <h4>Sound changes <span className="muted">from {upTitle}, in the order they happened</span></h4>
-          <textarea className="le-rules" rows={Math.max(9, Math.min(24, text.split("\n").length + 2))} spellCheck={false} aria-label="Sound changes" placeholder={"[0720] k > tʃ / _[i e]\n[0750–0800] {p t k} > {b d g} / V_V\ne > 0 / _#"} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Escape") setText(saved); if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save(); }} data-testid="evo-rules" />
+          <div className="le-line">{asTextButtons}</div>
+          {asText ? <textarea className="le-rules" rows={Math.max(9, Math.min(24, text.split("\n").length + 2))} spellCheck={false} aria-label="Sound changes" placeholder={"[0720] k > tʃ / _[i e]\n[0750–0800] {p t k} > {b d g} / V_V\ne > 0 / _#"} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Escape") setText(saved); if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save(); }} data-testid="evo-rules" />
+            : <ChangesForm lines={ev.changes} onDraft={(l) => setText(l.join("\n"))} onSave={(l) => { if (l.join("\n") !== saved) void put("Sound changes", { changes: l }); }} />}
           {errors.map((e, i) => <div key={i} className="le-issue">Line {e.line + 1}: {e.message}</div>)}
           <SoundKeys symbols={cs.known.filter((x) => !/^[a-z]$/.test(x))} extra={["∅", "ː", "ə", "ʃ", "θ", "ŋ"].filter((x) => !cs.known.includes(x))} />
-          <details><summary>How to write them</summary><div className="muted small le-help">
+          {asText && <details><summary>How to write them</summary><div className="muted small le-help">
             <p><code>k {">"} tʃ / _[i e]</code> k becomes tʃ before i or e. The <code>_</code> stands where the sound is, <code>#</code> is the edge of the word, <code>$</code> of a syllable.</p>
             <p><code>V</code> is any vowel, <code>C</code> any consonant, and other capitals are the classes in Sounds. <code>{"{p t k} > {b d g}"}</code> changes each to the one in its place; <code>[+stop -voice] {">"} [+fricative]</code> goes by what sounds are like.</p>
             <p><code>e {">"} 0</code> loses a sound, <code>0 {">"} e / s_t</code> puts one in, <code>VC {">"} CV</code> swaps them. <code>(C)</code> may be there or not; <code>a {">"} e; e {">"} i</code> happen at once.</p>
             <p><code>[0720]</code> or <code>[0700–0750]</code> in front says when. Changes without a date are spread over the time around them. <code>! hlaf, tag:formal</code> at the end leaves words alone, and <code>! _a</code> places. What follows <code>//</code> is a note.</p>
-          </div></details>
+          </div></details>}
           <h4>Test words <span className="muted">to see when a change breaks one</span></h4>
           <TextField area={Math.max(2, Math.min(8, (ev.tests?.length ?? 0) + 1))} className="le-rules" label="Test words" placeholder="hlaif > hlaf" value={(ev.tests ?? []).join("\n")} onSave={(v) => void put("Test words", { tests: lines(v) })} data-testid="evo-tests" />
           {report.tests.length > 0 && <ul className="le-plain" data-testid="evo-test-list">{report.tests.map((t) => <li key={t.line} className={t.ok ? "" : "le-issue"}>{t.problem ? `${t.word}: ${t.problem}` : t.ok ? <>✓ {t.word} gives <b>{t.got}</b></> : <>{t.word} gives <b>{t.got}</b>, not {t.want}</>}</li>)}</ul>}

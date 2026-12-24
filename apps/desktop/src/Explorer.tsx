@@ -39,7 +39,7 @@ interface Props {
     duplicate: (path: string) => void;
     /** Put a note on the map with the next click there. */
     place: (path: string) => void;
-    setProperty: (paths: string[]) => void;
+    setProperty: (paths: string[]) => void; /** Keep notes from players, or not. */ hide: (paths: string[], on: boolean) => void;
   };
 }
 /** The group of places that aren't on a map. */
@@ -427,11 +427,17 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
         onMenu={(path, e) => setMenu({ path, at: { x: e.clientX, y: e.clientY }, doc: e.currentTarget.ownerDocument })}
         onDrag={(path) => { dragged.current = path === null ? null : about(path); if (!path) { setDropOn(null); stopOpening(); } }} />;
 
+  /** Hide the notes from players, or show those hidden by their own property. */
+  const hideItem = (paths: string[]): MenuItem[] => {
+    const ns = paths.map((x) => vault.get(x)).filter((n): n is NoteRecord => !!n), own = ns.every((n) => n.data.secret === true), kept = !own && ns.every((n) => vault.isSecret(n));
+    return [{ label: own ? "Show to players" : kept ? "Hidden from players" : "Hide from players", testid: "explorer-hide", disabled: kept, title: kept ? "By the folder or the secrets it belongs to" : own ? undefined : "Players don't see it, nor links to it", onClick: () => edit!.hide(paths, !own) }];
+  };
   const noteItems = (path: string): MenuItem[] => {
     const all = about(path), one = all.length === 1, n = vault.get(path);
     if (!one) return [
       { label: `Move ${all.length} notes to…`, testid: "explorer-move", onClick: () => void moveTo(all) },
       { label: "Set property…", testid: "explorer-set", onClick: () => edit!.setProperty(all) },
+      ...hideItem(all),
       { label: "Copy links", onClick: () => onCopyLink?.(all) },
       SEP, { label: `Delete ${all.length} notes`, testid: "explorer-delete", hint: "Delete", onClick: () => onTrash!(all) },
     ];
@@ -445,6 +451,7 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
         { label: "Rename…", hint: "F2", testid: "explorer-rename", onClick: () => startRename(path) },
         { label: "Move to…", testid: "explorer-move", onClick: () => void moveTo([path]) },
         { label: "Duplicate", testid: "explorer-duplicate", onClick: () => edit.duplicate(path) },
+        ...hideItem([path]),
         SEP, { label: "Delete", hint: "Delete", testid: "explorer-delete", onClick: () => onTrash([path]) }] : []),
     ];
   };

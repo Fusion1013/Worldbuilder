@@ -27,7 +27,8 @@ import { duplicateFeature, placeTool, placeTypes, typeName } from "./editor/extr
 import { bleedZones, layerAt, translateLayer } from "@worldbuilder/core";
 import { EditNotices, ShapeOpOptions, SplitOptions, SubdivideOptions, TimeToggles } from "./editor/StructOptions.tsx";
 import { onionLayers } from "./editor/onion.ts";
-import { AREA_BRUSHES, ART_TOOLS, ArtOptions, ArtPanel, artTool, LabelInput, stampImage } from "./editor/art.tsx";
+import { store } from "./workspace/prefs.ts";
+import { AREA_BRUSHES, ART_NAMES, ART_TOOLS, ArtOptions, ArtPanel, artTool, LabelInput, stampImage } from "./editor/art.tsx";
 import { winOff, winOn } from "./workspace/windows.ts";
 
 export type { ArtTool, Tool };
@@ -57,6 +58,8 @@ interface Props {
   /** Only the Inspect tool (previewing as players: nothing can be edited). */
   inspectOnly?: boolean;
   checks: number;
+  /** Those of the whole world, said in the tooltip. */
+  checksWorld?: number;
   /** The inspector's pin, drawn when it is on this space. */
   pin?: ({ space: string } & Inspected) | null;
   /** Inspect a point (the note, if a marker was clicked); null clears the pin. */
@@ -109,23 +112,23 @@ const GOLD = "#ffd166";
 const presses = new Set<(k: string) => boolean>();
 export const pressMapKey = (k: string) => { for (const f of [...presses]) if (f(k.toLowerCase())) return; };
 
-/** The tool rail: feature tools first, art below a divider. */
-export const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | "place" | "field-brush" | PaintToolKind; icon: string; key: string; title: string }[] = [
-  { tool: "select", icon: "↖", key: "V", title: "Select: pick a feature, move, rotate or scale it" },
-  { tool: "edit-shape", icon: "⬚", key: "A", title: "Direct select: drag the points of a feature" },
-  { tool: "draw", icon: "✎", key: "P", title: "Pen: click the points of the selected feature's shape" },
-  { tool: "brush", icon: "🖌", key: "B", title: "Brush: paint the active feature (Alt subtracts)" },
-  { tool: "fill", icon: "◩", key: "G", title: "Fill: add a closed area (bounded by borders, coasts or the mask) to the active feature" },
-  { tool: "lasso", icon: "➰", key: "L", title: "Lasso: drag around an area to add it to the active feature (Alt subtracts)" },
-  { tool: "eraser", icon: "⌫", key: "X", title: "Eraser: remove area from every unlocked feature under the brush" },
-  { tool: "line-brush", icon: "〰", key: "N", title: "Line brush: draw a river or road freehand; its ends snap to coasts, rivers and places" },
-  { tool: "wand", icon: "🪄", key: "W", title: "Magic wand: click a colour region of a reference image to trace it into the active feature" },
-  { tool: "reshape", icon: "⟲", key: "R", title: "Reshape: draw from a border out and back; the stretch between is replaced (shared borders change on both sides)" },
-  { tool: "knife", icon: "✂", key: "K", title: "Knife: draw across a feature to split it into parts" },
-  { tool: "place", icon: "📍", key: "T", title: "Place markers: click, click, click to make numbered notes of one type" },
-  { tool: "field-brush", icon: "⛰", key: "H", title: "Field brush: paint heights, rainfall and other numbers" },
-  { tool: "measure", icon: "📏", key: "M", title: "Measure distances" },
-  { tool: "inspect", icon: "🔍", key: "I", title: "Inspect: what is at a point" },
+/** The tool rail, in groups; map art below them. */
+export const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | "place" | "field-brush" | PaintToolKind; icon: string; key: string; name: string; group: string; title: string }[] = [
+  { tool: "select", icon: "↖", key: "V", name: "Select", group: "Select", title: "Select: pick a feature, move, rotate or scale it" },
+  { tool: "edit-shape", icon: "⬚", key: "A", name: "Points", group: "Select", title: "Direct select: drag the points of a feature" },
+  { tool: "draw", icon: "✎", key: "P", name: "Pen", group: "Draw", title: "Pen: click the points of the selected feature's shape" },
+  { tool: "line-brush", icon: "〰", key: "N", name: "Line", group: "Draw", title: "Line brush: draw a river or road freehand; its ends snap to coasts, rivers and places" },
+  { tool: "place", icon: "📍", key: "T", name: "Markers", group: "Draw", title: "Place markers: click, click, click to make numbered notes of one type" },
+  { tool: "brush", icon: "🖌", key: "B", name: "Brush", group: "Paint", title: "Brush: paint the active feature (Alt subtracts)" },
+  { tool: "eraser", icon: "⌫", key: "X", name: "Erase", group: "Paint", title: "Eraser: remove area from every unlocked feature under the brush" },
+  { tool: "fill", icon: "◩", key: "G", name: "Fill", group: "Paint", title: "Fill: add a closed area (bounded by borders, coasts or the mask) to the active feature" },
+  { tool: "lasso", icon: "➰", key: "L", name: "Lasso", group: "Paint", title: "Lasso: drag around an area to add it to the active feature (Alt subtracts)" },
+  { tool: "wand", icon: "🪄", key: "W", name: "Wand", group: "Paint", title: "Magic wand: click a colour region of a reference image to trace it into the active feature" },
+  { tool: "field-brush", icon: "⛰", key: "H", name: "Heights", group: "Paint", title: "Field brush: paint heights, rainfall and other numbers" },
+  { tool: "reshape", icon: "⟲", key: "R", name: "Reshape", group: "Cut", title: "Reshape: draw from a border out and back; the stretch between is replaced (shared borders change on both sides)" },
+  { tool: "knife", icon: "✂", key: "K", name: "Knife", group: "Cut", title: "Knife: draw across a feature to split it into parts" },
+  { tool: "measure", icon: "📏", key: "M", name: "Measure", group: "Measure", title: "Measure distances" },
+  { tool: "inspect", icon: "🔍", key: "I", name: "Inspect", group: "Measure", title: "Inspect: what is at a point" },
 ];
 
 /**
@@ -675,6 +678,7 @@ export function MapEditor(p: Props) {
 
   const brushTool = tool.kind === "art" && AREA_BRUSHES.has(tool.tool);
   const paintRing = tool.kind === "brush" || tool.kind === "eraser" || tool.kind === "field-brush" ? session.paint.size : 0;
+  const [railNames, setRailNames] = useState(() => store.get("wb.railNames", true));
   const railOn = (t: (typeof RAIL)[number]["tool"]) => tool.kind === t;
   const pickRail = (t: (typeof RAIL)[number]["tool"]) => {
     if (!ctx) return;
@@ -700,23 +704,29 @@ export function MapEditor(p: Props) {
         {!p.editMode && p.extraTools}
         {p.onEditMode && <button className={p.editMode ? "on" : ""} aria-pressed={!!p.editMode} data-testid="edit-mode"
           title="Edit mode: select and reshape features, draw new ones, paint map art (E)" onClick={() => p.onEditMode!(!p.editMode)}>✎<span className="lbl"> {p.editMode ? "Editing" : "Edit"}</span></button>}
-        <button onClick={p.onChecks} title="Region borders and history contradictions" className={p.checks ? "warn" : ""}>✓<span className="lbl"> Checks</span>{p.checks ? ` (${p.checks})` : ""}</button>
+        <button onClick={p.onChecks} title={`Problems on this map: ${p.checks}. In the rest of the world: ${p.checksWorld ?? 0}`} className={p.checks ? "warn" : ""} data-testid="map-checks">✓<span className="lbl"> {p.checks ? `${p.checks} on this map` : "Checks"}</span></button>
       </div>
 
       {p.editMode && (
         <>
-          <div className="map-editor-ui tool-rail" role="toolbar" aria-label="Edit tools" aria-orientation="vertical">
-            {RAIL.filter((r) => r.tool !== "inspect" || p.onInspect).map((r) => (
-              <button key={r.tool} className={railOn(r.tool) ? "on" : ""} aria-pressed={railOn(r.tool)} title={`${r.title} (${r.key})`} aria-label={r.title}
-                data-testid={`rail-${r.tool}`} onClick={() => pickRail(r.tool)}>{r.icon}</button>
+          <div className={"map-editor-ui tool-rail" + (railNames ? " named" : "")} role="toolbar" aria-label="Edit tools" aria-orientation="vertical">
+            {[...new Set(RAIL.map((r) => r.group))].map((g) => (
+              <div key={g} className="rail-group" role="group" aria-label={g}>
+                {railNames && <div className="rail-head">{g}</div>}
+                {RAIL.filter((r) => r.group === g && (r.tool !== "inspect" || p.onInspect)).map((r) => (
+                  <button key={r.tool} className={railOn(r.tool) ? "on" : ""} aria-pressed={railOn(r.tool)} title={`${r.title} (${r.key})`} aria-label={r.title}
+                    data-testid={`rail-${r.tool}`} onClick={() => pickRail(r.tool)}>{r.icon}{railNames && <><span className="rail-name">{r.name}</span><kbd>{r.key}</kbd></>}</button>
+                ))}
+              </div>
             ))}
             <div className="rail-sep" />
             <button className={"rail-art" + (artOpen || artOn ? " open" : "")} title={mapPath ? "Map art tools (decoration only)" : "Map art needs a map note"} disabled={!mapPath}
-              aria-expanded={artOpen || artOn} onClick={() => { if (artOn) p.setTool({ kind: "select" }); setArtOpen(!(artOpen || artOn)); }}>✎A</button>
+              aria-expanded={artOpen || artOn} onClick={() => { if (artOn) p.setTool({ kind: "select" }); setArtOpen(!(artOpen || artOn)); }}>{railNames ? "Map art" : "✎A"}</button>
             {(artOpen || artOn) && mapPath && ART_TOOLS.map(([t, icon, title]) => (
               <button key={t} className={"art" + (tool.kind === "art" && tool.tool === t ? " on" : "")} title={title} aria-label={title} aria-pressed={tool.kind === "art" && tool.tool === t}
-                onClick={() => p.setTool({ kind: "art", tool: t })}>{icon}</button>
+                onClick={() => p.setTool({ kind: "art", tool: t })}>{icon}{railNames && <span className="rail-name">{ART_NAMES[t]}</span>}</button>
             ))}
+            <button className="rail-names" aria-pressed={railNames} title={railNames ? "Only the icons" : "Show the tools' names"} data-testid="rail-names" onClick={() => { setRailNames(!railNames); store.set("wb.railNames", !railNames); }}>{railNames ? "Hide names" : "Aa"}</button>
           </div>
           <div className="map-editor-ui options-bar" data-testid="options-bar">
             {ctx && <ToolOptions c={ctx} />}

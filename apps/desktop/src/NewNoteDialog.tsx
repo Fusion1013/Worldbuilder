@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isPlane, type Cursor, type Vault } from "@worldbuilder/core";
+import { expectedFields, isPlane, type Cursor, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { PropertyInput } from "./PropertiesForm.tsx";
+import { fieldName, fieldTip } from "./fieldnames.ts";
 import { OpensPicker } from "./planes/Portals.tsx";
 import { NameDice } from "./language/NameDice.tsx";
 import { TypePicker, UnknownType } from "./TypePicker.tsx";
@@ -40,7 +42,8 @@ interface Props {
   vault: Vault;
   /** The date of the map: what is spoken there then names the note. */
   cursor?: Cursor;
-  onCreate: (path: string, name: string, type: string, secret: boolean, props: Record<string, unknown>, newType: boolean) => void;
+  /** `another`: open the dialog again for the next one, with the same type and folder. Resolves to whether the note was made. */
+  onCreate: (path: string, name: string, type: string, secret: boolean, props: Record<string, unknown>, newType: boolean, another?: { type: string; folder: string }) => void;
   onCancel: () => void;
 }
 
@@ -67,7 +70,21 @@ export function NewNoteDialog({ request, types, exists, templateFor, isMap, vaul
   const clean = name.trim();
   const path = (folder.trim().replace(/^\/+|\/+$/g, "") ? folder.trim().replace(/^\/+|\/+$/g, "") + "/" : "") + clean + ".md";
   const error = !clean ? "" : BAD_NAME.test(clean) ? "Names can't contain \\ / : * ? \" < > | # ^ [ ]" : exists(path) ? "A note with this name is already in that folder" : "";
-  const submit = (e: React.FormEvent) => { e.preventDefault(); if (clean && !error && known) onCreate(path, clean, type.trim() || "note", secret, portal ? { ...(leads.trim() && { "leads-to": `[[${leads.trim()}]]` }), ...(opens.trim() && { opens: opens.trim() }) } : {}, type.trim() === newType); };
+  // what notes of this type should have: asked here, so it isn't looked for afterwards
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const asked = useMemo(() => {
+    const t = type.trim(), schema = vault.schemas.resolve(t);
+    return expectedFields(vault, t).filter((f) => !f.names.some((n) => n in (request.props ?? {}) || n === "coords" || (portal && (n === "leads-to" || n === "opens"))))
+      .map((f) => ({ key: f.names[0], field: schema?.fields.find((x) => x.name === f.names[0]) })).filter((f) => f.field?.type !== "coords" && f.field?.type !== "shape" && f.field?.type !== "where").slice(0, 8);
+  }, [vault, vault.version, type, portal, request.props]);
+  const stand = useMemo(() => ({ path, title: clean, folder, hash: "", text: "", data: {}, errors: [], type: type.trim(), tags: [], aliases: [], links: [] }) as NoteRecord, [path, clean, folder, type]);
+  const canAdd = !request.onDone && !request.linked && !request.stay && !isMap?.(type.trim());
+  const make = (another: boolean) => {
+    if (!clean || error || !known) return;
+    const mine = Object.fromEntries(asked.filter((f) => values[f.key] !== undefined && values[f.key] !== null && values[f.key] !== "").map((f) => [f.key, values[f.key]]));
+    onCreate(path, clean, type.trim() || "note", secret, { ...mine, ...(portal && { ...(leads.trim() && { "leads-to": `[[${leads.trim()}]]` }), ...(opens.trim() && { opens: opens.trim() }) }) }, type.trim() === newType, another ? { type: type.trim() || "note", folder } : undefined);
+  };
+  const submit = (e: React.FormEvent) => { e.preventDefault(); make(false); };
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
@@ -84,6 +101,18 @@ export function NewNoteDialog({ request, types, exists, templateFor, isMap, vaul
           <label>Opens<OpensPicker vault={vault!} value={opens} onPick={setOpens} /></label>
         </>}
         {request.hint && type.trim() !== request.hint && <div className="muted">Perhaps a <button type="button" className="linkish" onClick={() => pickType(request.hint!)} data-testid="new-note-hint">{request.hint}</button>, by the heading it's under</div>}
+        {asked.length > 0 && (
+          // the fields' own buttons (pick a date, remove a chip) mustn't create the note
+          <div className="new-note-fields" role="group" aria-label="What it should have" data-testid="new-note-fields" onClick={(e) => { if ((e.target as Element).closest("button")) e.preventDefault(); }}>
+            {asked.map(({ key, field }) => (
+              <div key={type.trim() + key} className="prop-row">
+                <label title={fieldTip(key, field)}>{fieldName(vault, type.trim(), key)}</label>
+                <div className="prop-input"><PropertyInput vault={vault} note={stand} k={key} value={values[key]} field={field} cursor={cursor} disabled={false} ghost={values[key] === undefined}
+                  onSet={(k, v) => setValues((x) => ({ ...x, [k]: v ?? undefined }))} onDelete={(k) => setValues((x) => ({ ...x, [k]: undefined }))} /></div>
+              </div>
+            ))}
+          </div>
+        )}
         <label>Folder<input value={folder} onChange={(e) => { ownFolder.current = true; setFolder(e.target.value); }} placeholder="(vault root)" /></label>
         {isMap?.(type.trim())
           ? <div className="muted">A map gets its own space and a frame (bounds) that takes the image's size when you pick its image</div>
@@ -94,6 +123,7 @@ export function NewNoteDialog({ request, types, exists, templateFor, isMap, vaul
         {error && <div className="banner error">{error}</div>}
         <div className="modal-buttons">
           <button type="button" onClick={onCancel}>Cancel</button>
+          {canAdd && <button type="button" onClick={() => make(true)} disabled={!clean || !!error || !known} title={placed ? "Create it here, then ask for the next one, which has no place yet" : "Create it, then ask for the next one"} data-testid="new-note-another">Create and add another</button>}
           <button type="submit" className="primary" disabled={!clean || !!error || !known} title={known ? undefined : "Choose a type, or create this one"}>Create</button>
         </div>
       </form>

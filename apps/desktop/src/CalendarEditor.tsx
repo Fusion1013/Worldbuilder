@@ -1,3 +1,4 @@
+import { WorldWindow, type WorldSection } from "./WorldWindow.tsx";
 import { useMemo, useState } from "react";
 import { parseDocument } from "yaml";
 import { Calendar, CALENDARS_FOLDER, GREGORIAN, hasMonth, mergeCalendarium, monthLayout, nextFull, planetReturns, planetSpan, seasonAt, shiftForBrightest, shiftForFull, slug, writeCalendarText, DEFAULT_NODES, measuredRates, skyErrors, startFor, type DoubleEclipseDef, type EclipseDef, type Rate, type CalendarDef, type MoonDef, type PlanetDef, type Mutation, type SeasonDef, type Vault } from "@worldbuilder/core";
@@ -10,6 +11,7 @@ interface Props {
   version: number;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
   onClose: () => void;
+  onGo: (s: WorldSection) => void;
   onStatus: (text: string, kind?: "error") => void;
 }
 
@@ -23,7 +25,7 @@ const numOr = (s: string, d?: number) => (s.trim() === "" || isNaN(Number(s)) ? 
  * seasons and moons with a live year preview; import from Calendarium, and re-import when it changed.
  * Saving is one undoable step that rewrites only the keys that changed.
  */
-export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props) {
+export function CalendarEditor({ vault, version, run, onClose, onGo, onStatus }: Props) {
   const list = vault.calendars.list;
   const defaultId = vault.calendars.default.id;
   const [sel, setSel] = useState<string | null>(list.find((c) => c.id === defaultId && vault.fileText(pathOf(c.id)) !== null)?.id ?? list[0]?.id ?? null);
@@ -85,9 +87,18 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
   const preview = cal && draft ? cal.def.months.map((_, m) => m).filter((m) => hasMonth(cal, year, m)).map((m) => monthLayout(cal, year, m)) : null;
 
   return (
-    <div className="modal-backdrop" onMouseDown={outside}>
-      {prompt}
-      <div className="modal wide calendar-editor" role="dialog" aria-label="Calendars">
+    <WorldWindow at="calendars" onGo={(x) => guard(() => onGo(x))} onClose={() => guard(onClose)} outside={outside} prompt={prompt}
+      saving={influences ? <>
+        {inf?.missing && <span className="query-error" role="alert">Each influence needs a name and a condition</span>}
+        <div className="spacer" />
+        {inf?.dirty && <button onClick={() => inf.revert()}>Revert</button>}
+        <button className="primary" disabled={!inf?.dirty || !inf.canSave} onClick={() => void inf!.save()}>Save</button>
+      </> : <>
+        <div className="spacer" />
+        {draft && dirty && <button onClick={() => setDraft(saved ? clone(saved) : null)}>Revert</button>}
+        <button className="primary" disabled={!draft || !dirty || !!check.error || !isFile} onClick={() => void save()}>Save</button>
+      </>}>
+      <div className="calendar-editor">
         <div className="cal-side">
           <h3>Calendars</h3>
           {list.map((c) => {
@@ -119,7 +130,7 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
           })}
         </div>
 
-        {influences ? <div className="cal-main"><InfluenceEditor vault={vault} version={version} run={run} onClose={() => guard(onClose)} onStatus={onStatus} onDraft={setInf} /></div> : <div className="cal-main">
+        {influences ? <div className="cal-main"><InfluenceEditor vault={vault} version={version} run={run} onStatus={onStatus} onDraft={setInf} /></div> : <div className="cal-main">
           {!draft && <div className="empty">No calendar files yet. The world uses a built-in Gregorian calendar until you add or import one.</div>}
           {draft && (
             <>
@@ -267,14 +278,9 @@ export function CalendarEditor({ vault, version, run, onClose, onStatus }: Props
               </div>
             </>
           )}
-          <div className="modal-buttons">
-            {draft && dirty && <button onClick={() => setDraft(saved ? clone(saved) : null)}>Revert</button>}
-            <button onClick={() => guard(onClose)}>Close</button>
-            {draft && <button className="primary" disabled={!dirty || !!check.error || !isFile} onClick={() => void save()}>Save</button>}
-          </div>
         </div>}
       </div>
-    </div>
+    </WorldWindow>
   );
 }
 

@@ -99,10 +99,10 @@ Every region of today's UI becomes a panel kind. *Multi* means several instances
 | **Inspector** | `NotePanel` / `ReadNote` | yes | Follows the selection; lockable. |
 | **Map features** | `FeaturesPanel` | no | Revealed when edit mode turns on. |
 | **Locality** | `LocalityPanel` | no | Revealed by the Inspect tool. |
-| **Outline** | `WriteSidebar` sections | no | |
+| **Writing sidebar** (kind `outline`) | `WriteSidebar` sections | no | Called *Outline* until UX review 2, §1.3. |
 | **Minimap** | `Minimap` | no | |
 | **Battle** | `BattleView` | no | Opening a battle reveals it instead of replacing the centre. |
-| **Region checks** | `RegionChecks` | no | Phase 11e: from modal to panel. |
+| **Region checks** | `RegionChecks` | no | Phase 11e: from modal to panel. Since UX review 2 §8.2 it is the Workbench's *Problems* tab; the kind stays only for saved layouts. |
 | **History** | `HistoryMenu` | no | Phase 11e: from menu to panel. |
 
 The top bar (vault, Go to…, Commands, Players, Undo/Redo, Layouts menu, Window menu), the time bar at the bottom and the status bar are not dockable, so the menus that rescue a broken layout are always visible.

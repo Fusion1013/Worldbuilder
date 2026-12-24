@@ -447,7 +447,7 @@ Sizes: **S** is a change in one or two components, **M** touches several, **L** 
 | [9.3](#93-the-battle-view-is-squeezed-p2) | Battle layout | Battles | P2 | M |
 | [1.8](#18-the-right-column-is-empty-until-something-is-selected-p2) | Start page in the right column | Layout | P2 | M |
 | [3.9](#39-an-empty-vault-gives-no-way-in-p2) | First-steps checklist | Creating | P2 | M |
-| | **Step 5: polish** | | | |
+| | **Step 5: polish** (done 2026-12-24) | | | |
 | [1.3](#13-one-word-several-meanings-p3) | One word per thing | Wording | P3 | S |
 | [2.6](#26-a-delete-button-beside-every-property-p3) | Property × on hover | Inspector | P3 | S |
 | [3.8](#38-new-note-asks-for-too-little-p3) | Key fields, *add another* | Creating | P3 | S |
@@ -501,6 +501,19 @@ Sizes: **S** is a change in one or two components, **M** touches several, **L** 
 - **Battle layout (9.3).** It isn't one of the stored built-ins: the battle covers the other panels, and closing it brings them back as they were. A battle opens that way until **Battle only** is switched off. Only unit names give way to each other, the larger unit first; names of places and points of interest can still overlap them.
 - **Start page (1.8).** *Edited last* goes by the files' own dates, so edits made in Obsidian count too. It isn't shown while previewing as a player.
 - **First steps (3.9).** Each step ticks itself, and the list goes when all are done or it's hidden. Working on it turned up a bug: a list of lists was written wrongly, so every new map got settings that couldn't be read. That is fixed. *Open the sample world* copies Erathis to *Documents/Worldbuilder* the first time. The welcome screen's buttons are only in the desktop app, and there they have been compiled but not tried.
+
+**Step 5 is done (2026-12-24).** Where it differs from the suggestions, or settles something they left open:
+
+- **Words (1.3).** *Edit history* is the button for the session's steps, *Dates* the check that was called History, and *Writing sidebar* the panel that was called Outline. Saved layouts keep working.
+- **Properties (2.6).** *type*, *space* and the position have no × but a ⋯ menu, which says what taking them out does.
+- **New note (3.8).** It asks for at most eight of the fields the type expects. A type that expects nothing asks for nothing more than before.
+- **Edit tools (5.7).** Names are on until **Hide names** is pressed.
+- **Problems (8.1, 8.2).** The checks are a tab of the Workbench, *Problems*, split into *On this map* and *In the whole world*. The map's button counts only what is on its map. It opens the Workbench beside the map, so the list and the map can be seen together, and every kind of problem can be ignored and brought back.
+- **World settings (8.4).** One window with *Types*, *Icons*, *Calendars* and *Environment*. Types and Calendars keep their **Save**, since half a type or calendar shouldn't be written; Icons and Environment save at once, and the window says so. The two imports are in *World → Import*.
+- **Players (9.2).** The counts open lists of the notes. How to hide something is an expander in the same menu, not a page. *Hide from players* is in the note and in the Explorer's menus.
+- **Language rules (9.4).** *Form* or *Text*, for forms and sound changes. The table shows the values of the date on the time bar. Lines it can't show (stems, choices, other dates, part of a row) are counted and quoted below it, and stay as they are. A sound change that does several things at once is shown in the form but can only be edited as text.
+
+All five steps are built. The browser version was checked on copies of Erathis and Avasar. The desktop app itself hasn't been tried since: recent vaults, *Open the sample world* and the pop-out windows are still to be checked there.
 
 **Where to start.** Step 1 is six small changes, and it removes every case found where the app changes or loses something without saying so. After that, the command palette (3.1) and the single time bar (1.1) give the most back.
 

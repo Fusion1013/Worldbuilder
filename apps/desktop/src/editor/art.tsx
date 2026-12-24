@@ -14,6 +14,8 @@ export const ART_TOOLS: [ArtTool, string, string][] = [
   ["erase", "⌫", "Erase terrain, rivers, roads, symbols and labels"], ["river", "~", "Draw a river (drag)"], ["road", "═", "Draw a road (drag)"],
   ["stamp", "⛰", "Place a symbol (click), or scatter them (drag)"], ["label", "T", "Add a decorative label"], ["image", "🖼", "Place, move and calibrate images"],
 ];
+/** What the tool rail calls them. */
+export const ART_NAMES: Record<ArtTool, string> = { select: "Select", land: "Land", water: "Water", terrain: "Terrain", erase: "Erase", river: "River", road: "Road", stamp: "Symbol", label: "Label", image: "Image" };
 const BRUSH_TOOLS = new Set<ArtTool>(["land", "water", "terrain", "erase", "river", "road", "stamp", "label"]);
 export const AREA_BRUSHES = new Set<ArtTool>(["land", "water", "terrain", "erase"]);
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif)$/i;

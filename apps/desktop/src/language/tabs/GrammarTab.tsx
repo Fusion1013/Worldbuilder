@@ -6,6 +6,7 @@ import {
 } from "@worldbuilder/core";
 import { SoundKeys, TextField } from "../fields.tsx";
 import { Inherited, type TabProps } from "../LanguageEditor.tsx";
+import { FormsTable, useAsText } from "../LineForms.tsx";
 import { ParadigmTable, Sentence } from "../Paradigm.tsx";
 import { Numbers, Phrase } from "./PhraseTools.tsx";
 
@@ -57,6 +58,7 @@ export function GrammarTab(p: TabProps) {
 interface Part { p: TabProps; g: Grammar; read: ReturnType<typeof compileGrammar>; save: (label: string, change: Partial<Grammar>) => Promise<boolean>; own: boolean; draft: (c: Partial<Grammar>) => void }
 
 function Forms({ p, g, read, save, own, draft }: Part) {
+  const [asText, asTextButtons] = useAsText();
   const { vault, path, title } = p, tables = g.tables ?? [], [pick, setPick] = useState<string>(), [sample, setSample] = useState(""), [cell, setCell] = useState<FormCell>();
   const t = tables.find((x) => x.id === pick) ?? tables[0], members = t ? wordsOf(vault, path, t.id) : [], word = sample.trim() || (own ? members.find((w) => !w.entry.irregular) : members[0])?.entry.form || "";
   const made = t ? tryTable(read, t.id, word) : [], axes = (read.tables.find((x) => x.table.id === t?.id)?.axes ?? []).map((a) => ({ ...a, values: a.values.filter((v) => v.until === undefined) })), now = cell && made.find((c) => c.key === cell.key);
@@ -90,8 +92,11 @@ function Forms({ p, g, read, save, own, draft }: Part) {
             <label title="Only words of this class use the table; a word says its class in the Lexicon">Only class <TextField label="Class" placeholder="all of them" value={t.class ?? ""} onSave={(v) => void change("Class", { class: v.trim() || undefined })} data-testid="gr-class" /></label>
             <label title="Words that look like this use the table without being told">Looks like <TextField label="Looks like" placeholder="-a, -e" value={t.fits ?? ""} onSave={(v) => void change("Looks like", { fits: v.trim() || undefined })} data-testid="gr-fits" /></label>
           </div>
-          <Lines value={p.sounds.grammar?.tables?.find((x) => x.id === t.id)?.rules ?? []} label="Lines of the table" rows={7} placeholder={"nom sg: 0\nacc sg: -n\npl: -en"} onDraft={(l) => draft({ tables: tables.map((x) => (x.id === t.id ? { ...x, rules: l } : x)) })} onSave={(l) => void change("Forms", { rules: l })} testid="gr-rules" />
+          <div className="le-line">{asTextButtons}</div>
+          {asText || !axes.length ? <Lines value={p.sounds.grammar?.tables?.find((x) => x.id === t.id)?.rules ?? []} label="Lines of the table" rows={7} placeholder={"nom sg: 0\nacc sg: -n\npl: -en"} onDraft={(l) => draft({ tables: tables.map((x) => (x.id === t.id ? { ...x, rules: l } : x)) })} onSave={(l) => void change("Forms", { rules: l })} testid="gr-rules" />
+            : <FormsTable axes={axes} rules={p.sounds.grammar?.tables?.find((x) => x.id === t.id)?.rules ?? []} onSave={(l) => void change("Forms", { rules: l })} onText={<><b>Text</b> shows all of them.</>} />}
           <Problems list={read.problems.filter((x) => x.part === "tables" && x.table === t.id)} />
+          {asText && <>
           <SoundKeys symbols={(p.sounds.phonology?.inventory ?? []).map((x) => x.symbol).filter((x) => !/^[a-z]$/.test(x))} extra={["∅"]} />
           <details><summary>How to write them</summary><div className="muted small le-help">
             <p><code>acc pl: -um</code> an ending; <code>ge- -t</code> goes around the word; <code>-um-</code> goes inside it; <code>0</code> leaves it as it is; <code>none</code> says there is no such form.</p>
@@ -100,6 +105,7 @@ function Forms({ p, g, read, save, own, draft }: Part) {
             <p><code>past = i {">"} a</code> names a stem, used as <code>{"{past} -on"}</code>. <code>stem = an {">"} 0 / _#</code> is what all lines start from, and <code>{"{word}"}</code> the word itself. A word of its own: <code>pst: hav {"{past}"}</code>, or <code>"went"</code> for another word altogether.</p>
             <p><code>[0880] dat: none</code> from then on, <code>[until 0880]</code> before.</p>
           </div></details>
+          </>}
           <button className="linkish small" onClick={() => void save(`Remove the table ${nameOf(t)}`, { tables: tables.filter((x) => x.id !== t.id) })}>Remove this table</button>
         </div>}
         <h4>Where parts meet <span className="muted">for all endings</span></h4>

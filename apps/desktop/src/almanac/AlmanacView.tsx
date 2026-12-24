@@ -3,7 +3,7 @@
  * year below. The chosen day is the time cursor, so the map follows; paging through months leaves it alone.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { eclipseLabel, eclipsesOn, hasMonth, almanacSpan, monthPage, moonsOn, nearestMonth, planetsOn, planetWord, seasonAt, stepMonth, yearPage, type AlmanacEntry, type AlmanacKind, type Calendar, type Cursor, type MoonDay, type NoteRecord, type Eclipse, type Vault, type VagueEntry } from "@worldbuilder/core";
+import { eclipses, eclipseLabel, eclipsesOn, hasMonth, almanacSpan, monthPage, moonsOn, nearestMonth, planetsOn, planetWord, seasonAt, stepMonth, yearPage, type AlmanacEntry, type AlmanacKind, type Calendar, type Cursor, type MoonDay, type NoteRecord, type Eclipse, type Vault, type VagueEntry } from "@worldbuilder/core";
 import { Popover } from "../FilterBar.tsx";
 import { colorOf } from "../mapstyle.ts";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
@@ -46,6 +46,24 @@ export function MoonIcon({ on, color, size = 10 }: { on: MoonDay; color?: string
   );
 }
 
+/** The height of a bar with the gap under it. */
+const BAR_H = 18, MAX_BARS = 3;
+interface Bar { e: AlmanacEntry; at: number; to: number; lane: number; /** It goes on in the next row. */ more: boolean; /** It began before this row. */ on: boolean }
+/** What lasts several days in one week, as bars over its days; what doesn't fit stays in the days. */
+function barsOf(cells: (number | null)[], entries: (day: number) => AlmanacEntry[], first: number): { bars: Bar[]; lanes: number; drawn: Set<AlmanacEntry> } {
+  const spans = new Map<AlmanacEntry, { at: number; to: number }>();
+  cells.forEach((d, k) => { if (d !== null) for (const e of entries(d)) if (e.to > e.from) { const s = spans.get(e); if (s) s.to = k; else spans.set(e, { at: k, to: k }); } });
+  const bars: Bar[] = [], ends: number[] = [], drawn = new Set<AlmanacEntry>();
+  for (const [e, s] of [...spans].sort((a, b) => a[1].at - b[1].at || b[1].to - a[1].to)) {
+    let lane = ends.findIndex((x) => x < s.at);
+    if (lane < 0) { if (ends.length >= MAX_BARS) continue; lane = ends.length; }
+    ends[lane] = s.to;
+    drawn.add(e);
+    bars.push({ e, ...s, lane, more: e.to > first + cells[s.to]! - 1, on: e.from < first + cells[s.at]! - 1 });
+  }
+  return { bars, lanes: ends.length, drawn };
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export function AlmanacView({ vault, version, cursor, onCursor, match, selected, onOpen, onNew, prefs, onPrefs }: Props) {
@@ -76,6 +94,16 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
   const m = useMemo(() => monthPage(vault, year, month, { cal, match }), [vault, version, year, month, cal, match]);
   const y = useMemo(() => yearPage(vault, year, { cal, match }), [vault, version, year, cal, match]);
   const today = useMemo(() => (now === null ? null : almanacSpan(vault, now, now, match)), [vault, version, now, match]);
+  // what comes next, for a year from the day shown: once each, sessions, festivals and eclipses among it
+  const coming = useMemo(() => {
+    const at = now ?? vault.present();
+    if (at === null) return [];
+    const to = at + Math.ceil(world.meanYear), seen = new Set<string>();
+    const out: { t: number; e?: AlmanacEntry; sky?: Eclipse }[] = [];
+    for (const e of almanacSpan(vault, at + 1, to, match).entries.sort((a, b) => a.from - b.from)) if (e.from > at && e.end !== "end" && !hidden.has(e.kind) && !seen.has(e.n.path)) { seen.add(e.n.path); out.push({ t: e.from, e }); }
+    if (!hidden.has("eclipse")) for (const sky of eclipses(vault, at + 1, to).slice(0, 3)) out.push({ t: sky.day, sky });
+    return out.sort((a, b) => a.t - b.t).slice(0, 8);
+  }, [vault, version, now, match, hidden, world]);
   const inView = now !== null && now >= m.layout.from && now < m.layout.from + m.layout.days;
   const seasons = [...new Set(m.days.map((d) => d.season).filter((s) => !!s))];
 
@@ -161,22 +189,26 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
         <div className="al-month">
           <div ref={grid} className="al-grid" role="group" aria-label={`${m.layout.name} ${year}`} style={{ gridTemplateColumns: `repeat(${m.layout.columns}, minmax(0, 1fr))` }} onKeyDown={onKey} data-testid="almanac-month">
             {m.layout.weekdays?.map((w, i) => <div key={"w" + i} className="al-weekday" title={w}>{w}</div>)}
-            {m.layout.rows.flatMap((r, i) => r.cells.map((d, k) => {
-              if (d === null) return <div key={`${i}/${k}`} />;
-              const x = m.days[d - 1], on = x.t === now, list = x.entries.filter(show), moons = hidden.has("moons") ? [] : x.moons, dark = hidden.has("eclipse") ? [] : x.eclipses, planets = hidden.has("planets") ? [] : x.planets;
-              const title = [cals.format(x.t, "day", cal), x.season?.name, ...moons.map((q) => `${q.moon.name}: ${q.on.name}`), ...dark.map((e) => eclipseLabel(vault, e)), ...planets.map((q) => `${q.planet.name}: ${planetWord(q.state)}`), ...list.map((e) => e.n.title)].filter(Boolean).join("\n");
+            {m.layout.rows.flatMap((r, i) => { const line = i + (m.layout.weekdays ? 2 : 1), week = barsOf(r.cells, (d) => m.days[d - 1].entries.filter(show), m.layout.from); return [...r.cells.map((d, k) => {
+              if (d === null) return null;
+              const x = m.days[d - 1], on = x.t === now, list = x.entries.filter((e) => show(e) && !week.drawn.has(e)), all = x.entries.filter(show), moons = hidden.has("moons") ? [] : x.moons, dark = hidden.has("eclipse") ? [] : x.eclipses, planets = hidden.has("planets") ? [] : x.planets;
+              const title = [cals.format(x.t, "day", cal), x.season?.name, ...moons.map((q) => `${q.moon.name}: ${q.on.name}`), ...dark.map((e) => eclipseLabel(vault, e)), ...planets.map((q) => `${q.planet.name}: ${planetWord(q.state)}`), ...all.map((e) => e.n.title)].filter(Boolean).join("\n");
               return (
                 <button key={`${i}/${k}`} className={"al-day" + (on ? " on" : "") + (r.free ? " free" : "")} aria-pressed={on} aria-label={title.replace(/\n/g, ", ")} title={title} tabIndex={x.t === focusDay ? 0 : -1} data-day={x.t}
-                  style={x.season ? { borderBottomColor: seasonColor(world.def, x.season) } : undefined}
+                  style={{ gridRow: line, gridColumn: k + 1, ...(x.season && { borderBottomColor: seasonColor(world.def, x.season) }) }}
                   onClick={() => onCursor(x.t)} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, t: x.t, doc: e.currentTarget.ownerDocument }); }}>
                   <span className="al-num">{d}<span className="al-moons">{moons.map((q) => <MoonIcon key={q.moon.name} on={q.on} color={q.moon.color} />)}</span></span>
+                  {week.lanes > 0 && <span style={{ flex: "none", height: week.lanes * BAR_H - 2 }} />}
                   {dark.map((e, j) => <span key={"e" + j} className="al-chip al-eclipse" style={{ "--c": moonColor(e) } as React.CSSProperties}>{e.name}</span>)}
                   {planets.map((q) => <span key={"p" + q.planet.name} className="al-chip al-planet" style={{ "--c": q.planet.color ?? "#d8dee9" } as React.CSSProperties}>{q.planet.name} {q.state}</span>)}
                   {list.slice(0, 3).map((e, j) => <span key={j} className="al-chip" style={{ "--c": colorOf(vault, e.n.type) } as React.CSSProperties}>{e.n.title}</span>)}
                   {list.length > 3 && <span className="al-more">+{list.length - 3}</span>}
                 </button>
               );
-            }))}
+            }), ...week.bars.map((b) => (
+              <button key={`${i}/${b.e.n.path}/${b.e.from}`} className={"al-bar" + (b.more ? " more" : "") + (b.on ? " on" : "")} style={{ gridRow: line, gridColumn: `${b.at + 1} / ${b.to + 2}`, marginTop: 20 + b.lane * BAR_H, "--c": colorOf(vault, b.e.n.type) } as React.CSSProperties}
+                title={`${b.e.n.title}\n${cals.format(b.e.from, "day", cal)} – ${cals.format(b.e.to, "day", cal)}`} tabIndex={-1} onClick={() => onOpen(b.e.n.path)}>{b.e.n.title}</button>
+            ))]; })}
           </div>
           {vagueMonth.length > 0 && <div className="al-vague" data-testid="almanac-vague-month"><h4>Some time in {m.layout.name}</h4><ul>{vagueMonth.map(row)}</ul></div>}
         </div>
@@ -197,6 +229,12 @@ export function AlmanacView({ vault, version, cursor, onCursor, match, selected,
               </div>
             </>
           )}
+          {coming.length > 0 && <div className="al-coming" data-testid="almanac-coming"><h4>Coming up</h4><ul>
+            {coming.map((x, i) => (
+              <li key={i}><button className="linkish al-when" title="Go to that day" onClick={() => onCursor(x.t)}>{cals.format(x.t, "day", cal)}</button>
+                {x.e ? <button className="linkish" onClick={() => onOpen(x.e!.n.path)}><span className="dot" style={{ background: colorOf(vault, x.e.n.type) }} />{x.e.n.title}</button> : <span><span className="dot" style={{ background: moonColor(x.sky!) }} />{eclipseLabel(vault, x.sky!)}</span>}</li>
+            ))}
+          </ul></div>}
         </div>
       </div>
 

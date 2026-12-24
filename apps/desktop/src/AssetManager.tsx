@@ -1,3 +1,4 @@
+import { WorldWindow, type WorldSection } from "./WorldWindow.tsx";
 import { askConfirm } from "./workspace/ask.tsx";
 import { useMemo, useRef, useState } from "react";
 import type { Vault } from "@worldbuilder/core";
@@ -5,7 +6,7 @@ import { useEscape } from "./util.ts";
 import { BUILTIN_ICONS, builtinIconUrl, ICON_FOLDER } from "./icons.ts";
 import { iconEntries, type IconEntry } from "./mapstyle.ts";
 
-interface Props { vault: Vault; version: number; onClose: () => void; onStatus: (text: string, kind: "info" | "error") => void }
+interface Props { vault: Vault; version: number; onClose: () => void; onGo: (s: WorldSection) => void; onStatus: (text: string, kind: "info" | "error") => void }
 
 const OK_TYPES = /\.(svg|png|webp|jpe?g)$/i;
 
@@ -13,7 +14,7 @@ const OK_TYPES = /\.(svg|png|webp|jpe?g)$/i;
  * Marker icons for this world: built-ins, replaced ones and added ones. Replacing writes a file to
  * `_worldbuilder/assets/icons/<name>.<ext>`; Reset moves that file to the vault's .trash.
  */
-export function AssetManager({ vault, version, onClose, onStatus }: Props) {
+export function AssetManager({ vault, version, onClose, onGo, onStatus }: Props) {
   useEscape(onClose);
   const entries = useMemo(() => iconEntries(vault), [vault, version]);
   const usedBy = useMemo(() => {
@@ -53,14 +54,8 @@ export function AssetManager({ vault, version, onClose, onStatus }: Props) {
   const cleanNew = newName.trim().toLowerCase().replace(/\s+/g, "-");
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal assets" role="dialog" aria-label="Assets">
-        <div className="modal-head">
-          <h3>Marker icons</h3>
-          <input type="search" placeholder="Find" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an icon" />
-          <div className="spacer" />
-          <button onClick={onClose}>Close</button>
-        </div>
+    <WorldWindow at="icons" onGo={onGo} onClose={onClose} tools={<input type="search" placeholder="Find an icon" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an icon" />}
+      saving={<span className="muted small">Icons are saved as you choose them. Reset takes one back.</span>}>
         <p className="muted small">Replace a built-in icon for this world only, or add your own. Files go to <code>{ICON_FOLDER}/</code>, which syncs with the vault. Drop a file on an icon to replace it.</p>
         <div className="icon-grid">
           {shown.map((e) => (
@@ -84,10 +79,8 @@ export function AssetManager({ vault, version, onClose, onStatus }: Props) {
         <div className="row add-icon">
           <input placeholder="new icon name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New icon name" />
           <button disabled={!cleanNew || busy || /[\\/:*?"<>|.]/.test(cleanNew)} onClick={() => { pick(cleanNew); setNewName(""); }}>Add icon…</button>
-          <span className="muted small">Icon packs (import/export) come later.</span>
         </div>
         <input ref={fileRef} type="file" accept=".svg,.png,.webp,.jpg,.jpeg" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f && pending.current) void write(pending.current, f); }} />
-      </div>
-    </div>
+    </WorldWindow>
   );
 }

@@ -9,7 +9,7 @@ import { NextTab } from "./NextTab.tsx";
 import { UnfinishedTab } from "./UnfinishedTab.tsx";
 import { WantedTab } from "./WantedTab.tsx";
 
-export type WorkbenchTab = "next" | "wanted" | "unfinished" | "fields" | "text" | "coverage";
+export type WorkbenchTab = "next" | "wanted" | "unfinished" | "fields" | "text" | "coverage" | "problems";
 /** The panel's own state, saved with the layout. */
 export interface WorkbenchPrefs {
   tab?: WorkbenchTab;
@@ -44,6 +44,9 @@ export interface WorkbenchProps {
   /** Open a note in the Text view, at a line of its body. */
   onWrite: (path: string, line?: number) => void;
   onNewNote: (r: NewNoteRequest) => void;
+  /** The Problems tab, and how many there are. */
+  problems?: ReactNode;
+  problemCount?: number;
 }
 
 /** Where each tab was scrolled to: opening the Text view hides this panel, and coming back shouldn't start over. */
@@ -98,14 +101,15 @@ export function WorkbenchView(p: WorkbenchProps) {
           {count("fields", "Fields")}
           {count("text", "From text", facts.length)}
           {count("coverage", "Coverage")}
+          {count("problems", "Problems", p.problemCount)}
         </div>
-        <label className="chk" title={p.match ? undefined : "No filter is set: everything is listed"}>
-          <input type="checkbox" checked={!!prefs.scoped} onChange={(e) => set({ scoped: e.target.checked })} data-testid="wk-scoped" /> Only notes matching the filter</label>
-        {tab !== "coverage" && tab !== "next" && <label className="chk"><input type="checkbox" checked={notNeeded} onChange={(e) => set({ notNeeded: e.target.checked })} data-testid="wk-not-needed" /> {tab === "text" ? "Show what was rejected" : "Show what's not needed"}</label>}
+        {tab !== "problems" && <label className="chk" title={p.match ? undefined : "No filter is set: everything is listed"}>
+          <input type="checkbox" checked={!!prefs.scoped} onChange={(e) => set({ scoped: e.target.checked })} data-testid="wk-scoped" /> Only notes matching the filter</label>}
+        {tab !== "coverage" && tab !== "next" && tab !== "problems" && <label className="chk"><input type="checkbox" checked={notNeeded} onChange={(e) => set({ notNeeded: e.target.checked })} data-testid="wk-not-needed" /> {tab === "text" ? "Show what was rejected" : "Show what's not needed"}</label>}
       </header>
       {[...vault.workbench.errors, ...(tab === "text" ? vault.prose.errors : [])].map((e) => <div key={e} className="banner error" role="alert">{e}</div>)}
       <div className="wk-body" ref={body} onKeyDown={onKeyDown} onScroll={(e) => scrolls.set(key, e.currentTarget.scrollTop)}>
-        {open ? <NextTab {...p} gaps={open} set={set} /> : tab === "wanted" ? <WantedTab {...p} list={wanted} /> : grid ? <CoverageTab {...p} grid={grid} set={set} /> : tab === "fields" ? <FieldsTab {...p} list={fields} scope={scope} set={set} /> : tab === "text" ? <FromTextTab {...p} list={facts} clashes={clashes} names={names} boxes={boxes} set={set} /> : <UnfinishedTab {...p} list={unfinished} set={set} />}
+        {tab === "problems" ? p.problems : open ? <NextTab {...p} gaps={open} set={set} /> : tab === "wanted" ? <WantedTab {...p} list={wanted} /> : grid ? <CoverageTab {...p} grid={grid} set={set} /> : tab === "fields" ? <FieldsTab {...p} list={fields} scope={scope} set={set} /> : tab === "text" ? <FromTextTab {...p} list={facts} clashes={clashes} names={names} boxes={boxes} set={set} /> : <UnfinishedTab {...p} list={unfinished} set={set} />}
       </div>
     </div>
   );

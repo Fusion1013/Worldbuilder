@@ -21,7 +21,7 @@ export function toggleMaximize(p: IDockviewPanel) {
 }
 
 const SHORTCUTS: Record<string, string> = { text: "Ctrl+Shift+E" };
-const openable = () => Object.values(PANELS).filter((k) => k.kind !== "battle");
+const openable = () => Object.values(PANELS).filter((k) => k.kind !== "battle" && k.kind !== "checks");
 
 /**
  * Open another panel of a multi kind. A Map is one of the map's panes (MapPanes), so the workspace
@@ -105,12 +105,16 @@ export function pickLayoutFile(ws: Ws) {
 export function worldMenu(ws: Ws): MenuItem[] {
   const off = ws.previewing, gm = (title: string) => (off ? "Not while previewing as a player" : title);
   return [
-    { label: "Types…", testid: "world-types", title: "Type schemas", onClick: () => ws.setSchemaEditor(ws.selected ? ws.vault.get(ws.selected)?.type ?? "" : "") },
-    { label: "Icons…", testid: "world-icons", title: "Marker icons for this world", onClick: () => ws.setAssets(true) },
-    { label: "Calendars…", testid: "world-calendars", title: "Calendars of this world", onClick: () => ws.setCalendarEditor(true) },
-    { label: "Environment…", testid: "world-environment", title: gm("Biomes, climates, heights: their values, the rules that work them out, and travel"), disabled: off, onClick: () => ws.setEnvironmentEditor(true) },
-    { label: "Import a canvas…", testid: "world-canvas", title: gm("Turn an Obsidian canvas of a family or of relations into notes"), disabled: off, onClick: () => ws.setCanvasImport(true) },
-    { label: "Import a family tree…", testid: "world-gedcom", title: gm("Read a GEDCOM file from a genealogy program"), disabled: off, onClick: () => ws.setGedcomImport(true) },
+    { label: "World settings", heading: true },
+    { label: "Types…", testid: "world-types", title: "Type schemas", onClick: () => ws.openWorld("types", ws.selected ? ws.vault.get(ws.selected)?.type ?? "" : "") },
+    { label: "Icons…", testid: "world-icons", title: "Marker icons for this world", onClick: () => ws.openWorld("icons") },
+    { label: "Calendars…", testid: "world-calendars", title: "Calendars of this world", onClick: () => ws.openWorld("calendars") },
+    { label: "Environment…", testid: "world-environment", title: gm("Biomes, climates, heights: their values, the rules that work them out, and travel"), disabled: off, onClick: () => ws.openWorld("environment") },
+    SEP,
+    { label: "Import", items: [
+      { label: "A canvas…", testid: "world-canvas", title: gm("Turn an Obsidian canvas of a family or of relations into notes"), disabled: off, onClick: () => ws.setCanvasImport(true) },
+      { label: "A family tree…", testid: "world-gedcom", title: gm("Read a GEDCOM file from a genealogy program"), disabled: off, onClick: () => ws.setGedcomImport(true) },
+    ] },
   ];
 }
 

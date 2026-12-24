@@ -34,6 +34,8 @@ interface Props {
   /** Open the Text view on the note, at a line of its text. */
   onWrite?: (path: string, line?: number) => void;
   onTrash: (path: string) => void;
+  /** Keep the note from players, or not. */
+  onHide?: (path: string, on: boolean) => void;
   onRename?: RenameFn;
   /** Make the note a broken link leads to. */
   onCreateLinked?: (target: string) => void;
@@ -176,6 +178,7 @@ export function NotePanel(p: Props) {
             </button>
           ))}
           {(note.place || placeNow) && <button onClick={() => p.onShowOnMap(note.path)}>Show on map</button>}
+          {p.onHide && (note.data.secret === true || !vault.isSecret(note)) && <button onClick={() => p.onHide!(note.path, note.data.secret !== true)} title={note.data.secret === true ? "Players will see it again" : "Players don't see it, nor links to it"} data-testid="note-hide">{note.data.secret === true ? "Show to players" : "Hide from players"}</button>}
           <button className="danger" onClick={() => p.onTrash(note.path)} title="Moves the file to the vault's .trash folder">Delete</button>
         </div>
       </header>}

@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { linkCompletions, nextInPattern, parseRecurring, vaultTags, type Calendar, type CalDate, type Cursor, type Precision, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
+import { LinkedText } from "./LinkedText.tsx";
 import { useOutsideClose } from "./FilterBar.tsx";
 
 export const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
@@ -236,8 +237,10 @@ export function BoundsInput({ k, box, disabled, onSet }: { k: string; box: [[num
  * Text: a box that starts one line high and grows as the text wraps, so long values can be read
  * whole. Enter saves; Shift+Enter starts a new line. With `list` (suggestions) it's a plain input.
  */
-export function TextInput({ k, value, disabled, placeholder, list, onCommit }: {
-  k: string; value: string; disabled?: boolean; placeholder?: string; list?: string; onCommit: (text: string) => void;
+export function TextInput({ k, value, disabled, placeholder, list, onCommit, autoFocus, onLeave }: {
+  k: string; value: string; disabled?: boolean; placeholder?: string; list?: string; onCommit: (text: string) => void; autoFocus?: boolean;
+  /** Runs when the box is left, saved or not. */
+  onLeave?: () => void;
 }) {
   const [draft, setDraft, cancel, cancelled] = useDraft(value);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -251,7 +254,7 @@ export function TextInput({ k, value, disabled, placeholder, list, onCommit }: {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const commit = () => { if (!cancelled() && draft !== value) onCommit(draft); };
+  const commit = () => { if (!cancelled() && draft !== value) onCommit(draft); onLeave?.(); };
   const keys = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); }
     if (e.key === "Escape") cancel(e.currentTarget);
@@ -260,8 +263,20 @@ export function TextInput({ k, value, disabled, placeholder, list, onCommit }: {
     return <input value={draft} disabled={disabled} aria-label={k} placeholder={placeholder} list={list}
       onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={keys} />;
   }
-  return <textarea ref={ref} className="grow" value={draft} disabled={disabled} aria-label={k} placeholder={placeholder} rows={1}
+  return <textarea ref={ref} className="grow" autoFocus={autoFocus} value={draft} disabled={disabled} aria-label={k} placeholder={placeholder} rows={1}
     onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={keys} />;
+}
+
+/** Text with links in it: reads as text with links to click, and becomes a box with the text as written when it's edited. */
+export function LinkTextInput({ vault, k, value, disabled, onCommit, onOpen }: { vault: Vault; k: string; value: string; disabled?: boolean; onCommit: (text: string) => void; onOpen?: (path: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (editing && !disabled) return <TextInput k={k} value={value} onCommit={onCommit} autoFocus onLeave={() => setEditing(false)} />;
+  return (
+    <div className={"text-shown" + (disabled ? " disabled" : "")} role="group" aria-label={k} tabIndex={disabled ? undefined : 0} title={disabled ? undefined : "Click the text to edit it"} data-testid={`shown-${k}`}
+      onClick={() => { if (!disabled) setEditing(true); }} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget && !disabled) { e.preventDefault(); setEditing(true); } }}>
+      <LinkedText vault={vault} text={value} onOpen={onOpen} />
+    </div>
+  );
 }
 
 // ---------- images ----------

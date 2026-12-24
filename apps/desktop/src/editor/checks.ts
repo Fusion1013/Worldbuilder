@@ -53,7 +53,7 @@ export function checkInput(vault: Vault, space: string, cursor: Cursor): CheckIn
     settlement: SETTLEMENTS.some((t) => vault.schemas.isA(n.type, t)), port: (n.tags ?? []).includes("port"),
   }));
   const ext = extentOf(vault, space, items);
-  return { features, places, land: land.length ? land : undefined, bounds: vault.spaceBounds(space) ? ext : undefined, tol: tolerances(ext), byId };
+  return { features, places, land: land.length ? land : undefined, units: vault.spaceDef(space).units, bounds: vault.spaceBounds(space) ? ext : undefined, tol: tolerances(ext), byId };
 }
 
 // ---- cache: results per feature and per pair, keyed by the shape files' contents
@@ -74,7 +74,7 @@ export function shapeIssues(vault: Vault, space: string, cursor: Cursor, only?: 
   const inp = checkInput(vault, space, cursor);
   const fs = inp.features;
   const sigs = new Map(fs.map((f) => [f.id, sig(vault, inp.byId.get(f.id), f)]));
-  const ctx = `${space}|${inp.land ? sig(vault, undefined, { id: "land", title: "", shape: { kind: "area", polys: inp.land } }) + inp.land.length : ""}|${JSON.stringify(inp.tol)}`;
+  const ctx = `${space}|${inp.land ? sig(vault, undefined, { id: "land", title: "", shape: { kind: "area", polys: inp.land } }) + inp.land.length : ""}|${JSON.stringify(inp.tol)}|${inp.units ?? ""}`;
   const out: ShapeIssue[] = [];
   const memo = (key: string, f: () => ShapeIssue[]) => { let r = cache.get(key); if (!r) { r = f(); cache.set(key, r); } return r; };
   for (const f of fs) {

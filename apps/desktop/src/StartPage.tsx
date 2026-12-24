@@ -25,11 +25,11 @@ function useEdited(vault: Vault, version: number): NoteRecord[] {
 }
 
 export function StartPage() {
-  const { vault, version, run, openNote, openAt, setNewNote, startPlacing, setChecksOpen, historyCount, regionIssues, shapeList, reveal, dockApi, setSwitcher, selected } = useWs();
+  const { vault, version, run, openNote, openAt, setNewNote, startPlacing, openChecks, problems, reveal, dockApi, setSwitcher, selected } = useWs();
   const edited = useEdited(vault, version);
   const waiting = useMemo(() => unplacedNotes(vault), [vault, version]);   // eslint-disable-line react-hooks/exhaustive-deps
   const open = useMemo(() => gaps(vault), [vault, version]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const checks = historyCount + regionIssues.length + shapeList.length;
+  const checks = problems.here + problems.world;
   /** The Workbench on one of its tabs. */
   const workbench = (x: Partial<WorkbenchPrefs>) => {
     reveal("workbench", { focus: true });
@@ -44,7 +44,7 @@ export function StartPage() {
       <FirstSteps />
       <p className="muted">Pick a note in the list or on the map, or <button className="linkish" onClick={() => setSwitcher(true)}>go to one by name</button> (Ctrl+O).</p>
       {edited.length > 0 && <section data-testid="start-edited"><h3>Edited last</h3>{edited.map((n) => <div key={n.path} className="start-row">{row(n)}</div>)}</section>}
-      {checks > 0 && <section data-testid="start-checks"><h3>Checks</h3><button className="start-note" onClick={() => setChecksOpen(true)}>⚠ {checks} {checks === 1 ? "thing" : "things"} to look at</button></section>}
+      {checks > 0 && <section data-testid="start-checks"><h3>Problems</h3><button className="start-note" onClick={openChecks}>⚠ {checks} {checks === 1 ? "thing" : "things"} to look at</button></section>}
       {waiting.length > 0 && <section data-testid="start-unplaced">
         <h3>Not on a map yet <span className="count">{waiting.length}</span></h3>
         {waiting.slice(0, WAITING).map((n) => <div key={n.path} className="start-row">{row(n)}<button onClick={() => startPlacing(n.path)} title={`Then click the map where ${n.title} is`}>Place</button></div>)}
@@ -62,7 +62,7 @@ const IMAGES = ".png,.jpg,.jpeg,.webp,.svg,.gif";
 
 /** Four steps from an empty folder to a world with a map; each ticks itself. Gone once done, or when hidden. */
 function FirstSteps() {
-  const { vault, version, info, run, setPlacing, setCalendarEditor, setStatus, goMap, setSelected } = useWs();
+  const { vault, version, info, run, setPlacing, openWorld, setStatus, goMap, setSelected } = useWs();
   const key = `wb.firstSteps:${info.root}`;
   const [hidden, setHidden] = useState(() => store.get<boolean>(key, false));
   const [busy, setBusy] = useState(false);
@@ -109,7 +109,7 @@ function FirstSteps() {
         {step(done.types, "Add starter types", `Places, people, events, factions and more: ${missingStarters(vault).length} kinds of note, each with its fields. You can change them later.`, "Add the types", "step-types", addTypes)}
         {step(done.map, "Add a map image", "A picture of your world. It is copied into this vault.", busy ? "Adding…" : "Choose a picture…", "step-map", () => file.current?.click())}
         {step(done.place, "Place your first note", "Name a town or a mountain, then click where it is.", "Place a note…", "step-place", () => setPlacing(clickPlace()))}
-        {step(done.calendar, "Set the calendar", "Your world's months and years. Without one, dates use the Gregorian calendar.", "Calendars…", "step-calendar", () => setCalendarEditor(true))}
+        {step(done.calendar, "Set the calendar", "Your world's months and years. Without one, dates use the Gregorian calendar.", "Calendars…", "step-calendar", () => openWorld("calendars"))}
       </ol>
       <input ref={file} type="file" accept={IMAGES} hidden data-testid="step-map-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addMap(f); }} />
     </section>

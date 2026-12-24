@@ -19,10 +19,11 @@ import { MenuList, SEP, type MenuItem } from "../Menu.tsx";
 import { PlaceNoteForm } from "../../PlaceNote.tsx";
 
 export const Dialogs = memo(function Dialogs() {
-  const { palette, setPalette, shortcuts, setShortcuts, envLayer, environmentEditor, setEnvironmentEditor, allTypes, assets, calendarEditor, canvasImport, gedcomImport, setGedcomImport, create, exportOpen, gm, gmVersion, info, langLayer, mapCursor, mapHandle, mapInfo, newNote, newNoteKey, openBoard, openNote, players, previewing, recentNotes, run, schemaEditor, selected, setAssets, setCalendarEditor, setCanvasImport, setExportOpen, setFocus, setNewNote, setSchemaEditor, setStatus, setSwitcher, setting, setSetting, copyText, mapMenu, setMapMenu, placing, setPlacing, startPlacing, onPlace, setToolMode, setInspect, space, switcher, vault, version } = useWs();
+  const { palette, setPalette, shortcuts, setShortcuts, envLayer, allTypes, worldAt, setWorldAt, openWorld, canvasImport, gedcomImport, setGedcomImport, create, exportOpen, gm, gmVersion, info, langLayer, mapCursor, mapHandle, mapInfo, newNote, newNoteKey, openBoard, openNote, players, previewing, recentNotes, run, selected, setCanvasImport, setExportOpen, setFocus, setNewNote, setStatus, setSwitcher, setting, setSetting, copyText, mapMenu, setMapMenu, placing, setPlacing, startPlacing, onPlace, setToolMode, setInspect, space, switcher, vault, version } = useWs();
   // a request that names no folder gets the one its type usually goes in, near the open note
   const newNoteRequest = newNote && (newNote.folder === undefined && !newNote.folderFor
     ? { ...newNote, folderFor: (t: string, secret: boolean) => folderForNew(vault, t, selected, secret) } : newNote);
+  const closeWorld = () => setWorldAt(null);
   /** The menu of a right-click on the map. */
   const mapItems = (): MenuItem[] => {
     const { space: sp, x, y, at, doc } = mapMenu!, xy = { space: sp, x, y };
@@ -38,9 +39,12 @@ export const Dialogs = memo(function Dialogs() {
   return (
     <>
       {newNote && <NewNoteDialog key={newNoteKey} request={newNoteRequest!} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
-        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} vault={vault} cursor={mapCursor} onCreate={(path, name, type, secret, own, newType) => {
+        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} vault={vault} cursor={mapCursor} onCreate={(path, name, type, secret, own, newType, another) => {
           const { secret: _, ...props } = newNote.props ?? {};
-          void create(path, name, type, { ...newNote, props: { ...props, ...own, ...(secret && { secret: true }) } }, newType);
+          void create(path, name, type, { ...newNote, props: { ...props, ...own, ...(secret && { secret: true }) } }, newType).then((ok) => {
+            // the next one is the same kind of note in the same folder; a place on the map is only the first one's
+            if (ok && another) setNewNote({ type: another.type, folder: another.folder, props: newNote.props, what: newNote.what, describe: newNote.describe });
+          });
         }} onCancel={() => { const done = newNote.onDone; setNewNote(null); done?.(); }} />}
       {setting && <SetPropertyForm key={setting.paths.join("\n")} vault={vault} paths={setting.paths} initial={setting.key} run={run} onClose={() => setSetting(null)} />}
       {mapMenu && <MenuList label="Map" at={mapMenu.at} doc={mapMenu.doc} onClose={() => setMapMenu(null)} items={mapItems()} />}
@@ -50,15 +54,15 @@ export const Dialogs = memo(function Dialogs() {
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       {shortcuts && <ShortcutSheet onClose={() => setShortcuts(false)} />}
       {switcher && <QuickSwitcher vault={vault} recent={recentNotes()} current={selected} onCreate={previewing ? undefined : (name) => setNewNote({ name })} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}
-      {schemaEditor !== null && <SchemaEditor vault={vault} version={version} run={run} onClose={() => setSchemaEditor(null)} initial={schemaEditor || undefined} />}
+      {worldAt?.at === "types" && <SchemaEditor vault={vault} version={version} run={run} onClose={closeWorld} onGo={openWorld} initial={worldAt.type || undefined} />}
       {exportOpen && mapInfo && <ExportDialog vault={gm} version={gmVersion} map={mapInfo} cursor={mapCursor} lens={players.lens} names={labelNames(langLayer)} layer={envLayer}
         view={mapHandle && (mapHandle.map as any)._mapPane ? (() => { const b = mapHandle.map.getBounds(); const a = fromLL(b.getNorthWest()), c = fromLL(b.getSouthEast()); return [a, c] as [[number, number], [number, number]]; })() : null}
         onClose={() => setExportOpen(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
-      {calendarEditor && <CalendarEditor vault={vault} version={version} run={run} onClose={() => setCalendarEditor(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
-      {environmentEditor && <EnvironmentEditor vault={vault} version={version} space={space} cursor={mapCursor} run={run} onOpen={(p) => { setEnvironmentEditor(false); openNote(p); }} onClose={() => setEnvironmentEditor(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
+      {worldAt?.at === "calendars" && <CalendarEditor vault={vault} version={version} run={run} onClose={closeWorld} onGo={openWorld} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
+      {worldAt?.at === "environment" && <EnvironmentEditor vault={vault} version={version} space={space} cursor={mapCursor} run={run} onOpen={(p) => { closeWorld(); openNote(p); }} onClose={closeWorld} onGo={openWorld} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
       {gedcomImport && <GedcomImport vault={vault} version={version} run={run} onClose={() => setGedcomImport(false)} />}
       {canvasImport && <CanvasImport vault={vault} version={version} run={run} onOpen={openBoard} onClose={() => setCanvasImport(false)} />}
-      {assets && <AssetManager vault={vault} version={version} onClose={() => setAssets(false)} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
+      {worldAt?.at === "icons" && <AssetManager vault={vault} version={version} onClose={closeWorld} onGo={openWorld} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />}
     </>
   );
 });

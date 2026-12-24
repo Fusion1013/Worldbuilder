@@ -26,6 +26,8 @@ export interface CheckInput {
   places?: CheckPlace[];
   /** The union of land (landmasses and islands), if the map has any. */
   land?: MultiPoly;
+  /** What a map unit is called ("km"), said after distances and areas. */
+  units?: string;
   /** The space's extent. */
   bounds?: [number, number, number, number];
   /** Only check these features (and pairs that involve them); all if not given. */
@@ -111,6 +113,7 @@ function enclosedShare(gap: MultiPoly, a: MultiPoly, b: MultiPoly, tol: number):
 
 /** Run the checks. Overlap and sliver checks look at pairs in the same group. */
 export function validate(i: CheckInput): ShapeIssue[] {
+  const far = (d: number) => `${fmt(d)} ${i.units || "map units"}`, area = (a: number) => (i.units ? `${fmt(a)} ${i.units}²` : `${fmt(a)} square map units`);
   const out: ShapeIssue[] = [];
   const want = (id: string) => !i.only || i.only.has(id);
   const fs = i.features;
@@ -129,7 +132,7 @@ export function validate(i: CheckInput): ShapeIssue[] {
     const o = intersection(A.shape.polys, B.shape.polys);
     const oa = multiArea(o);
     if (oa > i.tol.minArea && !disputed) {
-      out.push({ kind: "overlap", ids: [A.id, B.id], text: `${A.title} and ${B.title} overlap by ${fmt(oa)}`, at: centre(o), area: o });
+      out.push({ kind: "overlap", ids: [A.id, B.id], text: `${A.title} and ${B.title} overlap by ${area(oa)}`, at: centre(o), area: o });
     }
     // slivers: thin gaps enclosed by the two
     if (pad > 0) {
@@ -142,7 +145,7 @@ export function validate(i: CheckInput): ShapeIssue[] {
         if (ga <= i.tol.minArea) continue;
         if (i.land && multiArea(intersection(gm, i.land)) < ga * 0.5) continue;   // sea between two coasts
         if (enclosedShare(gm, A.shape.polys, B.shape.polys, pad * 0.05) < 0.8) continue;
-        out.push({ kind: "sliver", ids: [A.id, B.id], text: `A thin gap of ${fmt(ga)} between ${A.title} and ${B.title}`, at: centre(gm), area: gm });
+        out.push({ kind: "sliver", ids: [A.id, B.id], text: `A thin gap of ${area(ga)} between ${A.title} and ${B.title}`, at: centre(gm), area: gm });
       }
     }
   }
@@ -165,14 +168,14 @@ export function validate(i: CheckInput): ShapeIssue[] {
       // dense outlines
       let close = 0, all = 0;
       for (const p of polys) for (const r of p) for (let k = 0; k < r.length; k++) { all++; if (dist(r[k], r[(k + 1) % r.length]) < i.tol.dense) close++; }
-      if (all > 50 && close / all > 0.3) out.push({ kind: "dense", ids: [f.id], text: `${f.title} has ${all.toLocaleString("en-US")} points, many closer than ${fmt(i.tol.dense)}`, at: centre(polys) });
+      if (all > 50 && close / all > 0.3) out.push({ kind: "dense", ids: [f.id], text: `${f.title} has ${all.toLocaleString("en-US")} points, many closer than ${far(i.tol.dense)}`, at: centre(polys) });
       // outside the space
       if (i.bounds) {
         const b = boxes.get(f.id)!, s = i.bounds;
         if (b[0] < s[0] || b[1] < s[1] || b[2] > s[2] || b[3] > s[3]) {
           const inside = intersection(polys, boxPoly(s));
           const outA = multiArea(polys) - multiArea(inside);
-          if (outA > i.tol.minArea) out.push({ kind: "outside", ids: [f.id], text: `${fmt(outA)} of ${f.title} is outside the map`, at: centre(difference(polys, boxPoly(s))), fixed: inside.length ? { kind: "area", polys: inside } : undefined });
+          if (outA > i.tol.minArea) out.push({ kind: "outside", ids: [f.id], text: `${area(outA)} of ${f.title} is outside the map`, at: centre(difference(polys, boxPoly(s))), fixed: inside.length ? { kind: "area", polys: inside } : undefined });
         }
       }
     } else if (f.line) {
@@ -189,7 +192,7 @@ export function validate(i: CheckInput): ShapeIssue[] {
             if (!best || d < best.d) best = { d, to: q, t };
           }
           if (best && best.d > i.tol.gap * 1e-3 && best.d <= i.tol.gap) {
-            out.push({ kind: "line-end", ids: [f.id], text: `${f.title} ${which === "start" ? "starts" : "ends"} ${fmt(best.d)} short of ${best.t.title}`, at: p, end: { which, to: best.to, target: best.t.id } });
+            out.push({ kind: "line-end", ids: [f.id], text: `${f.title} ${which === "start" ? "starts" : "ends"} ${far(best.d)} short of ${best.t.title}`, at: p, end: { which, to: best.to, target: best.t.id } });
           }
         }
       }
@@ -207,7 +210,7 @@ export function validate(i: CheckInput): ShapeIssue[] {
       if (p.settlement && !onLand && !p.port) out.push({ kind: "in-water", ids: [p.id], text: `${p.title} is in the water`, at: p.at });
       if (p.port) {
         const d = Math.min(...coast.map((r) => distToLine(p.at, r)));
-        if (d > i.tol.gap * 2) out.push({ kind: "port-inland", ids: [p.id], text: `${p.title} is a port ${fmt(d)} from the coast or a river`, at: p.at });
+        if (d > i.tol.gap * 2) out.push({ kind: "port-inland", ids: [p.id], text: `${p.title} is a port ${far(d)} from the coast or a river`, at: p.at });
       }
     }
   }

@@ -167,11 +167,11 @@ export function FeaturesPanel(p: Props) {
                 <span className="fp-layer-name" title={types.size > 1 ? `Types: ${[...types].sort().join(", ")}` : undefined}>{layerTitle(t, types)} <span className="count">{g.shaped.length}{g.empty.length ? ` +${g.empty.length}` : ""}</span>
                   {rule.exclusive && <span className="fp-excl" title={rule.exclusive === "siblings" ? "Exclusive among siblings: features with the same part-of don't overlap; painting takes from neighbours" : "Exclusive: features don't overlap; painting takes from neighbours"}>{rule.exclusive === "siblings" ? "excl. siblings" : "exclusive"}</span>}</span>
                 <button className="icon" title={`New ${first}`} aria-label={`New ${first}`} onClick={() => { setNewType(first); nameRef.current?.focus(); }}>+</button>
-                <button className={"icon" + (solo?.type === t ? " on" : "")} title={solo?.type === t ? "Show the other layers again" : "Show only this layer"} onClick={() => soloLayer(t)}>S</button>
+                <button className={"icon" + (solo?.type === t ? " on" : "")} title={solo?.type === t ? "Show the other layers again" : "Show only this layer"} aria-pressed={solo?.type === t} onClick={() => soloLayer(t)}>Only</button>
                 <button className="icon" title={isLocked ? "Unlock: can be picked and edited" : "Lock: can't be picked, painted or erased"} aria-pressed={isLocked}
                   onClick={() => p.onLocked(toggleAll(p.locked, types))}>{isLocked ? "🔒" : "🔓"}</button>
                 <button className="icon" title={hidden ? "Show" : "Hide"} aria-pressed={!hidden}
-                  onClick={() => p.onLayers({ ...p.layers, hidden: toggleAll(p.layers.hidden, types) })}>{hidden ? "◌" : "●"}</button>
+                  onClick={() => p.onLayers({ ...p.layers, hidden: toggleAll(p.layers.hidden, types) })}><EyeIcon off={hidden} /></button>
               </div>
               {open && shaped.map(({ n, s }) => (
                 <div key={n.path} className={"fp-feature" + (n.path === p.selected ? " on" : "") + (n.path === p.active ? " active" : "")} role="button" tabIndex={0} data-testid={`feature-${n.title}`}
@@ -456,5 +456,15 @@ function DeriveOffer(p: Props & { note: NoteRecord }) {
       <button className="linkish" data-testid="derive-children" onClick={go}
         title={`Set ${key}: children. Its shape becomes the union of ${parts.map((x) => x.title).join(", ")}${dated ? " from the edit date on" : ""}; moving a part's border moves it too. Its own shape file is kept.`}>Derive from parts</button>
     </div>
+  );
+}
+
+/** Shown on the map, or not. */
+function EyeIcon({ off }: { off: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden opacity={off ? 0.6 : 1}>
+      <path d="M1.5 8C3.2 5 5.4 3.6 8 3.6S12.8 5 14.5 8C12.8 11 10.6 12.4 8 12.4S3.2 11 1.5 8Z" /><circle cx="8" cy="8" r="2" />
+      {off && <path d="M2.5 14 13.5 2" />}
+    </svg>
   );
 }

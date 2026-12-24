@@ -194,7 +194,7 @@ export function PopulationCalc({ vault, version, cursor, selected, onSelect, run
         <label className="calc-field wide">
           <span>Subject</span>
           <select value={subject ?? ""} data-testid="calc-subject" onChange={(e) => { const v = e.target.value || null; setSubject(v); if (v) onSelect(v); }}>
-            <option value="">No note (free calculation)</option>
+            <option value="">No place: any number of people</option>
             {subjects.map((n) => <option key={n.path} value={n.path}>{n.title} · {n.type}</option>)}
           </select>
         </label>

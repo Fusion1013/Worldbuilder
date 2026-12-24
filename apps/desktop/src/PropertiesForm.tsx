@@ -10,9 +10,11 @@ import { NamesInput } from "./language/PlaceLanguages.tsx";
 import { SpeaksInput } from "./language/People.tsx";
 import { SpokenInput } from "./language/Spoken.tsx";
 import { TypeInput } from "./TypePicker.tsx";
+import { hasLink } from "./LinkedText.tsx";
+import { MenuButton, type MenuItem } from "./workspace/Menu.tsx";
 import { AddField, type Addable } from "./AddField.tsx";
 import { fieldName, fieldTip } from "./fieldnames.ts";
-import { asLink, ChipList, BoundsInput, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
+import { asLink, ChipList, BoundsInput, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, LinkTextInput, TextInput } from "./PropertyInputs.tsx";
 
 interface Props {
   vault: Vault;
@@ -193,11 +195,19 @@ export function PropertyInput({ vault, note, k, value, field, cursor, disabled, 
       }
       const box = k === "bounds" && Array.isArray(value) ? parseBox(value) : null;
       if (box && box[1][0] > box[0][0] && box[1][1] > box[0][1]) { input = <BoundsInput k={k} box={box as [[number, number], [number, number]]} disabled={disabled} onSet={set} />; break; }
+      if (typeof value === "string" && base !== "space" && hasLink(value)) { input = <LinkTextInput key={note.path} vault={vault} k={k} value={value} disabled={disabled} onCommit={commitText} onOpen={onOpen} />; break; }
       input = <TextInput k={k} value={valueToText(value)} disabled={disabled} placeholder={placeholder} onCommit={commitText}
         list={base === "space" ? "wb-space-list" : undefined} />;
   }
   return <>{input}</>;
 }
+
+/** Properties a note loses something with: taken out from a menu that says what, never by one click. */
+const TAKE_OUT: Record<string, (vault: Vault, go: () => void) => MenuItem> = {
+  type: (_v, onClick) => ({ label: "Leave it without a type", title: "It keeps its properties, but isn't listed, drawn or checked as this type any more", onClick, testid: "take-out-type" }),
+  space: (v, onClick) => ({ label: "Move it to the main map", title: `Its position is then read on the ${v.defaultSpace} map`, onClick, testid: "take-out-space" }),
+  coords: (_v, onClick) => ({ label: "Take it off the map", title: "The note stays, without a position. It's then listed under Unplaced", onClick, testid: "take-out-coords" }),
+};
 
 function TextRow({ ctx, k, value, disabled, field, hints, onSet, onDelete, ghost, extra, notes, asText, gm }: {
   ctx: RowCtx; k: string; value: unknown; disabled: boolean; field?: FieldDef; hints: Hint[]; ghost?: boolean;
@@ -210,7 +220,9 @@ function TextRow({ ctx, k, value, disabled, field, hints, onSet, onDelete, ghost
       <div data-key={k} className={"prop-row kind-" + kind + (ghost ? " ghost" : "") + (hints.length ? " has-hint" : "")}>
         <label title={fieldTip(k, field)}>{fieldName(ctx.vault, ctx.note.type, k)}{(field?.secret || gm) && <span className="gm" title={field?.secret ? "GM-only field" : "GM-only: listed in secret-properties in the config"}>GM</span>}</label>
         <div className="prop-input">{input}{extra}</div>
-        {ghost ? <span /> : <button className="icon" title={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
+        {ghost ? <span /> : k in TAKE_OUT ? (
+          disabled ? <span /> : <MenuButton className="icon row-more" label="⋯" title={`More for ${fieldName(ctx.vault, ctx.note.type, k)}`} testid={`more-${k}`} items={() => [TAKE_OUT[k](ctx.vault, () => onDelete(k))]} />
+        ) : <button className="icon row-x" title={`Remove ${k}`} aria-label={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
       </div>
       {notes?.map((n, i) => <div key={"n" + i} className="hint info">{n}</div>)}
       {hints.map((h, i) => <div key={i} className="hint">{h.message}</div>)}
@@ -404,7 +416,7 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
           {onPick && !disabled && <button className="chip" title="Click a point on the map to build a clause from what's there" onClick={onPick} data-testid={`pick-${k}`}>Pick from map</button>}
           {extra}
         </div>
-        {ghost ? <span /> : <button className="icon" title={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
+        {ghost ? <span /> : <button className="icon row-x" title={`Remove ${k}`} aria-label={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
       </div>
       {list.map((c, i) => (
         <ClauseInput key={i + ":" + list.length} vault={vault} version={version} text={c} disabled={disabled} speech={speech}

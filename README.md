@@ -49,7 +49,7 @@ Or do it in the app: **Place** on the map picks a note that isn't on one yet, or
 ## Shapes and map art
 
 - Select a region, river or road and use **Draw area** / **Draw line** in its Shape section, then click on the map. **Edit shape** drags points; **New version from <date>** starts a new border from the time cursor's date, so earlier dates keep the old one.
-- `within [[Aldor]]` under **Filter** shows what lies inside a region at the cursor's date. **Checks** on the map lists places whose `region` disagrees with the borders.
+- `within [[Aldor]]` under **Filter** shows what lies inside a region at the cursor's date. **N on this map** on the map opens the Workbench's **Problems**, which lists places whose `region` disagrees with the borders.
 - **Measure** (M) measures distances. **Map art** paints land, water, terrain, rivers, roads, symbols and labels, and places reference images you can calibrate and trace. Open the *Erathis - Atlas* map for an example.
 
 ## History and time
@@ -77,7 +77,7 @@ A battle, skirmish, war, journey or spread note can have a scenario: units, keyf
 - **Summary** exports a phase diagram as SVG or PNG. **Present** plays it full window with captions. **Player view** hides secret units.
 - Skirmishes use rounds and turns: the **Turns** tab has the initiative and **Next turn**. A skirmish that is part of a battle shows inside it.
 - On the world map, battles and wars active at the time cursor play in place: use **▶ Play here**.
-- **Checks → History** lists contradictions such as people taking part after they died, events outside their war, or armies late for their battles.
+- **Workbench → Problems → Dates** lists contradictions such as people taking part after they died, events outside their war, or armies late for their battles.
 
 Open *Battle of Greyford* in the sample world for an example.
 
@@ -95,7 +95,7 @@ Players see only what you've revealed. Secret notes are notes with `secret: true
 - **Table** lists the notes of one type with their properties at the time cursor. It starts with the selected note's type and at most eight columns; **Columns** adds others, remembered per type. Click a column to sort. The arrows move, Enter edits, Tab goes on, and Space selects rows for **Set property…**. **Export CSV** saves the table to a file.
 - **Graph** shows how notes link at the time cursor, with the schema's relation names on the links. It starts around the selected note; **Show everything** shows them all. Drag a note to pin it.
 - **Export map** saves the map as SVG or PNG, for players (no secrets) or for yourself.
-- **Types → Obsidian property types** adds the schemas' property types to `.obsidian/types.json`, so Obsidian shows numbers as numbers. Keys Obsidian already types are left alone; `obsidian-types: false` in the config turns this off.
+- **World → Types → Obsidian property types** adds the schemas' property types to `.obsidian/types.json`, so Obsidian shows numbers as numbers. Keys Obsidian already types are left alone; `obsidian-types: false` in the config turns this off.
 
 ## World settings
 

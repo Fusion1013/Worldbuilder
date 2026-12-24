@@ -7,12 +7,13 @@ import {
   addRules, addValue, compiledRules, environmentText, ENVIRONMENT_PATH, fieldNotes, fieldAttr, fieldIssues, gridFor, LocalityGrid, parseEnvironment, removeValue, renameAttribute, renameValue, RULE_PRESETS, ruleCounts, setAttribute, setRule, STARTER_ENVIRONMENT, valueColors, valueUses,
   type AttributeDef, type Cursor, type Mutation, type Vault, type VocabularyEdit,
 } from "@worldbuilder/core";
+import { WorldWindow, type WorldSection } from "../WorldWindow.tsx";
 import { useEscape } from "../util.ts";
 
-interface Props { vault: Vault; version: number; space: string; cursor: Cursor; run: (label: string, ms: Mutation[]) => Promise<boolean>; onOpen: (path: string) => void; onClose: () => void; onStatus: (text: string, kind?: "error") => void }
+interface Props { vault: Vault; version: number; space: string; cursor: Cursor; run: (label: string, ms: Mutation[]) => Promise<boolean>; onOpen: (path: string) => void; onClose: () => void; onGo: (s: WorldSection) => void; onStatus: (text: string, kind?: "error") => void }
 type Tab = { attr: string } | "rules" | "travel" | "file";
 
-export function EnvironmentEditor({ vault, version, space, cursor, run, onOpen, onClose, onStatus }: Props) {
+export function EnvironmentEditor({ vault, version, space, cursor, run, onOpen, onClose, onGo, onStatus }: Props) {
   useEscape(onClose);
   const voc = vault.environment, attrs = [...voc.attributes.values()], [tab, setTab] = useState<Tab>(() => (attrs[0] ? { attr: attrs[0].name } : "file")), [error, setError] = useState(""), [fresh, setFresh] = useState("");
   const attr = typeof tab === "object" ? voc.attributes.get(tab.attr) : undefined;
@@ -28,8 +29,8 @@ export function EnvironmentEditor({ vault, version, space, cursor, run, onOpen, 
   const addAttribute = async (type: "enum" | "number") => { const name = fresh.trim(); if (!name) return; if (voc.attributes.has(name)) return setError(`There is already an attribute ${name}`); if (await edit(`New attribute ${name}`, setAttribute(vault, name, { type }))) { setFresh(""); setTab({ attr: name }); } };
   const item = (id: Tab, label: React.ReactNode, on: boolean, testid?: string) => <button className={"cal-item" + (on ? " on" : "")} onClick={() => { setError(""); setTab(id); }} data-testid={testid}>{label}</button>;
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal wide calendar-editor env-editor" role="dialog" aria-label="Environment" data-testid="environment-editor">
+    <WorldWindow at="environment" onGo={onGo} onClose={onClose} testid="environment-editor">
+      <div className="calendar-editor env-editor">
         <div className="cal-side">
           <h3>Attributes</h3>
           {attrs.map((a) => <span key={a.name}>{item({ attr: a.name }, <>{a.name}{a.secret && <span className="badge">GM</span>}<span className="muted small">{a.type === "number" ? a.unit ?? "number" : `${a.parents.size} values`}</span></>, attr === a, `env-attr-${a.name}`)}</span>)}
@@ -41,7 +42,7 @@ export function EnvironmentEditor({ vault, version, space, cursor, run, onOpen, 
           {item("file", "The file", tab === "file", "env-file")}
         </div>
         <div className="env-main">
-          <div className="modal-head"><h3>{attr?.name ?? (tab === "rules" ? "Rules" : tab === "travel" ? "Travel" : ENVIRONMENT_PATH)}</h3><div className="spacer" /><button onClick={onClose} aria-label="Close">×</button></div>
+          <div className="modal-head"><h3>{attr?.name ?? (tab === "rules" ? "Rules" : tab === "travel" ? "Travel" : ENVIRONMENT_PATH)}</h3></div>
           {voc.starter && <div className="muted">This world has no environment file yet, so it uses the starting one. The first change you make here writes it.</div>}
           {voc.errors.length > 0 && <div className="hint">{voc.errors.map((e) => <div key={e}>{e}</div>)}</div>}
           {error && <div className="hint" role="alert" data-testid="env-error">{error}</div>}
@@ -51,7 +52,7 @@ export function EnvironmentEditor({ vault, version, space, cursor, run, onOpen, 
           {tab === "file" && <File vault={vault} version={version} edit={edit} />}
         </div>
       </div>
-    </div>
+    </WorldWindow>
   );
 }
 type Edit = (label: string, r: VocabularyEdit) => Promise<boolean>;

@@ -10,7 +10,7 @@ import { layoutMenu, pickLayoutFile, windowMenu, worldMenu } from "../menus.ts";
 import { chosenName } from "../layouts.ts";
 
 export const TopBar = memo(function TopBar() {
-  const { battleAlone, chosen, configErrors, currentView, drift, gm, gmVersion, info, layout, layoutModified, lensLbl, link, onOpenVault, players, previewing, pv, redo, reveal, setCalendarEditor, setPalette, setPlayers, setSentView, setStatus, setSwitcher, timeErrors, title, undo, vault, version } = useWs();
+  const { battleAlone, chosen, configErrors, currentView, drift, gm, gmVersion, info, layout, layoutModified, lensLbl, link, onOpenVault, openNote, players, previewing, pv, redo, reveal, openWorld, setPalette, setPlayers, setSentView, setStatus, setSwitcher, timeErrors, title, undo, vault, version } = useWs();
   const snapshot = useWorkspaceStore().getState;
   return (
     <>
@@ -24,7 +24,7 @@ export const TopBar = memo(function TopBar() {
         <MenuButton label={<><span aria-hidden>▦</span> Layout: {battleAlone ? "Battle" : chosenName(chosen)}{layoutModified && !battleAlone ? <span className="muted"> (changed)</span> : null} ▾</>} title={"Layouts: the arrangement of the panels" + (layoutModified ? ". Changed since it was chosen: the menu can save the changes or go back." : "")} testid="layout-menu"
           items={() => layoutMenu(snapshot(), () => pickLayoutFile(snapshot()))} />
         {link.connected && <LiveBadge showing={link.showing} held={!players.follow} onHold={() => setPlayers({ ...players, follow: !players.follow })} />}
-        <PlayersMenu gm={gm} version={gmVersion} state={players} onChange={setPlayers} connected={link.connected} onSendView={() => setSentView(currentView)}
+        <PlayersMenu gm={gm} version={gmVersion} state={players} onChange={setPlayers} connected={link.connected} onOpen={openNote} onSendView={() => setSentView(currentView)}
           onClosePlayer={link.close} onStatus={(text, kind) => setStatus({ text, kind: kind ?? "info" })} />
         <button onClick={undo} disabled={!vault.canUndo()} title={vault.canUndo() ? `Undo: ${vault.undoLabel()} (Ctrl+Z)` : "Nothing to undo"}>Undo</button>
         <button onClick={redo} disabled={!vault.canRedo()} title={vault.canRedo() ? `Redo: ${vault.redoLabel()} (Ctrl+Shift+Z)` : "Nothing to redo"}>Redo</button>
@@ -37,7 +37,7 @@ export const TopBar = memo(function TopBar() {
       </div>}
       {configErrors.length > 0 && <div className="banner warn slim">World settings: {configErrors.join("; ")}</div>}
       {timeErrors.length > 0 && <div className="banner warn slim">Time settings: {timeErrors.join("; ")}</div>}
-      {drift.length > 0 && <div className="banner warn slim">Calendarium's {drift.map((d) => d.name).join(", ")} changed since it was imported. <button onClick={() => setCalendarEditor(true)}>Review in Calendars</button></div>}
+      {drift.length > 0 && <div className="banner warn slim">Calendarium's {drift.map((d) => d.name).join(", ")} changed since it was imported. <button onClick={() => openWorld("calendars")}>Review in Calendars</button></div>}
     </>
   );
 });

@@ -2,6 +2,7 @@
  * The table view (design §10.4): the notes of one type as rows, their properties as columns,
  * as they stand at the time cursor. Cells edit the note's frontmatter in place.
  */
+import { LinkedText, plainText } from "./LinkedText.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { expectedFields, isFilled, noteHere } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
@@ -34,9 +35,6 @@ const TECHNICAL = new Set(["type", "space", "coords", "shape", "path", "fc-date"
 const isDatedKey = (k: string) => k.includes("@");
 /** The target of a value that is one link and nothing else (`"[[Varn]]"`, `"[[Varn|the city]]"`). */
 const linkName = (v: unknown) => (typeof v === "string" ? /^\s*!?\[\[([^\]|#^]+)[^\]]*\]\]\s*$/.exec(v)?.[1].trim() ?? null : null);
-const INLINE_LINK = /!?\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g;
-/** Text with its links written as their display text: `"[[Gulstad, City of Gold|Gulstad]] is founded"` → "Gulstad is founded". */
-const plainText = (s: string) => s.replace(INLINE_LINK, (_m, t: string, a?: string) => (a ?? t.split(/[#^]/)[0]).trim());
 /** How a value reads in a cell, for sorting and CSV. */
 const cellText = (v: unknown) => linkName(v) ?? plainText(valueToText(v));
 
@@ -125,20 +123,7 @@ export function TableView(p: Props) {
   }, [rows, sort, cursor]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const readOnly = vault.player;
-  /** Text with links in it: the text as written, each link as its display text (a button when the note exists). */
-  const richText = (s: string) => {
-    if (!s.includes("[[")) return s;
-    const out: (string | React.ReactElement)[] = [];
-    let at = 0, k = 0;
-    for (const m of s.matchAll(INLINE_LINK)) {
-      if (m.index! > at) out.push(s.slice(at, m.index));
-      const target = m[1].split(/[#^]/)[0].trim(), shown = (m[2] ?? target).trim(), path = vault.resolve(target);
-      out.push(path ? <button key={k++} className="linkish" onClick={() => p.onSelect(path)}>{shown}</button> : shown);
-      at = m.index! + m[0].length;
-    }
-    if (at < s.length) out.push(s.slice(at));
-    return out;
-  };
+  const richText = (s: string) => <LinkedText vault={vault} text={s} onOpen={p.onSelect} />;
   // ---- as in a spreadsheet: arrows move, Enter edits, Tab goes on
   const box = useRef<HTMLDivElement>(null);
   const colKeys = ["", ...cols.map((c) => c.key)];

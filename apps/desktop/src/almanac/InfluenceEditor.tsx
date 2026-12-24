@@ -6,15 +6,14 @@ interface Props {
   vault: Vault;
   version: number;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
-  onClose: () => void;
   onStatus: (text: string, kind?: "error") => void;
   /** The unsaved state, for the window around it: it asks before closing. */
   onDraft: (d: InfluenceDraft | null) => void;
 }
 
-export interface InfluenceDraft { dirty: boolean; canSave: boolean; save: () => Promise<boolean> }
+export interface InfluenceDraft { dirty: boolean; canSave: boolean; save: () => Promise<boolean>; revert: () => void; /** One has no name or condition. */ missing: boolean }
 
-export function InfluenceEditor({ vault, version, run, onClose, onStatus, onDraft }: Props) {
+export function InfluenceEditor({ vault, version, run, onStatus, onDraft }: Props) {
   const saved = vault.sky.influences;
   const [draft, setDraft] = useState<Influence[]>(saved);
   const [of, setOf] = useState(saved);
@@ -28,7 +27,7 @@ export function InfluenceEditor({ vault, version, run, onClose, onStatus, onDraf
   const save = async () => { const ok = await run("Edit influences", influenceMutations(vault, draft)); if (ok) onStatus(`Saved ${SKY_PATH}`); return ok; };
   const saveRef = useRef(save);
   saveRef.current = save;
-  useEffect(() => onDraft({ dirty, canSave: !missing && !unread, save: () => saveRef.current() }), [dirty, missing, unread, onDraft]);
+  useEffect(() => onDraft({ dirty, canSave: !missing && !unread, save: () => saveRef.current(), revert: () => setDraft(vault.sky.influences), missing }), [vault, dirty, missing, unread, onDraft]);
   useEffect(() => () => onDraft(null), [onDraft]);
 
   return (
@@ -41,12 +40,6 @@ export function InfluenceEditor({ vault, version, run, onClose, onStatus, onDraf
         {!draft.length && <div className="empty">No influences yet.</div>}
       </div>
       <div><button disabled={unread} onClick={() => setDraft((d) => [...d, { name: "New influence", when: choices.find((c) => c.group === "Moons")?.src ?? choices[0]?.src ?? "", effect: "" }])}>+ Influence</button></div>
-      <div className="modal-buttons">
-        {missing && <span className="query-error" role="alert">Each influence needs a name and a condition</span>}
-        {dirty && <button onClick={() => setDraft(saved)}>Revert</button>}
-        <button onClick={onClose}>Close</button>
-        <button className="primary" disabled={!dirty || missing || unread} onClick={() => void save()}>Save</button>
-      </div>
     </>
   );
 }

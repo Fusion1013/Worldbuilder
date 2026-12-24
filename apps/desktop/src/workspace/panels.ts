@@ -60,7 +60,7 @@ const ABOUT: Record<string, string> = {
   explorer: "Every note, by folder or type, and search", map: "Places, borders and what happens there", timeline: "Events, reigns and lives, in lanes",
   table: "Notes of one type, in columns", graph: "Who and what is related", text: "Write in a note", outline: "The note's headings, links and mentions while you write",
   inspector: "The selected note: properties, text, links", almanac: "The day's sky, weather and events", languages: "The languages of a place or person",
-  language: "Words, sounds and grammar of a language", calculators: "Population, farmland and services", workbench: "What's unfinished, missing or only in the text",
+  language: "Words, sounds and grammar of a language", calculators: "Population, farmland and services", workbench: "What's unfinished, missing or wrong, and what only the text says",
   checks: "Borders and dates that disagree", history: "Every change, and undoing one", features: "The shapes on the map, and their order", locality: "What is known about one point",
 };
 
@@ -80,7 +80,7 @@ export const PANELS: Record<string, PanelKind> = Object.fromEntries([
   k("inspector", "Inspector", "ℹ", { component: InspectorPanel, defaultPlacement: { side: "right" }, multi: true, minWidth: 260 }),
   k("features", "Map features", "◆", { component: FeaturesPanelHost, defaultPlacement: { tabWith: "inspector" }, gmOnly: true, minWidth: 260 }),
   k("locality", "Locality", "⌖", { component: LocalityPanelHost, defaultPlacement: { tabWith: "inspector" }, minWidth: 260 }),
-  k("outline", "Outline", "☰", { component: OutlinePanel, defaultPlacement: { tabWith: "inspector" }, minWidth: 260 }),
+  k("outline", "Writing sidebar", "☰", { component: OutlinePanel, defaultPlacement: { tabWith: "inspector" }, minWidth: 260 }),
   k("battle", "Battle", "⚔", { component: BattlePanel, defaultPlacement: { side: "center" } }),
   k("checks", "Checks", "✓", { component: ChecksPanel, defaultPlacement: { tabWith: "inspector" }, gmOnly: true, minWidth: 300 }),
   k("history", "Edit history", "⟲", { component: HistoryPanel, defaultPlacement: { tabWith: "inspector" }, gmOnly: true, minWidth: 220 }),
@@ -91,6 +91,6 @@ export const PANEL_GROUPS: [string, string[]][] = [
   ["Explore", ["explorer", "map", "timeline", "table", "graph"]],
   ["Write", ["text", "outline", "inspector"]],
   ["World", ["almanac", "languages", "language", "calculators"]],
-  ["Improve", ["workbench", "checks", "history"]],
+  ["Improve", ["workbench", "history"]],
   ["Map tools", ["features", "locality"]],
 ];

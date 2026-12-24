@@ -1,7 +1,4 @@
-/**
- * The Calculators view (POPULATION.md §11): a list of calculators on the left and the chosen one
- * beside it. Population is the first; the others are listed so the shape of the view is clear.
- */
+/** The Calculators view (POPULATION.md §11): the population calculator. A second one would add a list to choose from. */
 import { type Cursor, type Mutation, type Vault } from "@worldbuilder/core";
 import { PopulationCalc } from "./PopulationCalc.tsx";
 import type { NewNoteRequest } from "../NewNoteDialog.tsx";
@@ -19,20 +16,9 @@ interface Props {
   onCursor?: (t: number) => void;
 }
 
-const LATER = [
-  ["Army supply", "How far an army can march on what it carries and forages"],
-  ["Trade routes", "Profit and travel time of a caravan or a ship"],
-  ["Taxes and levies", "What a region yields in coin, grain and soldiers"],
-];
-
 export function CalculatorsView(p: Props) {
   return (
     <div className="calc-view" data-testid="calc-view">
-      <nav className="calc-list">
-        <h3>Calculators</h3>
-        <button className="calc-item on">Population<span className="muted">Land, hinterland, services and growth</span></button>
-        {LATER.map(([name, what]) => <button key={name} className="calc-item" disabled title={`${what}. Not built yet.`}>{name}<span className="muted">later</span></button>)}
-      </nav>
       <PopulationCalc {...p} />
     </div>
   );
