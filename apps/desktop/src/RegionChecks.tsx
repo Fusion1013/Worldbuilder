@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { environmentChecks, relationProblems, type Cursor, type HistoryIssue, type Mutation, type Pt, type RegionIssue, type ShapeIssue, type Vault } from "@worldbuilder/core";
 import { issueFixes, shapeIssueId } from "./editor/checks.ts";
 
@@ -33,11 +33,13 @@ interface Props {
   shapes: ShapeIssue[];
   /** Show an issue's place on the map. */
   onShow: (at: Pt, area?: Pt[][][]) => void;
+  /** Asked to show the dates (from the Timeline): a new object each time. */
+  dates?: { nonce: number } | null;
 }
 
 /** The Workbench's Problems (they were a panel of their own): what is wrong on this map, then in the whole world. */
 /** Places whose region property and the drawn region borders disagree, with one-click fixes (§7.6). */
-export function RegionChecks({ vault, version, cursor, run, onOpen, root, onDismissed, space, shapes, onShow }: Props) {
+export function RegionChecks({ vault, version, cursor, run, onOpen, root, onDismissed, space, shapes, onShow, dates }: Props) {
   const [dismissed, setDismissed] = useState(() => loadDismissed(root));
   const [showDismissed, setShowDismissed] = useState(false);
   const regions = vault.regionChecks(cursor), ignored = (id: string) => dismissed.has(id);
@@ -46,6 +48,7 @@ export function RegionChecks({ vault, version, cursor, run, onOpen, root, onDism
   const history = vault.historyChecks();
   const relations = useMemo(() => relationProblems(vault), [vault, version]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [tab, setTab] = useState<"regions" | "history" | "shapes" | "relations" | "environment">(openShapes.length ? "shapes" : openRegions.length || !history.filter((i) => !dismissed.has(issueId(i))).length ? "regions" : "history");
+  useEffect(() => { if (dates && Date.now() - dates.nonce < 3000) setTab("history"); }, [dates]);
   const environment = useMemo(() => (tab === "environment" ? environmentChecks(vault, space, cursor === null ? null : Math.floor(cursor)) : []), [tab, vault, version, space, cursor === null ? null : Math.floor(cursor)]);   // eslint-disable-line react-hooks/exhaustive-deps
   const shownEnvironment = environment.filter((i) => showDismissed || !dismissed.has(issueId(i)));
   const shownRelations = relations.filter((i) => showDismissed || !dismissed.has(issueId(i)));

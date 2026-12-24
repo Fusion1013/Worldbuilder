@@ -3,7 +3,7 @@
 import type { FieldDef, Vault } from "@worldbuilder/core";
 
 const USUAL: Record<string, string> = {
-  "fc-date": "Date", "fc-start": "Start", "fc-end": "End", "fc-calendar": "Calendar", "fc-display-name": "Name on the calendar",
+  "fc-date": "Date", "fc-start": "Start", "fc-end": "End", "fc-calendar": "Calendar", "fc-display-name": "Name on the calendar", "fc-anchor": "Dated relative to",
   "date-precision": "How exact the date is", "name-lang": "Name's language", "name-meaning": "What the name means", "name-words": "Words in the name",
   "map-kind": "Kind of map", "map-hidden": "Hidden on the map", coords: "Position", bounds: "Size", space: "Map space", "revealed-in": "Revealed in", secret: "GM only",
   "found-in": "Found in", "not-found-in": "Not found in", "played-on": "Played on", "lang-data": "Language file",

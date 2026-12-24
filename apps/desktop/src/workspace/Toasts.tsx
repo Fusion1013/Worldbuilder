@@ -2,7 +2,7 @@
 import { memo, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWs } from "./store.ts";
-import { dismissToast, TOAST_MS, useToasts, type Toast } from "./toasts.ts";
+import { dismissToast, TOAST_ASK_MS, TOAST_MS, useToasts, type Toast } from "./toasts.ts";
 
 export const Toasts = memo(function Toasts() {
   const list = useToasts();
@@ -19,13 +19,14 @@ function OneToast({ t }: { t: Toast }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held || t.kind === "error") return;
-    const id = setTimeout(() => dismissToast(t.id), TOAST_MS);
+    const id = setTimeout(() => dismissToast(t.id), t.actions?.length ? TOAST_ASK_MS : TOAST_MS);
     return () => clearTimeout(id);
-  }, [held, t.id, t.kind]);
+  }, [held, t.id, t.kind, t.actions]);
   return (
     <div className={"toast " + t.kind} role={t.kind === "error" ? "alert" : undefined} data-testid="toast" data-kind={t.kind}
       onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
       <span>{t.text}</span>
+      {t.actions?.map((a) => <button key={a.label} onClick={() => { dismissToast(t.id); a.run(); }} data-testid="toast-action">{a.label}</button>)}
       {t.undo && vault.undoLabel() === t.undo && <button onClick={() => { dismissToast(t.id); void undo(); }} data-testid="toast-undo">Undo</button>}
       <button className="icon" title="Dismiss" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>×</button>
     </div>

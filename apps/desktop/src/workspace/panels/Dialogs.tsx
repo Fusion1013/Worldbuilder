@@ -17,9 +17,10 @@ import { fromLL } from "../../mapcoords.ts";
 import { useWs } from "../store.ts";
 import { MenuList, SEP, type MenuItem } from "../Menu.tsx";
 import { PlaceNoteForm } from "../../PlaceNote.tsx";
+import { HistoryForms } from "../../history/forms.tsx";
 
 export const Dialogs = memo(function Dialogs() {
-  const { palette, setPalette, shortcuts, setShortcuts, envLayer, allTypes, worldAt, setWorldAt, openWorld, canvasImport, gedcomImport, setGedcomImport, create, exportOpen, gm, gmVersion, info, langLayer, mapCursor, mapHandle, mapInfo, newNote, newNoteKey, openBoard, openNote, players, previewing, recentNotes, run, selected, setCanvasImport, setExportOpen, setFocus, setNewNote, setStatus, setSwitcher, setting, setSetting, copyText, mapMenu, setMapMenu, placing, setPlacing, startPlacing, onPlace, setToolMode, setInspect, space, switcher, vault, version } = useWs();
+  const { historyEdits, matchTl, palette, setPalette, shortcuts, setShortcuts, envLayer, allTypes, worldAt, setWorldAt, openWorld, canvasImport, gedcomImport, setGedcomImport, create, exportOpen, gm, gmVersion, info, langLayer, mapCursor, mapHandle, mapInfo, newNote, newNoteKey, openBoard, openNote, players, previewing, recentNotes, run, selected, setCanvasImport, setExportOpen, setFocus, setNewNote, setStatus, setSwitcher, setting, setSetting, copyText, mapMenu, setMapMenu, placing, setPlacing, startPlacing, onPlace, setToolMode, setInspect, space, switcher, vault, version } = useWs();
   // a request that names no folder gets the one its type usually goes in, near the open note
   const newNoteRequest = newNote && (newNote.folder === undefined && !newNote.folderFor
     ? { ...newNote, folderFor: (t: string, secret: boolean) => folderForNew(vault, t, selected, secret) } : newNote);
@@ -39,14 +40,16 @@ export const Dialogs = memo(function Dialogs() {
   return (
     <>
       {newNote && <NewNoteDialog key={newNoteKey} request={newNoteRequest!} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
-        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} vault={vault} cursor={mapCursor} onCreate={(path, name, type, secret, own, newType, another) => {
+        templateFor={(t) => vault.schemas.resolve(t)?.template} isMap={(t) => vault.schemas.isA(t, "map")} vault={vault} cursor={mapCursor} onPickPlace={historyEdits.pickPlace} onCreate={(path, name, type, secret, own, newType, another) => {
           const { secret: _, ...props } = newNote.props ?? {};
-          void create(path, name, type, { ...newNote, props: { ...props, ...own, ...(secret && { secret: true }) } }, newType).then((ok) => {
+          const all = Object.fromEntries(Object.entries({ ...props, ...own, ...(secret && { secret: true }) }).filter(([, v]) => v !== null));
+          void create(path, name, type, { ...newNote, props: all }, newType).then((ok) => {
             // the next one is the same kind of note in the same folder; a place on the map is only the first one's
-            if (ok && another) setNewNote({ type: another.type, folder: another.folder, props: newNote.props, what: newNote.what, describe: newNote.describe });
+            if (ok && another) setNewNote({ type: another.type, folder: another.folder, props: newNote.props, suggest: newNote.suggest, what: newNote.what, describe: newNote.describe });
           });
         }} onCancel={() => { const done = newNote.onDone; setNewNote(null); done?.(); }} />}
       {setting && <SetPropertyForm key={setting.paths.join("\n")} vault={vault} paths={setting.paths} initial={setting.key} run={run} onClose={() => setSetting(null)} />}
+      {!previewing && <HistoryForms vault={vault} cursor={mapCursor} edits={historyEdits} match={matchTl} />}
       {mapMenu && <MenuList label="Map" at={mapMenu.at} doc={mapMenu.doc} onClose={() => setMapMenu(null)} items={mapItems()} />}
       {placing && <PlaceNoteForm vault={vault} at={placing.at} doc={placing.doc} here={!!placing.to} onClose={() => setPlacing(null)}
         onPick={(p) => (placing.to ? onPlace(p, placing.to.space, placing.to.x, placing.to.y) : startPlacing(p))}

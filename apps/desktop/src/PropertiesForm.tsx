@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
 import { SeasonTable, seasonTableKey } from "./SeasonTable.tsx";
-import { nextLabel, useFastPlay } from "./timeui.ts";
-import { hasSpeakers, LANGUAGES, NAMES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, expectedOf, parseBox, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause, newTypeMutations } from "@worldbuilder/core";
+import { nextLabel, spanLabel as spanLabelOf, useFastPlay } from "./timeui.ts";
+import { ANCHOR, anchorDate, offsetWords, parseAnchor, spanLength, startKeyOf, hasSpeakers, LANGUAGES, NAMES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, expectedOf, parseBox, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause, newTypeMutations } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import { OpensPicker, portalText } from "./planes/Portals.tsx";
@@ -14,6 +14,7 @@ import { hasLink } from "./LinkedText.tsx";
 import { MenuButton, type MenuItem } from "./workspace/Menu.tsx";
 import { AddField, type Addable } from "./AddField.tsx";
 import { fieldName, fieldTip } from "./fieldnames.ts";
+import { useWs } from "./workspace/store.ts";
 import { asLink, ChipList, BoundsInput, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, LinkTextInput, TextInput } from "./PropertyInputs.tsx";
 
 interface Props {
@@ -231,80 +232,68 @@ function TextRow({ ctx, k, value, disabled, field, hints, onSet, onDelete, ghost
 }
 
 /**
- * Dated values of one property (`ruler@1012`, `ruler@1038-04-02`) as a small table:
- * change a date (renames the key), change a value, add or remove one. One undo step each.
+ * Dated values of one property (`ruler@1012`, `ruler@1038-04-02`) as a small table, edited with the
+ * same inputs as the property itself: change a date (renames the key), change a value, add or remove
+ * one. One undo step each.
  */
 function HistoryPopover({ vault, note, base, field, disabled, run, cursor }: {
   vault: Vault; note: NoteRecord; base: string; field?: FieldDef; disabled: boolean; run: Props["run"]; cursor: Cursor;
 }) {
   const dated = vault.time.noteTime(note).changes.get(base) ?? [];
   const [newDate, setNewDate] = useState("");
-  const [newVal, setNewVal] = useState("");
+  const [newVal, setNewVal] = useState<unknown>(undefined);
   const [err, setErr] = useState<string | null>(null);
-  const cal = vault.time.noteTime(note).calendar;
-  const toValue = (text: string, prev: unknown) => (field ? fieldValue(field, text, prev) : textToValue(text, prev));
-  const checkDate = (d: string) => { const r = vault.calendars.parse(d.trim(), cal); return "error" in r ? r.error : null; };
-  const rename = async (oldKey: string, value: unknown, d: string) => {
-    const e = checkDate(d);
-    if (e) { setErr(e); return; }
-    const key = `${base}@${d.trim()}`;
-    if (key === oldKey) return;
-    if (key in note.data) { setErr(`${key} already exists`); return; }
-    setErr(null);
-    await run(`Change date of ${base} in ${note.title}`, [{ kind: "deleteProperty", path: note.path, key: oldKey }, { kind: "setProperty", path: note.path, key, value }]);
+  const cal = vault.time.noteTime(note).calendar, name = fieldName(vault, note.type, base);
+  const keyAt = (d: string, own?: string): string | null => {
+    const r = vault.calendars.parse(d.trim(), cal), key = `${base}@${d.trim()}`, e = "error" in r ? r.error : key !== own && key in note.data ? `There is a value from ${d.trim()} already` : null;
+    setErr(e);
+    return e ? null : key;
+  };
+  const rename = (oldKey: string, value: unknown, d: string) => {
+    const key = keyAt(d, oldKey);
+    if (key && key !== oldKey) void run(`Change date of ${base} in ${note.title}`, [{ kind: "deleteProperty", path: note.path, key: oldKey }, { kind: "setProperty", path: note.path, key, value }]);
   };
   const add = async () => {
-    const e = checkDate(newDate);
-    if (e) { setErr(e); return; }
-    const key = `${base}@${newDate.trim()}`;
-    if (key in note.data) { setErr(`${key} already exists`); return; }
-    setErr(null);
-    if (await run(`Add ${key} to ${note.title}`, [{ kind: "setProperty", path: note.path, key, value: toValue(newVal, typeof note.data[base] === "string" ? "" : undefined) }])) { setNewDate(""); setNewVal(""); }
+    const key = keyAt(newDate);
+    if (key && await run(`Add ${key} to ${note.title}`, [{ kind: "setProperty", path: note.path, key, value: newVal ?? null }])) { setNewDate(""); setNewVal(undefined); }
   };
-  const nowKey = vault.time.effectiveKey(note, base, cursor);
+  const nowKey = vault.time.effectiveKey(note, base, cursor), present = vault.present();
+  // without a date the plain value shows: it should be what holds in the present
+  const pk = present === null ? undefined : vault.time.effectiveKey(note, base, present), plain = pk && pk !== base && JSON.stringify(note.data[pk] ?? null) !== JSON.stringify(note.data[base] ?? null) ? pk : null;
+  const day = cursor === null ? null : Math.floor(cursor);
+  const input = (k: string, value: unknown, onSet: (v: unknown) => void, label: string) => (
+    <div className="prop-input" aria-label={label} role="group"><PropertyInput vault={vault} note={note} k={k} value={value} field={field} cursor={cursor} disabled={disabled} ghost={k !== base && !(k in note.data)} onSet={(_, v) => onSet(v)} onDelete={() => onSet(undefined)} /></div>
+  );
   return (
-    <Popover label={<span title={`${dated.length} dated value${dated.length === 1 ? "" : "s"} of ${base}`}>⏱ {dated.length}</span>} active={dated.length > 0} wide>
-      <div className="history-pop">
-        <div className="muted">Dated values of <b>{base}</b> in {cal.name}. The latest one on or before a date applies then{field?.temporal === "linear" ? "; numbers change gradually in between" : ""}. The plain value (no date) is what timeless views show.</div>
+    <Popover label={<span title={`${dated.length} dated value${dated.length === 1 ? "" : "s"} of ${base}`}>⏱ {dated.length}</span>} active={dated.length > 0} wide testid={`history-${base}`}>
+      <div className="history-pop" data-testid="history-pop">
+        <div className="muted">How <b>{name}</b> changed, in {cal.name}. Each value holds from its date until the next{field?.temporal === "linear" ? "; numbers change gradually in between" : ""}.</div>
         <table>
           <thead><tr><th>From</th><th>Value</th><th /></tr></thead>
           <tbody>
+            {dated.length > 0 && <tr className="before"><td colSpan={3}>before {vault.calendars.format(dated[0].day, dated[0].precision, cal)}: unknown</td></tr>}
             {dated.map((dv) => (
-              <HistoryRow key={dv.key} k={dv.key} date={dv.key.slice(base.length + 1)} value={note.data[dv.key]} now={dv.key === nowKey} disabled={disabled}
-                words={vault.calendars.format(dv.day, dv.precision, cal)}
-                onDate={(d) => void rename(dv.key, note.data[dv.key], d)}
-                onValue={(t) => void run(`Set ${dv.key} of ${note.title}`, [{ kind: "setProperty", path: note.path, key: dv.key, value: toValue(t, note.data[dv.key]) }])}
-                onDelete={() => void run(`Remove ${dv.key} from ${note.title}`, [{ kind: "deleteProperty", path: note.path, key: dv.key }])} />
+              <tr key={dv.key} className={dv.key === nowKey ? "now" : ""} title={dv.key === nowKey ? "In force at the time cursor" : undefined}>
+                <td><DateInput vault={vault} k={`Date of ${dv.key}`} value={dv.key.slice(base.length + 1)} cal={cal} cursor={cursor} disabled={disabled} onCommit={(t) => rename(dv.key, note.data[dv.key], t)} />
+                  <div className="muted small">{vault.calendars.format(dv.day, dv.precision, cal)}</div></td>
+                <td>{input(dv.key, note.data[dv.key], (v) => void run(`Set ${dv.key} of ${note.title}`, [{ kind: "setProperty", path: note.path, key: dv.key, value: v ?? null }]), `Value of ${dv.key}`)}</td>
+                <td><button className="icon" disabled={disabled} title={`Remove ${dv.key}`} aria-label={`Remove ${dv.key}`} onClick={() => void run(`Remove ${dv.key} from ${note.title}`, [{ kind: "deleteProperty", path: note.path, key: dv.key }])}>×</button></td>
+              </tr>
             ))}
             {!disabled && (
-              <tr>
-                <td><input value={newDate} placeholder="1038-04" aria-label={`New date for ${base}`} onChange={(e) => setNewDate(e.target.value)} /></td>
-                <td><input value={newVal} placeholder="value" aria-label={`New value for ${base}`} onChange={(e) => setNewVal(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} /></td>
-                <td><button className="icon" title="Add dated value" onClick={() => void add()} disabled={!newDate.trim()}>+</button></td>
+              <tr className="new">
+                <td><DateInput vault={vault} k={`New date for ${base}`} value={newDate} cal={cal} cursor={cursor} onCommit={(t) => { setNewDate(t); setErr(null); }} />
+                  {day !== null && <button className="linkish small" onClick={() => setNewDate(vault.calendars.fc(day, "day", cal))} data-testid="history-at-cursor">At the cursor</button>}</td>
+                <td>{input(`${base}@`, newVal, setNewVal, `New value for ${base}`)}</td>
+                <td><button className="icon" title="Add dated value" aria-label="Add dated value" onClick={() => void add()} disabled={!newDate.trim()} data-testid="history-add">+</button></td>
               </tr>
             )}
           </tbody>
         </table>
+        {plain && !disabled && <div className="hint" data-testid="history-plain">Without a date, {valueToText(note.data[base]) ? <b>{linkName(valueToText(note.data[base]))}</b> : "nothing"} is shown, but in the present it is another. <button className="linkish" onClick={() => void run(`Set ${base} of ${note.title}`, [{ kind: "setProperty", path: note.path, key: base, value: note.data[plain] }])}>Use the value from {plain.slice(base.length + 1)}</button></div>}
         {err && <div className="banner error slim">{err}</div>}
       </div>
     </Popover>
-  );
-}
-
-function HistoryRow({ k, date, value, words, now, disabled, onDate, onValue, onDelete }: {
-  k: string; date: string; value: unknown; words: string; now: boolean; disabled: boolean;
-  onDate: (d: string) => void; onValue: (t: string) => void; onDelete: () => void;
-}) {
-  const [d, setD] = useState(date);
-  const [v, setV] = useState(valueToText(value));
-  useEffect(() => setD(date), [date]);
-  useEffect(() => setV(valueToText(value)), [value]);
-  return (
-    <tr className={now ? "now" : ""} title={now ? "In force at the time cursor" : undefined}>
-      <td><input value={d} disabled={disabled} aria-label={`Date of ${k}`} title={words} onChange={(e) => setD(e.target.value)} onBlur={() => d !== date && onDate(d)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></td>
-      <td><input value={v} disabled={disabled} aria-label={`Value of ${k}`} onChange={(e) => setV(e.target.value)} onBlur={() => v !== valueToText(value) && onValue(v)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></td>
-      <td><button className="icon" disabled={disabled} title={`Remove ${k}`} onClick={onDelete}>×</button></td>
-    </tr>
   );
 }
 
@@ -451,7 +440,7 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
     goTo.current = null;
     at?.focus();
   }, [added]);
-  const disabled = note.errors.length > 0;
+  const disabled = note.errors.length > 0, edits = useWs((w) => w.historyEdits);
   const schema = vault.schemas.resolve(note.type);
   const hints = useMemo(() => vault.hints(note), [vault, version, note]);
   const fields = schema?.fields ?? [];
@@ -464,13 +453,9 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
   const datesLabels = schema?.dates;
   // values and weather by season have a table of their own
   const tableAt = seasonTableKey(note), isByWeather = !!note.data[WEATHER] && typeof note.data[WEATHER] === "object";
-  const row = (k: string, f: FieldDef | undefined, ghost = false) => {
-    const common = { ctx, k, value: note.data[k], disabled, hints: hintsFor(k), onSet, onDelete, ghost };
-    const extras: RowExtras = { notes: [] };
-    // dates: checked against the note's calendar, written as text, shown in words
-    if (DATE_KEYS.has(k) || f?.type === "date") {
-      extras.asText = true;
-      const v = note.data[k];
+  /** Dates: checked against the note's calendar, and shown in words. */
+  const dateNotes = (k: string): React.ReactNode[] => {
+      const extras = { notes: [] as React.ReactNode[] }, v = note.data[k];
       if (v !== undefined && v !== null && v !== "") {
         const r = vault.calendars.parse(v, nt.calendar, note.data["date-precision"] === "approximate");
         if ("error" in r && r.recurring) {
@@ -483,7 +468,12 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
         else extras.notes!.push(<>{r.approximate ? "c. " : ""}{nt.calendar.formatLong(r.parsed.date, r.precision)}{nt.calendar !== vault.calendars.default ? ` (${nt.calendar.name})` : ""}</>);
         if (typeof v === "number" && !disabled) extras.notes!.push(<>Calendarium reads a bare number as a repeating date. <button className="linkish" onClick={() => onSet(k, String(v).padStart(4, "0"))}>Write "{String(v).padStart(4, "0")}"</button></>);
       }
-    }
+      return extras.notes;
+  };
+  const row = (k: string, f: FieldDef | undefined, ghost = false) => {
+    const common = { ctx, k, value: note.data[k], disabled, hints: hintsFor(k), onSet, onDelete, ghost };
+    const extras: RowExtras = { notes: [] };
+    if (DATE_KEYS.has(k) || f?.type === "date") { extras.asText = true; extras.notes = dateNotes(k); }
     if (k === "sky") {
       const p = placedSky(vault, note), odd = placedSkyIssue(vault, note), picks = skyChoices(vault, note);
       if (!p && note.data.sky) extras.notes!.push(<span className="bad-text">Only events place an eclipse</span>);
@@ -538,18 +528,51 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
   };
   // `key@date` rows are folded into their property's history popover
   const isFolded = (k: string) => { const at = k.indexOf("@"); return at > 0 && datedBases.includes(k.slice(0, at)); };
-  const keys = Object.keys(note.data).filter((k) => !isFolded(k));
+  // when it was: one row at the top, with how sure and how long
+  const history = vault.schemas.isA(note.type, "event"), startKey = startKeyOf(note);
+  const dates = history || ["fc-date", "fc-start", "fc-end"].some((k) => k in note.data) || wanted.some((k) => DATE_KEYS.has(k));
+  const inDates = (k: string) => dates && (k === startKey || k === "fc-end" || k === ANCHOR || (k === "date-precision" && (note.data[k] === "approximate" || note.data[k] === null)));
+  const datesRow = () => {
+    const approx = note.data["date-precision"] === "approximate", anchor = parseAnchor(note.data[ANCHOR]), long = nt.start && nt.end ? spanLength(vault.calendars, nt.from, nt.to, nt.calendar) : "";
+    const box = (k: string) => {
+      const has = k in note.data;
+      return (
+        <div className="dates-box" data-key={k}>
+          <label title={fieldTip(k)}>{fieldName(vault, note.type, k)}</label>
+          <div className="prop-input"><PropertyInput vault={vault} note={note} k={k} value={note.data[k]} cursor={cursor} disabled={disabled} ghost={!has} asText onSet={(key, v) => (v === null || v === "" ? onDelete(key) : onSet(key, v))} onDelete={onDelete} />
+            {has && !disabled && <button className="icon row-x" title={`Remove ${k}`} aria-label={`Remove ${k}`} onClick={() => onDelete(k)}>×</button>}</div>
+        </div>
+      );
+    };
+    const why = anchor && vault.resolve(anchor.link), shouldBe = anchor && nt.start ? anchorDate(vault, note, anchor) : undefined;
+    return (
+      <div className="prop-dates" data-testid="dates-row">
+        <div className="dates-boxes">{box(startKey)}{!nt.recurring && box("fc-end")}</div>
+        {(nt.start || nt.end) && <div className="hint info" data-testid="dates-words">{spanLabelOf(vault, note)}{long && ` (${long})`}{nt.calendar !== vault.calendars.default ? ` · ${nt.calendar.name}` : ""}</div>}
+        {/* in words above; here what is wrong with one, and what a repeating one comes to */}
+        {[startKey, "fc-end"].flatMap((k) => { const v = note.data[k], r = v === undefined || v === null || v === "" ? null : vault.calendars.parse(v, nt.calendar); return r && ("error" in r || typeof v === "number") ? dateNotes(k).slice("error" in r ? 0 : 1) : []; }).map((x, i) => <div key={i} className="hint info">{x}</div>)}
+        {[startKey, "fc-end", "date-precision", ANCHOR].flatMap(hintsFor).map((h, i) => <div key={i} className="hint">{h.message}</div>)}
+        {ANCHOR in note.data && <div className="hint info" data-testid="dates-anchor">{anchor ? <>Set from <button className="linkish" disabled={!why || !onOpen} onClick={() => why && onOpen?.(why)}>{anchor.link}</button>: {anchor.offset.n ? `${offsetWords(anchor.offset).slice(1)} ${anchor.offset.n < 0 ? "before" : "after"}` : "at"} its {anchor.edge}</> : <span className="bad-text">{String(note.data[ANCHOR])} can't be read</span>}
+          {shouldBe && nt.start && shouldBe !== String(note.data[startKey]) && !disabled && <> · <button className="linkish" onClick={() => onSet(startKey, shouldBe)}>Set it to {shouldBe}</button></>}</div>}
+        {!disabled && !nt.recurring && <div className="dates-foot">
+          <label className="chk" title="A guess: shown with c., and drawn with soft edges"><input type="checkbox" checked={approx} disabled={!nt.dated} onChange={(e) => (e.target.checked ? onSet("date-precision", "approximate") : onDelete("date-precision"))} data-testid="dates-approx" /> c. (approximate)</label>
+          <button className="linkish" onClick={() => edits.setAnchoring(note.path)} data-testid="dates-relative">{anchor ? "Change what it is relative to…" : "Relative to…"}</button>
+          {ANCHOR in note.data && <button className="linkish" onClick={() => onDelete(ANCHOR)} title="Keep the date, but no longer tied to the other note">Untie</button>}
+        </div>}
+      </div>
+    );
+  };
+  const keys = Object.keys(note.data).filter((k) => !isFolded(k) && !inDates(k));
   const onlyDated = datedBases.filter((b) => !(b in note.data));
   // what has no value yet: the fields it is expected to have and those just picked; the others are in the list
   const missing = new Set(expectedOf(vault, note).missing.flatMap((f) => f.names));
-  const history = vault.schemas.isA(note.type, "event");
   const has = (k: string) => k in note.data || onlyDated.includes(k);
   const empty: Addable[] = [
-    ...(datesLabels?.start || history ? (has("fc-date") || has("fc-start") ? [] : ["fc-date"]) : []), ...((datesLabels?.end || history) && !has("fc-end") ? ["fc-end"] : []),
+    ...(!dates && datesLabels?.start ? ["fc-date"] : []), ...(!dates && datesLabels?.end ? ["fc-end"] : []),
   ].filter((k) => !fields.some((f) => f.name === k)).map((key) => ({ key, name: fieldName(vault, note.type, key) }));
-  for (const f of fields) if (!has(f.name) && f.type !== "coords") empty.push({ key: f.name, name: fieldName(vault, note.type, f.name), field: f });
-  for (const k of wanted) if (!has(k) && !empty.some((x) => x.key === k)) empty.push({ key: k, name: fieldName(vault, note.type, k) });
-  const isShown = (k: string) => missing.has(k) || wanted.includes(k) || (history && k === "fc-date");
+  for (const f of fields) if (!has(f.name) && !inDates(f.name) && f.type !== "coords") empty.push({ key: f.name, name: fieldName(vault, note.type, f.name), field: f });
+  for (const k of wanted) if (!has(k) && !inDates(k) && !empty.some((x) => x.key === k)) empty.push({ key: k, name: fieldName(vault, note.type, k) });
+  const isShown = (k: string) => missing.has(k) || wanted.includes(k);
   return (
     <section className="props" ref={section}>
       <h3>Properties{schema && <span className="schema-name" title={`From _worldbuilder/types/${note.type}.yaml${schema.chain.length > 1 ? " (" + schema.chain.join(" → ") + ")" : ""}`}> · {schema.name}</span>}</h3>
@@ -559,6 +582,7 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
         </div>
       )}
       {note.placeError && <div className="banner warn">{note.placeError}</div>}
+      {dates && datesRow()}
       {keys.map((k) => row(k, fields.find((f) => f.name === k)))}
       {onlyDated.map((b) => row(b, fields.find((f) => f.name === b)))}
       {!disabled && empty.filter((x) => isShown(x.key)).map((x) => row(x.key, x.field, true))}

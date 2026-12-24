@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { isLanguage, isScript, backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { partTypes, isLanguage, isScript, backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { NoteText } from "./NoteText.tsx";
 import { NoteTitle, type RenameFn } from "./NoteTitle.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
@@ -17,6 +17,7 @@ import { HandoutDialog, NoteScript } from "./language/Script.tsx";
 import { MissingLink, NoteRelations } from "./NoteRelations.tsx";
 import { NotePortals } from "./planes/Portals.tsx";
 import { store } from "./workspace/prefs.ts";
+import { useWs } from "./workspace/store.ts";
 import { EchoSection } from "./planes/Echo.tsx";
 
 interface Props {
@@ -99,6 +100,7 @@ function SectionLinks({ onGo, has }: { onGo: (id: SectionId) => void; has: (id: 
 
 export function NotePanel(p: Props) {
   const { vault } = p;
+  const edits = useWs((w) => w.historyEdits);
   const note = vault.get(p.path), [sheet, setSheet] = useState<string>();
   const [folds, setFolds] = useState(() => store.get<Folds>("wb.inspector.folds", {}));
   const box = useRef<HTMLElement>(null);
@@ -131,7 +133,16 @@ export function NotePanel(p: Props) {
     .sort((a, b) => vault.time.noteTime(a.n).from - vault.time.noteTime(b.n).from);
   const placeNow = vault.time.placeAt(note, p.cursor);
   const jump = (t: number) => p.onCursor(t);
-  const hasTime = nt.dated || nt.recurring || changes.length > 0 || history.length > 0;
+  // what can be added here: a change of one of its values, and history it took part in
+  const schema = vault.schemas.resolve(note.type), isPlace = vault.schemas.isA(note.type, "place"), isHistory = vault.schemas.isA(note.type, "event") || isSession;
+  const who = vault.schemas.field("event", "participants")?.target, canAct = ["character", "faction"].some((t) => vault.schemas.isA(note.type, t)) || !!who?.some((t) => vault.schemas.isA(note.type, t));
+  const canRecord = !note.errors.length && (isPlace || canAct || isHistory || !!schema?.dates || !!schema?.fields.some((f) => f.temporal));
+  // a part begins within what it is part of: at the cursor when that is there, else where the whole begins
+  const eventDay = isHistory && Number.isFinite(nt.from) && (p.cursor === null || !vault.time.exists(note, p.cursor)) ? nt.from : p.cursor ?? vault.present() ?? 0;
+  const eventHere = () => edits.create({ from: vault.calendars.fc(Math.floor(eventDay), "day"),
+    suggest: isHistory ? partTypes(vault, note.type) : ["event", "battle", "war", "journey"].filter((t) => vault.schemas.has(t)), props: isPlace ? { at: `[[${note.title}]]` } : isHistory ? { "part-of": `[[${note.title}]]` } : { participants: [`[[${note.title}]]`] } });
+  const endSession = () => { const day = Math.floor(p.cursor!); void edits.move(`End ${note.title} on ${vault.calendars.format(day)}`, [{ kind: "setProperty", path: note.path, key: "fc-end", value: vault.calendars.fc(day, "day", nt.calendar) }]); };
+  const hasTime = nt.dated || nt.recurring || changes.length > 0 || history.length > 0 || canRecord;
   const folding = { folds, onFold: (id: SectionId, folded: boolean) => { const f = { ...folds, [id]: folded }; setFolds(f); store.set("wb.inspector.folds", f); } };
   const go = (id: SectionId) => {
     if (folds[id]) folding.onFold(id, false);
@@ -262,6 +273,8 @@ export function NotePanel(p: Props) {
               <div key={c.key} className="time-row">
                 <button className="linkish" onClick={() => jump(c.day)}>{vault.calendars.format(c.day, c.precision, nt.calendar)}</button>
                 <span> {fieldName(vault, note.type, c.key.split("@")[0])} → {String(c.value).replace(/^\[\[|\]\]$/g, "")}</span>
+                {!note.errors.length && <span className="time-tools"><button className="icon" title="Edit this change" aria-label={`Edit ${c.key}`} onClick={() => edits.setRecording({ path: note.path, key: c.key })} data-testid="change-edit">✎</button>
+                  <button className="icon" title="Remove this change" aria-label={`Remove ${c.key}`} onClick={() => void p.run(`Remove ${c.key} from ${note.title}`, [{ kind: "deleteProperty", path: note.path, key: c.key }])} data-testid="change-remove">×</button></span>}
               </div>
             ))}
             {history.map(({ n, how }) => (
@@ -271,6 +284,11 @@ export function NotePanel(p: Props) {
                 <span className="muted">{how}</span>
               </div>
             ))}
+            {canRecord && <div className="time-row time-add">
+              <button onClick={() => edits.setRecording({ path: note.path })} title="A value of this note that is another from a date on" data-testid="record-change">Record a change…</button>
+              {(isPlace || canAct || (isHistory && !isSession)) && <button onClick={eventHere} title={isHistory ? "New history that is part of this" : isPlace ? "New history that happened here" : "New history this took part in"} data-testid="add-event">{isHistory ? "Add a part…" : isPlace ? "Add event here…" : "Add event…"}</button>}
+              {isSession && <button disabled={p.cursor === null || (nt.start && p.cursor < nt.start.from)} onClick={endSession} title={p.cursor === null ? "Go to the date the party stopped at first" : nt.start && p.cursor < nt.start.from ? "The date is before the session begins" : `The party stopped on ${vault.calendars.format(Math.floor(p.cursor))}`} data-testid="end-session">End session here</button>}
+            </div>}
           </section>
         )}
       </Fold>

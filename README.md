@@ -66,7 +66,7 @@ ruler@1012-01-20: "[[Queen Isra]]"
 ---
 ```
 
-Events, wars, reigns, treaties, journeys and sessions are notes too. The time bar at the bottom of the window scrubs or plays through history for every panel (bookmarks, speed and panels with their own date are under **⋯**), and **Timeline** shows it all in lanes you can drag to edit.
+Events, wars, reigns, treaties, journeys and sessions are notes too. The time bar at the bottom of the window scrubs or plays through history for every panel (bookmarks, speed and panels with their own date are under **⋯**), and **Timeline** shows it all in lanes you can drag to edit, or as a **Chronicle**: one dated list to read, edit and copy as Markdown. The + on a lane adds history there, a right-click shows what can be done with a note or a date, and **Shift dates…** moves a war with its battles, or everything the filter shows. A date can be set *relative to* another note, and the present and bookmarks are flags on the axis.
 
 ## Battles and scenarios
 

@@ -1,6 +1,6 @@
 ---
 title: Worldbuilder — history editing review
-status: draft
+status: built, except §7
 version: 0.1
 date: 2026-12-21
 tags: [ux, review, time, timeline, history]
@@ -89,6 +89,8 @@ tags: [ux, review, time, timeline, history]
 
 **How.** `childrenOf` already maps parent → children. In `layout`, after grouping, for each expanded parent move its children out of their group into a sub-row list attached to the parent's row (recursively, with a depth cap, since `part-of` can cycle; `vault.ts` already guards cycles in `partsOf`). Keep the set of expanded parents in state, persisted per vault. Draw a 1 px bracket on the left joining the parent to its children.
 
+*Status: built* (2026-12-24). [Timeline.tsx](../apps/desktop/src/Timeline.tsx) nests an opened parent's parts under it, recursively, with a bracket; which parents are open is remembered per vault. The lane the parts came from says how many are shown elsewhere.
+
 ### 1.6 The timeline forgets where it was, and doesn't follow the cursor (P2, S)
 
 **Problem.**
@@ -114,6 +116,8 @@ tags: [ux, review, time, timeline, history]
 **Change.** A hover card, as DESIGN.md §9.5 describes for map markers: title, type chip, the date in words (and in other calendars), duration for spans, place, participants, `part-of`, and the first line of the note, plus any history check warnings ([§2.8](#28-history-checks-arent-shown-on-the-timeline-p2-s)).
 
 **How.** Track `hover: { path, x, y } | null` on `pointerenter`/`pointerleave` of `.tl-item`, render an absolutely positioned `<div>` over the scroll area. Reuse `spanLabel` and the map's marker card if one exists; otherwise make one `HistoryCard` component used by both.
+
+*Status: built* (2026-12-24). [HistoryCard.tsx](../apps/desktop/src/history/HistoryCard.tsx) replaces the browser tooltips on bars, diamonds and reigns, with the date in other calendars and any contradictions. Ticks inside a bar keep the browser's tooltip, and the map keeps its own marker card.
 
 ### 1.8 Small inconsistencies (P3, S)
 
@@ -146,6 +150,8 @@ tags: [ux, review, time, timeline, history]
 
 **How.** All in `Timeline.tsx`: a header button per group; CSS for `.tl-add-lane:hover`; reorder the branches in `onWheel`; draw the handles with a visible style when `sel`. Add the shortcuts to the shortcut sheet and command palette from [UX-REVIEW §1.5](UX-REVIEW.md#15-no-command-palette-p2).
 
+*Status: built* (2026-12-24). **+** on every lane header, a dashed strip under each lane, wheel zoom, grips on the selected bar, and a hint that follows the pointer. The + uses the date in the middle of the view, not the cursor, so what is added is always in sight. On a very short bar the grips stand beside it, so the bar itself can still be dragged.
+
 ### 2.2 You can only create in Type lanes (P2, S)
 
 **Problem.** In *Region*, *Faction*, *Part of*, *Character* or *Property* lanes the toolbar says *group by type to add by dragging*. Those are exactly the views where a GM plans history (*what happened in the Marches in the 900s?*), and the lane already says what the new note is about.
@@ -160,6 +166,8 @@ tags: [ux, review, time, timeline, history]
 **Improves.** The grouping the user picked becomes a fast way to add history in context.
 
 **How.** `onCreate(type, fcDate, fcEnd)` becomes `onCreate({ type?, props, fcDate, fcEnd })`. In `commit()` for `"create"`, build `props` from `mode` and `d.group` (the group key is already the link target's name; wrap it as `[[...]]`). In `App.tsx`, pass `props` into `setNewNote({ ... props })` and let the New note dialog's type field start empty with history types suggested first ([UX-REVIEW §5.1](UX-REVIEW.md#51-type-and-folder-are-free-text-p2)).
+
+*Status: built* (2026-12-24). Every lane mode but *Languages* and *Sessions* can create; the lane gives the property and history types are offered as buttons.
 
 ### 2.3 The New note dialog drops what a history note needs (P1, M)
 
@@ -176,6 +184,8 @@ tags: [ux, review, time, timeline, history]
 
 **How.** `NewNoteDialog.tsx` gets an optional `history` section rendered from the type's schema: reuse `DateInput`, `LinkInput` and `LinkChips` from `PropertyInputs.tsx`. The *Part of* suggestion is `vault.time.noteTime(n)` for notes whose type is in the schema's `part-of` targets, filtered by `from <= day <= to`. Everything goes into `req.props`, which `create()` in `App.tsx` already writes.
 
+*Status: built* (2026-12-24). The **History** section of [NewNoteDialog.tsx](../apps/desktop/src/NewNoteDialog.tsx): when, where (with *Pick on map*), part of (suggested by date) and participants.
+
 ### 2.4 Drags can't change an event's shape, and the preview is vague (P2, S)
 
 **Problem.**
@@ -190,6 +200,8 @@ tags: [ux, review, time, timeline, history]
 
 **How.** In `bar()`'s instant branch, add an end handle (`down(e, "end", ...)`) when `sel`. `commit()` already handles `"end"` without an existing `t.end` (it writes `cals.fc(tAt(d.x), ...)`). For the preview, compute the would-be value with `shift()` in render (it's pure) and draw the bar from the parsed result instead of `dragDx`.
 
+*Status: built* (2026-12-24). Alt-drag or the grip of a selected diamond pulls out an end; the drag shows the resulting date and snaps to what will be written.
+
 ### 2.5 No context menu, keyboard or multi-select on the timeline (P2, M)
 
 **Problem.** A click selects, a drag moves or resizes, and that's all. Deleting an event, duplicating one (*another market charter, 40 years later*), setting its date to the cursor, or opening it in the Text view all need the note panel. Items can't be focused or moved with the keyboard, and several events can't be moved at once.
@@ -202,6 +214,8 @@ tags: [ux, review, time, timeline, history]
 **Improves.** Everyday changes take one gesture where the item is, and the timeline becomes usable without a mouse.
 
 **How.** Selection becomes `selected: Set<path>` local to the timeline (the app-level `selected` stays the primary one). In `commit()` for `"move"`, loop over the selected paths and collect all mutations into one `run()` call. The context menu can be the same component as the Explorer's context menu ([UX-REVIEW §3.1](UX-REVIEW.md#31-no-context-menu-rename-or-move-p1)). Give `.tl-item` `tabIndex`, `role="button"` and an `aria-label` with `spanLabel`.
+
+*Status: built* (2026-12-24). Context menu, keyboard and multi-select. Selecting several (Shift+click, Ctrl+drag) doesn't open notes; dragging one of them moves all in one undo step.
 
 ### 2.6 Moving a war leaves its battles behind (P2, M)
 
@@ -217,6 +231,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 
 **How.** A core helper `shiftDates(vault, paths, offset, { parts, dated })` in `packages/core/src/edit` that returns `Mutation[]`: for each note, `setProperty` for `fc-date`/`fc-start`/`fc-end` using the same precision-preserving logic as `shift()` in `Timeline.tsx` (move `shift()` into core so both use it), and for each `key@date` a `deleteProperty` + `setProperty` with the shifted date key (as `HistoryPopover`'s `rename` does). Parts come from `vault.partsOf()`. Unit tests next to `phase9*.test.ts`.
 
+*Status: built* (2026-12-24). `shiftDates` in [history.ts](../packages/core/src/history.ts) is behind the *Also move its parts* button of the drop toast, and behind **Shift dates…** (context menu, Chronicle, command palette) in [forms.tsx](../apps/desktop/src/history/forms.tsx). Alt-dragging a war moves it alone without asking.
+
 ### 2.7 Undated history notes can't be put on the timeline (P2, S)
 
 **Problem.** A history note with no date (a battle stub written in the Text view, a note imported from another vault) isn't on the timeline at all. The toolbar counts only repeating dates (*n repeating not shown*). To date it, the user has to know it's missing, open it, and type an `fc-date`.
@@ -226,6 +242,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 **Improves.** Nothing falls off the timeline silently; dating a note is a drag.
 
 **How.** `items` already skips `!t.dated`; collect those with `t.history` into a second list. The tray is HTML below the scroll area; on drop, compute `tAt(px)` and run a `setProperty` for `fc-date`. Use the same drag payload format the Explorer uses for placing notes on the map, so a note can also be dragged from the Explorer onto the timeline.
+
+*Status: built* (2026-12-24). The **Undated history** tray; notes can be dragged from it or from the Explorer onto a date.
 
 ### 2.8 History checks aren't shown on the timeline (P2, S)
 
@@ -239,6 +257,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 **Improves.** Consistency problems are visible where they're caused, while the user still remembers why.
 
 **How.** Build a `Map<path, HistoryIssue[]>` from `vault.historyChecks()` (it's already memoised in `App.tsx` as `historyCount`; memoise the list itself and pass it down). In `bar()`, draw the ⚠ glyph when the map has the path. In `commit()`, compare the issue ids for the moved notes before and after `run()` (`issueId` from `RegionChecks.tsx`).
+
+*Status: built* (2026-12-24). ⚠ on bars and in the hover card, **Checks (n)** in the toolbar (opens *Problems › Dates* in the Workbench), and new contradictions are named in the toast after a move, with *Show in Checks*.
 
 ---
 
@@ -254,6 +274,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 
 **How.** In `PropertiesForm.tsx`, pull `fc-date`/`fc-start`, `fc-end` and `date-precision` out of the general list into a `DatesRow` component that reuses `DateInput`. Duration: the difference of `noteTime(n).from` and `.to`, formatted with a helper next to `fmtDuration` that uses calendar years and months. This fits the grouped form in [UX-REVIEW §4.2](UX-REVIEW.md#42-the-form-shows-every-key-in-one-list-p2).
 
+*Status: built* (2026-12-24). The **Dates** row in [PropertiesForm.tsx](../apps/desktop/src/PropertiesForm.tsx), and *Day / Month / Year* in the date picker.
+
 ### 3.2 The history popover uses plain text boxes (P2, S)
 
 **Problem.** The ⏱ popover for a dated property (Varn's `ruler`: 0562, 0601, 0790, 1012-01-20) is a table of raw text inputs. The value column shows `[[Aldric the Founder]]` as text, without the link chips and completion the main field has; a number has no formatting; the date column has no picker and no words (only a `title`). There's no quick way to add a value *at the time cursor*, which is what a user scrubbing through history wants.
@@ -267,6 +289,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 **Improves.** Editing a property's history feels like editing the property; scrubbing and recording change go together.
 
 **How.** `HistoryRow` in `PropertiesForm.tsx` takes the field's kind (the `kindOf` helper already exists) and renders the matching input from `PropertyInputs.tsx`. *Add at cursor* uses `vault.calendars.fc(Math.floor(cursor), precision, cal)`.
+
+*Status: built* (2026-12-24). The ⏱ popover uses the main row's inputs, marks the value in force, says what is unknown before the first one, and adds a value *At the cursor*.
 
 ### 3.3 The note's Timeline section is read-only (P2, S)
 
@@ -282,6 +306,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 
 **How.** `NotePanel.tsx` around line 169. The change dialog is a small popover with `PropertyInputs`; it runs one `setProperty` with key `${base}@${date}`.
 
+*Status: built* (2026-12-24). **Record a change…**, edit and remove on each change, and **Add event here…** (*Add a part…* on history, which starts within the note's own dates).
+
 ### 3.4 No relative dates (P3, M)
 
 **Problem.** History is often thought of relative to other events: *the burning of Greyford, three weeks after the battle*, *Isra crowned the spring after Odran's death*. Today the user works out the absolute date by hand, and if the battle moves later, the burning doesn't follow.
@@ -291,6 +317,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 **Improves.** Chains of events can be planned and moved together, without a new date format.
 
 **How.** Parse `fc-anchor` in `TimeEngine.noteTime` (link + `duration()` already exist in `CalendarSet`), expose `anchoredTo(path)` on the vault, and reuse the `shiftDates` helper from [§2.6](#26-moving-a-war-leaves-its-battles-behind-p2-m) for the follow-up move. Add `fc-anchor` to `DATE_KEYS` so it's not a dated property.
+
+*Status: built* (2026-12-24). **Relative to…** is a link under the dates, not a tab of the picker. `fc-anchor` is read in [history.ts](../packages/core/src/history.ts); moving the other note offers to move this one too, a check flags dates that no longer match, and players never see the key.
 
 ---
 
@@ -309,6 +337,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 
 **How.** `CalendarEditor.tsx` already writes `config.yaml` (it has `CONFIG` and parses it with `yaml`'s `parseDocument`, which keeps comments). Move that into a core helper `setConfigKey(vault, path: string[], value)` returning a `Mutation`, and use it for `present` and `bookmarks.<name>`. `vault.bookmarks()` already returns kinds (`present`, `session`, `config`), so the axis can draw them with different flags; only `config` ones are draggable.
 
+*Status: built* (2026-12-24). In the time bar's **⋯** menu and the axis's context menu, with **Manage bookmarks…**; flags on the axis can be clicked and dragged. `setConfigKey` rewrites only the entry that changes in `config.yaml`.
+
 ### 4.2 Eras are edited in another place than they're seen (P3, M)
 
 **Problem.** There are two kinds of era: calendar eras (`eras:` in the calendar file, drawn as alternating background tints with a name) and era or reign *notes* (drawn as coloured bands). Calendar eras can only be changed in the **Calendars** dialog, as year numbers. On the timeline they can't be selected, moved or renamed, and their labels overlap at world zoom.
@@ -319,6 +349,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 
 **How.** Era bands are drawn in the eras block of `Timeline.tsx`; give the boundary a 6 px handle. On commit, build the new `CalendarDef` (`fromYear` of the next era, `toYear` of this one) and write it with `writeCalendarText` the way `CalendarEditor` saves. Eras use whole years, so snap to years regardless of zoom.
 
+*Status: built* (2026-12-24). Click an era's name for its menu (go to its start, rename, edit in Calendars), drag its start, or right-click the axis for **New era from here…**. Reigns can be dragged by their ends.
+
 ### 4.3 Repeating events are invisible (P3, M)
 
 **Problem.** Calendarium repeating dates (`fc-date: "*-06-21"` for a midsummer festival) are counted in the toolbar (*n repeating not shown*) and flagged in the properties form as *not on the timeline*, and that's all. Festivals, holy days and annual fairs are a big part of a setting's calendar.
@@ -328,6 +360,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 **Improves.** The calendar's rhythm shows in the app, and festivals can be found and edited like other notes.
 
 **How.** `TimeEngine.noteTime` sets `recurring` but discards the pattern. Keep the parsed recurring date from `Calendar.parse` (`"recurring" in r`) on `NoteTime`, and add `occurrences(n, from, to)` to the engine, expanding `*` and `[a-b]` ranges year by year within the span (with a cap on the count). The Recurring lane draws them as diamonds, not draggable (a repeating date has no single position to move).
+
+*Status: built* (before 2026-12-24). A collapsed **Recurring** lane at the top of the timeline.
 
 ---
 
@@ -344,6 +378,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 
 **How.** `NotePanel.tsx`: a button when `isSession`; `setProperty fc-end`. `newSession()` in `App.tsx`: after `create`, switch the view mode to `text` for that path (the Text view's tab logic already opens a note).
 
+*Status: built* (2026-12-24). **End session here** in the note's Timeline section; **New session** opens the note in Text; sessions share one row.
+
 ### 5.2 The session strip isn't built (P3, M)
 
 **Problem.** DESIGN.md §9.11 describes a **session strip**, a real-world view of sessions by `played-on` with their in-world dates (*we played 12 sessions over 4 months; the party lived 3 weeks*). It doesn't exist; `played-on` is stored and used only for sort order.
@@ -351,6 +387,8 @@ There's also no bulk tool for the common worldbuilding fix *everything in this r
 **Change.** A *Sessions* lane mode in the timeline toolbar, or a small panel, with two axes: real-world dates on top (Gregorian, from `played-on`), in-world dates below, and a line joining each session's two positions. Flashbacks are drawn as lines going back. Clicking a session opens it; *Preview as players saw it then* is in its context menu.
 
 **How.** The real-world axis uses the built-in `GREGORIAN` calendar from `calendar.ts`. The data is `vault.time.sessions()`. Draw it as its own small SVG component, `SessionStrip.tsx`, shown in place of the lanes when the mode is picked.
+
+*Status: built* (2026-12-24). *Sessions: played and in-world* in the lane menu, drawn by [SessionStrip.tsx](../apps/desktop/src/history/SessionStrip.tsx). The in-world axis is scaled without flashbacks, which stand at its edge with their date when they lie outside it.
 
 ---
 
@@ -369,6 +407,8 @@ Rows are grouped by era, century or year (pick one), the row at the cursor is hi
 **Improves.** A second way to read and edit history that suits writing, review and accessibility, and a cheap source for handouts.
 
 **How.** A `Chronicle.tsx` component next to `Timeline.tsx`, with the same props. Build the rows from `vault.time.noteTime(n)` (start, end) and `vault.time.changesOf(n)`, sorted by day; virtualise the list (Erathis already gives a few hundred rows; real vaults will have thousands). Editing uses the same mutations as `HistoryPopover` and the properties form. Export uses the player vault (`gm.tsx`) when *For players* is ticked.
+
+*Status: built* (2026-12-24). **Lanes | Chronicle** in the Timeline's toolbar, in [Chronicle.tsx](../apps/desktop/src/history/Chronicle.tsx): grouping, editing in place, multi-select with Delete and *Shift dates…*, **Copy as Markdown**, and *For players*, which is read-only.
 
 ---
 

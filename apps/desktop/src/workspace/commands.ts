@@ -24,7 +24,7 @@ const STEPS: [StepUnit, string][] = [["day", "a day"], ["month", "a month"], ["s
 export function commands(ws: Ws): Command[] {
   const { clock, previewing, time, vault } = ws;
   const c = (group: string) => (id: string, label: string, run?: () => void, rest: Partial<Command> = {}): Command => ({ id, group, label, run, ...rest });
-  const notes = c("Notes"), map = c("Map"), tool = c("Map tools"), at = c("Time"), filter = c("Filter"), players = c("Players"), panel = c("Panels"), text = c("Writing"), battle = c("Battles");
+  const notes = c("Notes"), map = c("Map"), tool = c("Map tools"), at = c("Time"), filter = c("Filter"), players = c("Players"), panel = c("Panels"), text = c("Writing"), battle = c("Battles"), history = c("History");
   const onMap = (f: () => void) => () => { ws.reveal("map", { focus: true }); f(); };
   /** A tool, which needs edit mode on first; the map takes a moment to have it. */
   const withTool = (key: string, edit: boolean) => onMap(() => { if (edit && !ws.editMode) ws.setEditMode(true); setTimeout(() => pressMapKey(key), 120); });
@@ -90,6 +90,23 @@ export function commands(ws: Ws): Command[] {
     at("earliest", "Go to the earliest date", () => time.go(clock, time.range[0])),
     ...vault.bookmarks().map((b) => at("bookmark:" + b.name, `Go to ${b.name}`, () => time.go(clock, b.day), { about: vault.calendars.format(b.day) })),
     ...STEPS.filter(([u]) => u !== "season" || seasons).map(([u, label]) => at("step:" + u, `Step ${label} at a time`, () => time.setUnit(u), { checked: time.unit === u })),
+    ...gm([
+      at("set-present", "Set the present to the current date", ws.cursors.main !== null ? () => ws.historyEdits.setPresent(ws.cursors.main!) : undefined, { about: ws.cursors.main === null ? "Go to a date first" : vault.calendars.format(Math.floor(ws.cursors.main)) }),
+      at("bookmark", "Bookmark the current date…", ws.cursors.main !== null ? () => void ws.historyEdits.addBookmark(ws.cursors.main!) : undefined),
+      at("bookmarks", "Manage bookmarks…", () => ws.historyEdits.setBookmarksOpen(true)),
+      history("shift", "Shift dates…", () => ws.historyEdits.setShifting({ paths: ws.selected ? [ws.selected] : [] }), { about: "Move the dates of the open note, or of everything the filter shows, by years, months or days" }),
+      ...(ws.selected && vault.get(ws.selected) ? [history("record", `Record a change of ${ws.title(ws.selected)}…`, () => ws.historyEdits.setRecording({ path: ws.selected! }))] : []),
+      history("session", "New session", () => ws.newSession(), { about: "The next session note, opened to write in" }),
+      history("checks", "Contradictions in history", () => ws.openDateChecks()),
+    ]),
+    history("lanes", "Timeline as lanes", () => { ws.setTimelineView("lanes"); ws.reveal("timeline", { focus: true }); }, { checked: ws.timelineView === "lanes" }),
+    history("chronicle", "Timeline as a chronicle", () => { ws.setTimelineView("chronicle"); ws.reveal("timeline", { focus: true }); }, { about: "Everything with a date, as a list", checked: ws.timelineView === "chronicle" }),
+    history("k-zoom", "On the timeline: zoom, and go through time", undefined, { keys: "Wheel, Shift+wheel" }),
+    history("k-move", "On the timeline: the next note, the row above or below", undefined, { keys: "Tab, ↑ and ↓" }),
+    history("k-nudge", "On the timeline: move the note in time, or its end", undefined, { keys: "← and →, Shift+← and →" }),
+    history("k-many", "On the timeline: select several", undefined, { keys: "Shift+click, Ctrl+drag" }),
+    history("k-alt", "On the timeline: move a war without its battles; pull an end out of a single date", undefined, { keys: "Alt+drag" }),
+    history("k-add", "On the timeline: add history anywhere in a lane", undefined, { keys: "Shift+drag" }),
     at("bar", "Time bar", () => ws.setTimeBar(!ws.timeBar), { checked: ws.timeBar }),
     at("own-none", "One date for every panel", () => ws.setOwnDate("none"), { checked: ws.ownDate === "none" }),
     at("own-timeline", "Give the Timeline its own date", () => ws.setOwnDate("timeline"), { checked: ws.ownDate === "timeline" }),

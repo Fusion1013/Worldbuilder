@@ -204,6 +204,8 @@ export class Redactor {
     const relationship = this.vault.schemas.isA(n.type, "relationship");
     for (const k of Object.keys(n.data)) {
       const base = baseKey(k);
+      // what a date was worked out from is the GM's, and names the other note
+      if (k === "fc-anchor") { out.add(k); continue; }
       if (claims.some((c) => c.truth === base || c.field.name === base)) { out.add(k); continue; }
       if (relationship && !reveal && (k === "perspective" || (k === "variant" && String(n.data[k]).trim().toLowerCase() === "claimed"))) { out.add(k); continue; }
       if (n.type === "board" && (k === "perspective" || k === "claims")) { out.add(k); continue; }

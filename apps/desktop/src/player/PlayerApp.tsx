@@ -109,7 +109,7 @@ export function PlayerApp() {
             : mode === "board" && view.board && vault.get(view.board)
               ? <BoardView key={view.board} viewer vault={vault} version={version} cursor={cursor} boardPath={view.board} local={NO_LOCAL} onLocal={noop} match={null} selected={selected} onSelect={onOpen} run={refuse} />
             : mode === "timeline"
-              ? <div className="timeline-col"><Timeline vault={vault} version={version} cursor={cursor} onCursor={noop} match={null} selected={selected} onSelect={onOpen} run={refuse} onCreate={noop} onNewSession={noop} /></div>
+              ? <div className="timeline-col"><Timeline vault={vault} version={version} cursor={cursor} onCursor={noop} match={null} selected={selected} onSelect={onOpen} /></div>
               : <div className="map-col"><div className="map-pane">{map}{overlay}
                   <InlinePlayback vault={vault} version={version} handle={handle} space={target.space} cursor={cursor} player onOpenBattle={noop} /></div></div>}
           {!view.controls && <div className="player-lock" aria-hidden />}

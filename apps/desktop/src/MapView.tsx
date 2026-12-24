@@ -1,3 +1,4 @@
+import { NOTE_DRAG_TYPE } from "./dragtypes.ts";
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "./leafletPopout.ts";
@@ -80,7 +81,7 @@ interface Props {
 // Space coordinates: x right, y down (like images). Leaflet CRS.Simple: lng right, lat up.
 const boxBounds = (b: [[number, number], [number, number]]) => L.latLngBounds(toLL(b[0][0], b[0][1]), toLL(b[1][0], b[1][1]));
 
-export const NOTE_DRAG_TYPE = "application/x-worldbuilder-note";
+export { NOTE_DRAG_TYPE };
 
 /**
  * Leaflet's canvas renderer can run a queued redraw after its canvas was torn down (map removed or

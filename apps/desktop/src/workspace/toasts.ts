@@ -4,11 +4,13 @@
 import { useSyncExternalStore } from "react";
 import { appWindows } from "./windows.ts";
 
-export interface Message { text: string; kind: "info" | "error"; /** The undo step this message is about. */ undo?: string }
+export interface Message { text: string; kind: "info" | "error"; /** The undo step this message is about. */ undo?: string; /** What could be done next about it: "Also move its 4 parts". */ actions?: { label: string; run: () => void }[] }
 export interface Toast extends Message { id: number; at: number; doc: Document }
 
 /** How long a message that isn't an error stays. */
 export const TOAST_MS = 5000;
+/** With something to choose, there is time to read it. */
+export const TOAST_ASK_MS = 12000;
 /** A second message this soon after an edit is about the same edit. */
 const SAME_MS = 400;
 const MAX = 4;
@@ -27,7 +29,7 @@ export function pushToast(m: Message | null, now = Date.now()) {
   if (m.kind === "error") { set([...list.filter((t) => t.text !== m.text), { ...m, id: next++, at: now, doc: here() }].slice(-MAX)); return; }
   const edit = list.find((t) => t.kind === "info" && t.undo && now - t.at < SAME_MS);
   // one message at a time says what was done: the newest
-  set([...list.filter((t) => t.kind === "error"), { ...m, undo: m.undo ?? edit?.undo, id: next++, at: now, doc: here() }].slice(-MAX));
+  set([...list.filter((t) => t.kind === "error"), { ...m, undo: m.undo ?? edit?.undo, ...((m.actions || edit?.actions) && { actions: [...(edit?.actions ?? []), ...(m.actions ?? [])] }), id: next++, at: now, doc: here() }].slice(-MAX));
 }
 
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };

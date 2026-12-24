@@ -160,7 +160,7 @@ export interface TimeContext {
 }
 
 const linkName = (s: string) => /^\s*!?\[\[([^\]|#^]+)/.exec(s)?.[1].trim() ?? s.trim();
-const DATE_KEYS = ["fc-date", "fc-start", "fc-end", "fc-calendar", "fc-category", "fc-ignore", "date-precision"];
+const DATE_KEYS = ["fc-date", "fc-start", "fc-end", "fc-calendar", "fc-category", "fc-ignore", "fc-anchor", "date-precision"];
 
 export class TimeEngine {
   readonly ctx: TimeContext;

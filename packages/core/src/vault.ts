@@ -24,6 +24,7 @@ import { buildRelationGraph, type RelationGraph } from "./relations/graph.ts";
 import { queryRelations } from "./relations/relquery.ts";
 import { claimsOf, isHiddenRelationship, TRUTH, type Perspective } from "./relations/perspective.ts";
 import { ENVIRONMENT_PATH, knownValue, parseEnvironment, suggestValue, type Vocabulary } from "./environment.ts";
+import { anchorIssue } from "./history.ts";
 import { bleedIssues } from "./planes/bleed.ts";
 import { journeyIssues } from "./planes/journeys.ts";
 import { FIELD_FILE, fieldIssues, fieldNotes, parseFieldFile, type FieldGrid } from "./geography/fields.ts";
@@ -83,7 +84,7 @@ export interface ScenarioInfo {
 }
 export interface HistoryIssue {
   note: NoteRecord;
-  kind: "season" | "portal" | "recurring" | "sky" | "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session";
+  kind: "season" | "portal" | "recurring" | "sky" | "participant" | "part-of" | "place" | "two-places" | "present" | "army" | "scenario" | "link" | "session" | "anchor";
   text: string;
   related?: VaultPath;
   /** A one-click fix: set this key to this value. */
@@ -929,6 +930,8 @@ export class Vault {
       for (const x of journeyIssues(this, n)) out.push({ note: n, kind: "portal", text: x.message, related: x.portal });
       const sky = placedSkyIssue(this, n);
       if (sky) out.push({ note: n, kind: "sky", text: sky });
+      const anchor = anchorIssue(this, n);
+      if (anchor) out.push({ note: n, kind: "anchor", ...anchor });
       // a temporal property whose plain value disagrees with the dated value in force at the present
       const present = this.present();
       if (present !== null) for (const [key, list] of nt.changes) {

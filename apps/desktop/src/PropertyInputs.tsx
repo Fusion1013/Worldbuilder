@@ -359,6 +359,8 @@ function DatePicker({ vault, cal, value, cursor, repeats, onWrite, onPick, onClo
   };
   const write = (p: Precision, day = 1) => onPick(every ? repeating(every, p === "day" ? day : null) : cal.format({ date: { year, month: mo, day }, precision: p }));
   /** The day the date has now, repeating or not. */
+  /** How exactly the date is known; a click on a day makes it a day. */
+  const precision: Precision | null = value?.precision ?? null;
   const dayNow = pattern ? pattern.day?.[0] ?? null : value?.precision === "day" ? value.date.day : null;
   const setRepeats = (v: "" | "year" | "month") => {
     setEvery(v);
@@ -383,8 +385,17 @@ function DatePicker({ vault, cal, value, cursor, repeats, onWrite, onPick, onClo
     }
     setYear(y); setYearText(String(y)); setMonth(m);
   };
+  // it opens to the left of its button; in a narrow panel that would cut it off, so it moves right
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = root.current!, view = el.ownerDocument.defaultView!;
+    let clip = el.parentElement;
+    while (clip && view.getComputedStyle(clip).overflowX === "visible") clip = clip.parentElement;
+    const cut = (clip?.getBoundingClientRect().left ?? 0) + 6 - el.getBoundingClientRect().left;
+    if (cut > 0) el.style.right = `${-cut}px`;
+  }, []);
   return (
-    <div className="popover date-picker" role="dialog" aria-label={`Pick a date in ${cal.name}`}
+    <div ref={root} className="popover date-picker" role="dialog" aria-label={`Pick a date in ${cal.name}`}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <div className="dp-head">
         <button className="icon" onClick={() => step(-1)} title="Previous month" aria-label="Previous month">‹</button>
@@ -411,8 +422,12 @@ function DatePicker({ vault, cal, value, cursor, repeats, onWrite, onPick, onClo
         </div>
       )}
       <div className="dp-foot">
-        {every !== "month" && <button className="subtle" onClick={() => write("month")} title={every ? "The whole month, every year" : "Only the month is known"}>{cal.def.months[mo]?.name}{every ? "" : ` ${year}`}</button>}
-        {!every && <button className="subtle" onClick={() => write("year")} title="Only the year is known">{year}</button>}
+        {every === "year" && <button className="subtle" onClick={() => write("month")} title="The whole month, every year">{cal.def.months[mo]?.name}</button>}
+        {!every && <span className="dp-precision" role="group" aria-label="How exactly the date is known">
+          <button className={precision === "day" ? "on" : ""} aria-pressed={precision === "day"} onClick={() => write("day", Math.min(value?.date.day ?? 1, days))} title="The day is known" data-testid="dp-day">Day</button>
+          <button className={precision === "month" ? "on" : ""} aria-pressed={precision === "month"} onClick={() => write("month")} title={`Only the month is known: ${cal.def.months[mo]?.name} ${year}`} data-testid="dp-month">Month</button>
+          <button className={precision === "year" ? "on" : ""} aria-pressed={precision === "year"} onClick={() => write("year")} title={`Only the year is known: ${year}`} data-testid="dp-year">Year</button>
+        </span>}
         {!every && cursor !== null && Number.isFinite(cursor) && <button className="subtle" title="The time cursor's date" onClick={() => onPick(vault.calendars.fc(Math.floor(cursor), "day", cal))}>Cursor</button>}
       </div>
       <div className="muted small">{cal.name}</div>

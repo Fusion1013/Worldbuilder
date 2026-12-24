@@ -719,6 +719,7 @@ fc-category: battle        # optional, for Calendarium's colors
 ```
 
 - **Partial dates** are allowed: `fc-date: 1040` (year), `fc-date: 1040-03` (month). They are drawn as spans covering the whole year or month, with soft edges.
+- **Relative dates** (optional): `fc-anchor: "[[Battle of Greyford]] +3 weeks"` records what `fc-date` was worked out from. The absolute date is always written too, so other apps need not know the key. It is GM-only.
 - **Uncertain dates**: `date-precision: approximate` draws the span with fuzzy, hatched ends and reads "c. 1040".
 - Years are written **zero-padded to four digits** (`0312`), so text sorting matches time order in Dataview and in file listings.
 - Meaning per type comes from the schema's `dates` labels: for a city, `fc-date` is *Founded* and `fc-end` *Destroyed*; for a character, *Born* and *Died*; for a battle, *Began* and *Ended*.
@@ -1001,6 +1002,7 @@ A dedicated, zoomable timeline view, from millennia down to minutes:
 - **Eras and reigns** as background bands; calendar labels (years, months, intercalary days, moon phases at fine zoom).
 - **Editing**: drag a bar to move it (writes `fc-date` / `fc-end`), drag its ends to resize, drag on an empty lane to create a new history note of that lane's type.
 - **Dated property changes** appear as small ticks on a note's lane ("ruler → Queen Isra, 1038").
+- **Chronicle**: the same history as one dated list, to read, edit in place and copy as Markdown, for the GM or as players know it (HISTORY-UX.md §6).
 - **Linked time cursor**: the timeline and any number of maps can share a time cursor (a **sync group**). Moving one moves the others, so a map and a timeline side by side tell the story together.
 - **Filters**: the same query language and filter chips as maps.
 - **Character lifelines**: a lane per character from birth to death, with events they took part in and their location over time (from journeys and scenarios).
@@ -1026,6 +1028,7 @@ The Consistency panel adds time checks (all are warnings the user can dismiss):
 - An event takes place at a place that doesn't exist yet or anymore.
 - A character is in two places at once (overlapping journeys or scenarios).
 - A temporal property's plain value disagrees with its dated value at the present.
+- A date no longer matches the note it was set relative to (`fc-anchor`).
 - An army's track arrives at a battle site after the battle began.
 - Scenario links to notes that no longer resolve.
 - Two sessions cover overlapping in-world dates without being marked as a flashback ([§9.11](#911-sessions-and-play-history)).

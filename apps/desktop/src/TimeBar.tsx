@@ -55,7 +55,7 @@ function DateControls({ clock, cursor }: { clock: Clock; cursor: Cursor }) {
  * window's date. The histogram is the scrubber; what's set once and left alone is under ⋯.
  */
 export function TimeBar() {
-  const { cursors, ownDate, setOwnDate, setTimeBar, setWindowDays, time, vault, version, windowDays } = useWs();
+  const { cursors, historyEdits, ownDate, previewing, setOwnDate, setTimeBar, setWindowDays, time, vault, version, windowDays } = useWs();
   const cursor = cursors.main, year = vault.calendars.default.meanYear, { range, present } = time;
   const bookmarks = useMemo(() => vault.bookmarks(), [vault, version]);   // eslint-disable-line react-hooks/exhaustive-deps
   const windows: [string, number | null][] = [["As each type says", null], ["1 month", Math.round(year / 12)], ["1 year", Math.round(year)], ["10 years", Math.round(year * 10)], ["100 years", Math.round(year * 100)], ["All history", Infinity]];
@@ -75,6 +75,11 @@ export function TimeBar() {
               {bookmarks.map((b) => <option key={b.name} value={b.day}>{b.name} · {cursorLabel(vault, b.day)}</option>)}
             </select>
           </label>}
+          {!previewing && <div className="row">
+            <button disabled={cursor === null || Math.floor(cursor) === present} onClick={() => historyEdits.setPresent(cursor!)} title={cursor === null ? "Go to a date first" : `Make ${cursorLabel(vault, Math.floor(cursor))} the world's present`} data-testid="time-set-present">Set present to this date</button>
+            <button disabled={cursor === null} onClick={() => void historyEdits.addBookmark(cursor!)} title={cursor === null ? "Go to a date first" : undefined} data-testid="time-bookmark">Bookmark this date…</button>
+            <button onClick={() => historyEdits.setBookmarksOpen(true)} data-testid="time-bookmarks">Manage bookmarks…</button>
+          </div>}
           <label>Play speed
             <select value={time.rate} aria-label="Play speed" onChange={(e) => time.setRate(Number(e.target.value))}>
               {PLAY_RATES.map((r, i) => <option key={r.label} value={i}>{r.label}</option>)}
