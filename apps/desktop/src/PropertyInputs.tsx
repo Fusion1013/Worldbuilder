@@ -218,6 +218,18 @@ export function CoordsInput({ k, value, disabled, onSet }: { k: string; value: u
   );
 }
 
+/** A map's frame, `[[0, 0], [2330, 2100]]`, as its width and height; the corner it starts at stays. */
+export function BoundsInput({ k, box, disabled, onSet }: { k: string; box: [[number, number], [number, number]]; disabled?: boolean; onSet: (v: unknown) => void }) {
+  const [[x0, y0], [x1, y1]] = box, r = (n: number) => Math.round(n * 1000) / 1000;
+  const set = (i: 0 | 1, v: unknown) => { if (typeof v === "number" && v > 0) onSet([[x0, y0], i === 0 ? [r(x0 + v), y1] : [x1, r(y0 + v)]]); };
+  return (
+    <span className="coords-input" title={x0 || y0 ? `From ${x0}, ${y0} to ${x1}, ${y1}` : undefined}>
+      <span className="muted">wide</span><NumberInput k={k} value={r(x1 - x0)} disabled={disabled} onSet={(v) => set(0, v)} />
+      <span className="muted">high</span><NumberInput k={`${k} height`} value={r(y1 - y0)} disabled={disabled} onSet={(v) => set(1, v)} />
+    </span>
+  );
+}
+
 // ---------- text ----------
 
 /**

@@ -19,6 +19,26 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": {
+      "../../../examples/Erathis/Welcome.md": "sample/Erathis/Welcome.md",
+      "../../../examples/Erathis/Assets/": "sample/Erathis/Assets/",
+      "../../../examples/Erathis/Boards/": "sample/Erathis/Boards/",
+      "../../../examples/Erathis/Cosmology/": "sample/Erathis/Cosmology/",
+      "../../../examples/Erathis/Factions/": "sample/Erathis/Factions/",
+      "../../../examples/Erathis/GM/": "sample/Erathis/GM/",
+      "../../../examples/Erathis/History/": "sample/Erathis/History/",
+      "../../../examples/Erathis/Languages/": "sample/Erathis/Languages/",
+      "../../../examples/Erathis/Life/": "sample/Erathis/Life/",
+      "../../../examples/Erathis/Maps/": "sample/Erathis/Maps/",
+      "../../../examples/Erathis/People/": "sample/Erathis/People/",
+      "../../../examples/Erathis/Places/": "sample/Erathis/Places/",
+      "../../../examples/Erathis/Relations/": "sample/Erathis/Relations/",
+      "../../../examples/Erathis/Sessions/": "sample/Erathis/Sessions/",
+      "../../../examples/Erathis/Templates/": "sample/Erathis/Templates/",
+      "../../../examples/Erathis/Units/": "sample/Erathis/Units/",
+      "../../../examples/Erathis/WIP/": "sample/Erathis/WIP/",
+      "../../../examples/Erathis/_worldbuilder/": "sample/Erathis/_worldbuilder/"
+    }
   }
 }

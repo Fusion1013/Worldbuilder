@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { FIELD_TYPES, OBSIDIAN_TYPES_PATH, planObsidianTypes, STARTER_SCHEMAS, syncObsidianTypes, type TypesPlan, TYPES_FOLDER, writeSchemaText, type ClipTo, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
+import { addStarterTypes, missingStarters } from "./starters.ts";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { FIELD_TYPES, OBSIDIAN_TYPES_PATH, planObsidianTypes, syncObsidianTypes, type TypesPlan, TYPES_FOLDER, writeSchemaText, type ClipTo, type FieldDef, type FieldType, type Mutation, type SchemaDraft, type Vault } from "@worldbuilder/core";
 import { iconEntries, colorOf } from "./mapstyle.ts";
 import { typeColor } from "./util.ts";
 import { useUnsaved } from "./Unsaved.tsx";
+import { keyWords } from "./fieldnames.ts";
 
 interface Props {
   vault: Vault;
@@ -41,9 +43,9 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
   // load the selected schema; reload when its file changes on disk, unless there are unsaved edits
   useEffect(() => { if (type && !dirty) setDraft(draftOf(vault, type)); }, [type, fileText]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const missingStarters = Object.keys(STARTER_SCHEMAS).filter((t) => !vault.schemas.has(t));
+  const missing = missingStarters(vault);
   const addStarters = async () => {
-    const ok = await run(`Add ${missingStarters.length} starter schemas`, missingStarters.map((t) => ({ kind: "create", path: `${TYPES_FOLDER}/${t}.yaml`, text: STARTER_SCHEMAS[t] })));
+    const ok = await run(`Add ${missing.length} starter types`, addStarterTypes(missing));
     if (ok && type && !dirty) setDraft(draftOf(vault, type));
   };
 
@@ -81,7 +83,6 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
     if (!type) return;
     const path = pathOf(vault, type);
     if (vault.fileText(path) === null) return;
-    if (!confirm(`Delete the ${type} schema? Notes of this type keep all their data. You can undo this.`)) return;
     if (await run(`Delete the ${type} type`, [{ kind: "trash", path }])) { setDirty(false); setDraft(draftOf(vault, type)); }
   };
 
@@ -102,7 +103,7 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
         <div className="modal-head">
           <h3>Types</h3>
           <div className="spacer" />
-          {missingStarters.length > 0 && <button onClick={addStarters} title={missingStarters.join(", ")}>Add starter types ({missingStarters.length})</button>}
+          {missing.length > 0 && <button onClick={addStarters} title={missing.join(", ")}>Add starter types ({missing.length})</button>}
           <ObsidianSync vault={vault} version={version} />
           <button onClick={() => guard(onClose)}>Close</button>
         </div>
@@ -161,7 +162,7 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
               <div className="fields">
                 <div className="field-row head"><span>Name</span><span>Type</span><span>Values / targets</span><span>Relation</span><span title="Symmetric relation (no arrow)">Sym.</span><span title="GM-only">GM</span><span title="Expected: the Workbench lists notes without it">Exp.</span><span /></div>
                 {draft.fields.map((f, i) => (
-                  <div key={i} className="field-row">
+                  <Fragment key={i}><div className="field-row">
                     <input value={f.name} aria-label="Field name" onChange={(e) => editField(i, { name: e.target.value })} />
                     <select value={f.type} aria-label="Field type" onChange={(e) => editField(i, { type: e.target.value as FieldType })}>
                       {FIELD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -179,6 +180,10 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
                     <input type="checkbox" checked={isExpected(f.name)} disabled={!f.name.trim()} aria-label={`Expected: ${f.name}`} title={expected.find((x) => x.includes(f.name) && x.length > 1) ? `Or ${expected.find((x) => x.includes(f.name))!.filter((x) => x !== f.name).join(", ")}` : undefined} onChange={(e) => expect(f.name, e.target.checked)} />
                     <button className="icon" title="Remove field" onClick={() => edit({ fields: draft.fields.filter((_, j) => j !== i), ...(isExpected(f.name) ? { expectedFields: without(f.name) } : {}) })}>×</button>
                   </div>
+                  <div className="field-more">
+                    <input value={f.label ?? ""} placeholder={f.name ? `Shown as: ${keyWords(f.name)}` : "Shown as"} aria-label={`Shown as: ${f.name}`} title="What the app calls it" onChange={(e) => editField(i, { label: e.target.value || undefined })} />
+                    <input value={f.description ?? ""} placeholder="What it's for" aria-label={`What ${f.name} is for`} title="Said in the list of fields to add, and in tooltips" onChange={(e) => editField(i, { description: e.target.value || undefined })} />
+                  </div></Fragment>
                 ))}
                 <button onClick={() => edit({ fields: [...draft.fields, { name: "", type: "text" }] })}>Add field</button>
                 {resolved && resolved.chain.length > 1 && (
@@ -210,7 +215,7 @@ export function SchemaEditor({ vault, version, run, onClose, initial }: Props) {
               <datalist id="wb-schema-types">{vault.schemas.types().map((t) => <option key={t} value={t} />)}</datalist>
               {error && <div className="banner error">{error}</div>}
               <div className="modal-buttons">
-                {hasFile && <button className="danger" onClick={remove}>Delete type</button>}
+                {hasFile && <button className="danger" onClick={remove} title="Notes of this type keep all their data. You can undo this.">Delete type</button>}
                 <div className="spacer" />
                 {dirty && <button onClick={() => { setDirty(false); setDraft(draftOf(vault, type)); setError(null); }}>Revert</button>}
                 <button className="primary" disabled={!dirty} onClick={save}>{hasFile ? "Save" : "Create"}</button>

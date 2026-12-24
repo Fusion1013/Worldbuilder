@@ -1,5 +1,5 @@
 // What the filter is, and the drop-down panel toolbars use. The filter's button and panel: FilterButton.tsx.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, createContext, useContext } from "react";
 import { andQueries, queryValue } from "@worldbuilder/core";
 
 export interface FilterState {
@@ -51,15 +51,19 @@ export function useOutsideClose(open: boolean, close: () => void) {
 /** A control's name in a bar: a picture of it, where the bar is too narrow for the words. `n`: a count, always shown. */
 export const Ico = ({ i, l, n }: { i: string; l: string; n?: string }) => <><span className="ico" aria-hidden>{i}</span><span className="lbl">{l}</span>{n}</>;
 
+/** Inside a panel, a Popover opens in place: a panel over a panel would hide what it is about. */
+export const InlinePopovers = createContext(false);
+
 /** A toolbar button with a drop-down panel. */
 export function Popover({ label, active, children, title, wide, testid }: { label: React.ReactNode; active?: boolean; children: React.ReactNode; title?: string; wide?: boolean; testid?: string }) {
   const [open, setOpen] = useState(false);
-  const ref = useOutsideClose(open, () => setOpen(false));
+  const inline = useContext(InlinePopovers);
+  const ref = useOutsideClose(open && !inline, () => setOpen(false));
   // keep it on screen: a wrapped toolbar can put the button near either edge
   const pop = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = pop.current;
-    if (!open || !el) return;
+    if (!open || !el || inline) return;
     el.style.transform = "";
     const bar = el.closest(".map-bar"), win = el.ownerDocument.defaultView ?? window;
     if (bar) {   // the bar scrolls sideways, which cuts off what hangs out of it: open over it instead, inside its panel
@@ -73,7 +77,13 @@ export function Popover({ label, active, children, title, wide, testid }: { labe
     const r = el.getBoundingClientRect();
     const dx = r.left < 6 ? 6 - r.left : r.right > window.innerWidth - 6 ? window.innerWidth - 6 - r.right : 0;
     if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`;
-  }, [open]);
+  }, [open, inline]);
+  if (inline) return (
+    <>
+      <button className={"icon inline-open" + (active ? " active" : "")} aria-expanded={open} title={title} aria-label={title} data-testid={testid} onClick={() => setOpen(!open)}>{label ? <>{label} </> : null}<span className="arrow">{open ? "▴" : "▾"}</span></button>
+      {open && <div className="inline-options"><InlinePopovers.Provider value={false}>{children}</InlinePopovers.Provider></div>}
+    </>
+  );
   return (
     <div className="popover-host" ref={ref}>
       <button className={"chip" + (active ? " active" : "")} aria-expanded={open} title={title} data-testid={testid} onClick={() => setOpen(!open)}>{label}{label === "⋯" ? "" : " ▾"}</button>

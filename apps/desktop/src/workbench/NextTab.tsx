@@ -23,7 +23,8 @@ const askedOf = (vault: Vault): Asked => {
   return a;
 };
 
-export function NextTab(p: WorkbenchProps & { gaps: Gap[]; set: (x: Partial<WorkbenchPrefs>) => void }) {
+/** `few`: this many and no more, without the introduction, as on the start page. */
+export function NextTab(p: WorkbenchProps & { gaps: Gap[]; few?: number; set: (x: Partial<WorkbenchPrefs>) => void }) {
   const { gaps, vault, prefs } = p;
   const [, redraw] = useState(0);
   const [relink, setRelink] = useState<Wanted | null>(null);
@@ -31,8 +32,9 @@ export function NextTab(p: WorkbenchProps & { gaps: Gap[]; set: (x: Partial<Work
   const [held, setHeld] = useState<Gap | null>(null);
   const memory = askedOf(vault);
   const all = held && !gaps.some((g) => g.id === held.id) ? [...gaps, held] : gaps;
-  const picked = pickGaps(all, { day: memory.day, count: memory.count, shown: memory.shown, skip: memory.skip });
-  memory.shown = picked.map((g) => g.id);
+  const chosen = pickGaps(all, { day: memory.day, count: memory.count, shown: memory.shown, skip: memory.skip });
+  memory.shown = chosen.map((g) => g.id);
+  const picked = p.few ? chosen.slice(0, p.few) : chosen;
 
   /** After an answer by keyboard, go on in the question that takes its place. */
   const box = useRef<HTMLDivElement>(null);
@@ -53,10 +55,10 @@ export function NextTab(p: WorkbenchProps & { gaps: Gap[]; set: (x: Partial<Work
   if (!picked.length) return <div className="empty" data-testid="wk-empty">{prefs.scoped && p.match ? "Nothing to ask about the notes that match the filter." : "Nothing to ask: no missing notes, no short ones many others link to, and no expected field is empty. Fields is where you say what's expected."}</div>;
   return (
     <div ref={box} data-testid="next">
-      <p className="muted">A few things this world doesn't say yet. Tomorrow there are others.</p>
+      {!p.few && <p className="muted">A few things this world doesn't say yet. Tomorrow there are others.</p>}
       {picked.map((g, i) => <Card key={g.id} {...p} gap={g} onAnother={() => another(g)} onRelink={setRelink}
         onAnswered={() => { go.current = { at: i, id: g.id }; }} onHold={(on) => setHeld(on ? g : null)} />)}
-      <div className="wk-actions">{picked.length >= memory.count && all.length > picked.length && <button onClick={() => { memory.count += ASK; redraw((k) => k + 1); }} data-testid="next-more">More</button>}</div>
+      <div className="wk-actions">{!p.few && picked.length >= memory.count && all.length > picked.length && <button onClick={() => { memory.count += ASK; redraw((k) => k + 1); }} data-testid="next-more">More</button>}</div>
       {relink && <RelinkDialog vault={vault} version={p.version} run={p.run} wanted={relink} onClose={() => setRelink(null)} />}
     </div>
   );

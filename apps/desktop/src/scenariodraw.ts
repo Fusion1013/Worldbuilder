@@ -257,7 +257,9 @@ export function drawScene(g: CanvasRenderingContext2D, v: View, sc: Scene) {
     }
   }
   // units
-  for (const u of frame.units) drawUnit(g, v, sc, u);
+  const labels: UnitLabel[] = [];
+  for (const u of frame.units) drawUnit(g, v, sc, u, labels);
+  drawLabels(g, labels);
   // moments: a ring that spreads and fades, and the text while fresh
   for (const { m, age } of frame.moments) {
     if (!m.pos) continue;
@@ -272,10 +274,32 @@ export function drawScene(g: CanvasRenderingContext2D, v: View, sc: Scene) {
   g.restore();
 }
 
-function drawUnit(g: CanvasRenderingContext2D, v: View, sc: Scene, u: UnitState) {
+/** A unit's name, drawn after every unit. The higher `rank` keeps its place; `always` is drawn even where it covers another. */
+interface UnitLabel { text: string; x: number; y: number; alpha: number; rank: number; always: boolean }
+const LABEL_SIZE = 11;
+
+/** Names one after another by rank, leaving out those that would cover one already there; pointing at a unit shows its name. */
+function drawLabels(g: CanvasRenderingContext2D, labels: UnitLabel[]) {
+  const taken: [number, number, number, number][] = [];
+  g.save();
+  g.font = `${LABEL_SIZE}px system-ui, sans-serif`;
+  const kept = [...labels].sort((a, b) => Number(b.always) - Number(a.always) || b.rank - a.rank).filter((l) => {
+    const w = g.measureText(l.text).width / 2 + 2, h = LABEL_SIZE / 2 + 1, box: [number, number, number, number] = [l.x - w, l.y - h, l.x + w, l.y + h];
+    if (!l.always && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return false;
+    taken.push(box);
+    return true;
+  });
+  const base = g.globalAlpha;
+  for (const l of kept.reverse()) { g.globalAlpha = base * l.alpha; text(g, l.text, l.x, l.y, { size: LABEL_SIZE }); }
+  g.restore();
+}
+
+function drawUnit(g: CanvasRenderingContext2D, v: View, sc: Scene, u: UnitState, labels: UnitLabel[]) {
   const b = unitBox(sc, v, u);
   const color = sc.sideColor(u.unit.side);
   const sel = sc.selected.has(u.id), hov = sc.hover === u.id;
+  // pointing at a unit always says what it is, with names off too
+  const name = (s: string, dy: number) => { if (sc.labels || hov) labels.push({ text: s, x: b.x, y: b.y + dy, alpha: 1, rank: u.strength ?? 0, always: sel || hov }); };
   g.save();
   g.globalAlpha *= statusAlpha(u.status) * (u.secretNow ? 0.7 : 1);
   g.translate(b.x, b.y);
@@ -300,7 +324,7 @@ function drawUnit(g: CanvasRenderingContext2D, v: View, sc: Scene, u: UnitState)
     if (sel || hov) { g.strokeStyle = sel ? "#ffd166" : "#fff"; g.lineWidth = 2; g.setLineDash(sel ? [] : [3, 3]); g.beginPath(); g.arc(0, 0, r + 6, 0, Math.PI * 2); g.stroke(); }
     if (u.secretNow || u.uncertain) { g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.arc(0, 0, r + 1, 0, Math.PI * 2); g.stroke(); }
     g.restore();
-    if (sc.labels) text(g, u.unit.name, b.x, b.y + b.h / 2 + 12, { size: 11 });
+    name(u.unit.name, b.h / 2 + 12);
     return;
   }
   const w = b.w, h = b.h;
@@ -338,10 +362,10 @@ function drawUnit(g: CanvasRenderingContext2D, v: View, sc: Scene, u: UnitState)
   if (u.status === "destroyed") { g.strokeStyle = "#e63946"; g.lineWidth = 2.5; g.beginPath(); g.moveTo(-8, -8); g.lineTo(8, 8); g.moveTo(8, -8); g.lineTo(-8, 8); g.stroke(); }
   if (u.secretNow) { g.fillStyle = "#c77dff"; g.beginPath(); g.arc(w / 2, -h / 2, 3.5, 0, Math.PI * 2); g.fill(); }
   g.restore();
-  if (sc.labels) {
+  {
     const label = u.strength !== undefined && !u.unit.token ? `${u.unit.name} (${fmtStrength(u.strength)})` : u.unit.name;
     const dy = b.symbol ? b.h / 2 + 10 : Math.max(Math.abs(Math.cos(b.rot)) * h, Math.abs(Math.sin(b.rot)) * w) / 2 + 10;
-    text(g, label, b.x, b.y + dy, { size: 11 });
+    name(label, dy);
   }
 }
 

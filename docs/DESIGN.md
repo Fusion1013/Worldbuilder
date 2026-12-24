@@ -328,6 +328,8 @@ map:
   label:  { show-at-zoom: 3 }
 ```
 
+A field can also have a `label` (what the app shows instead of the key) and a `description` (its tooltip, and the hint under **+ Add field**). Notes keep the key.
+
 Field types: `text`, `number`, `bool`, `date` (calendar-aware), `enum`, `link`, `links`, `coords`, `shape`, `image`. Any field can be `temporal` (`step` or `linear`) and any field can be `secret`.
 
 Schemas power:

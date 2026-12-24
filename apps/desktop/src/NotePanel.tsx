@@ -1,11 +1,11 @@
 import { useRef, useState, type ReactNode } from "react";
 import { isLanguage, isScript, backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
-import { BodyEditor } from "./BodyEditor.tsx";
+import { NoteText } from "./NoteText.tsx";
 import { NoteTitle, type RenameFn } from "./NoteTitle.tsx";
 import { PropertiesForm } from "./PropertiesForm.tsx";
+import { fieldName } from "./fieldnames.ts";
 import { colorOf } from "./mapstyle.ts";
 import { nextLabel, spanLabel } from "./timeui.ts";
-import { renderDataview } from "./DataviewView.ts";
 import type { Tool } from "./MapEditor.tsx";
 import { newVersionMutations } from "./shapeedit.ts";
 import { ExpectedLine } from "./workbench/ExpectedLine.tsx";
@@ -31,7 +31,8 @@ interface Props {
   onOpenMap: (mapPath: string) => void;
   onSetProperty: (path: string, key: string, value: unknown) => void;
   onDeleteProperty: (path: string, key: string) => void;
-  onSaveBody: (path: string, text: string, base: string) => Promise<"ok" | "conflict" | "error">;
+  /** Open the Text view on the note, at a line of its text. */
+  onWrite?: (path: string, line?: number) => void;
   onTrash: (path: string) => void;
   onRename?: RenameFn;
   /** Make the note a broken link leads to. */
@@ -39,6 +40,7 @@ interface Props {
   cursor: Cursor;
   onCursor: (t: Cursor) => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
+  onStatus?: (text: string, kind?: "error") => void;
   /** The space the map shows (new shapes are drawn there). */
   mapSpace: string;
   tool: Tool;
@@ -79,7 +81,6 @@ const SECTIONS: Record<SectionId, string> = { properties: "Properties", links: "
 /** A section of the Inspector that folds away; which ones are folded is remembered. `plain`: just what's in it. */
 function Fold({ id, plain, folds, onFold, children }: { id: SectionId; plain?: boolean; folds: Folds; onFold: (id: SectionId, folded: boolean) => void; children: ReactNode }) {
   if (plain) return <>{children}</>;
-  // folded, what's in it stays: the text may have words not saved yet
   return (
     <div className={"np-sec" + (folds[id] ? " folded" : "")} data-sec={id} data-testid={"np-" + id}>
       <h3 className="np-head"><button className="linkish" aria-expanded={!folds[id]} onClick={() => onFold(id, !folds[id])}>{folds[id] ? "▸" : "▾"} {SECTIONS[id]}</button></h3>
@@ -146,7 +147,7 @@ export function NotePanel(p: Props) {
   const newVersion = async () => {
     if (p.cursor === null) return;
     const ms = newVersionMutations(vault, note, p.cursor);
-    if (typeof ms === "string") { alert(ms); return; }
+    if (typeof ms === "string") { p.onStatus?.(ms, "error"); return; }
     if (await p.run(`New border for ${note.title} from ${vault.calendars.format(Math.floor(p.cursor))}`, ms)) p.onTool({ kind: "edit-shape", path: note.path });
   };
 
@@ -257,7 +258,7 @@ export function NotePanel(p: Props) {
             {changes.map((c) => (
               <div key={c.key} className="time-row">
                 <button className="linkish" onClick={() => jump(c.day)}>{vault.calendars.format(c.day, c.precision, nt.calendar)}</button>
-                <span> {c.key.split("@")[0]} → {String(c.value).replace(/^\[\[|\]\]$/g, "")}</span>
+                <span> {fieldName(vault, note.type, c.key.split("@")[0])} → {String(c.value).replace(/^\[\[|\]\]$/g, "")}</span>
               </div>
             ))}
             {history.map(({ n, how }) => (
@@ -271,8 +272,7 @@ export function NotePanel(p: Props) {
         )}
       </Fold>
       {!only && <Fold id="text" {...folding}>
-        <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
-          dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />
+        <NoteText vault={vault} version={p.version} note={note} onOpen={p.onOpen} onEdit={p.onWrite && ((line) => p.onWrite!(note.path, line))} />
       </Fold>}
       <Fold id="more" plain={only} {...folding}>
         <NoteEnvironment vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />

@@ -274,6 +274,7 @@ Code-defined, read-only, rebuilt by `validate` so they are never stale:
 | **Timeline** | Explorer \| Timeline \| Inspector group | Timeline |
 | **Write** | Explorer \| Text \| (Outline over Minimap) | Text |
 | **Calculators** | Explorer \| Calculators \| Inspector group | Calc |
+| **Battle** | The battle alone over the whole dock, only while one is open. It maximizes the Battle panel rather than rebuilding the dock, so the panels under it come back as they were | none |
 | **Two maps** | Explorer \| Map \| Map \| Inspector group | side by side panes |
 
 On first start after this lands, the current layout is the built-in that matches the old `wb.view:<root>`, so nobody's workspace jumps.

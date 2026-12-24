@@ -1,5 +1,6 @@
 // The dock's menus (DOCKING.md §6.3–§6.4, §7.1): a tab's menu, the Window menu and the Layout menu.
 // Everything dragging does is also here, so docking works from the keyboard and a trackpad.
+import { askConfirm } from "./ask.tsx";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import type { Ws } from "./model.ts";
 import { dockBack, isPoppedOut, moveToEdge, newInstance, popOut, rememberPlace } from "./dock.ts";
@@ -129,6 +130,7 @@ export function layoutMenu(ws: Ws, pickImport: () => void): MenuItem[] {
       SEP,
     ] : []),
     ...BUILTINS.map((b): MenuItem => ({ label: b.title + (b.id === DEFAULT_LAYOUT.id ? " (default)" : ""), checked: isChosen("builtin", b.id), testid: "layout-builtin-" + b.id, title: "Built-in" + star("builtin", b.id), onClick: () => ws.applyWorkspace(b.id) })),
+    { label: "Battle", testid: "layout-builtin-battle", checked: ws.battleAlone, disabled: !ws.battle, title: ws.battle ? "The battlefield, its story and setup have the window to themselves; the other panels come back afterwards" : "For an open battle: open one from its note", onClick: () => ws.setBattleAlone(!ws.battleAlone) },
     ...(mine.length ? [SEP, ...mine.map((n): MenuItem => ({ label: n, checked: isChosen("user", n), testid: "layout-user-" + n, title: (ws.library[n]?.saved ? "Saved " + ws.library[n].saved!.slice(0, 10) : "") + star("user", n), onClick: () => ws.applyLayout(n) }))] : []),
     SEP,
     { label: "Save layout…", testid: "save-layout", title: "Keep the panels as they are now, under a name, for every vault", onClick: () => ws.saveLayout() },
@@ -140,7 +142,7 @@ export function layoutMenu(ws: Ws, pickImport: () => void): MenuItem[] {
     SEP,
     {
       label: "Reset to default", testid: "reset-layout", title: "Explorer, Map and Inspector, as when the app was first opened. Your saved layouts are kept.",
-      onClick: () => { if (confirm("Reset the panels to the default layout? Open panels other than the Explorer, Map and Inspector close; your saved layouts are kept.")) ws.applyWorkspace(DEFAULT_LAYOUT.id); },
+      onClick: () => void askConfirm({ title: "Reset the panels to the default layout?", text: "Open panels other than the Explorer, Map and Inspector close. Your saved layouts are kept.", ok: "Reset" }).then((ok) => ok && ws.applyWorkspace(DEFAULT_LAYOUT.id)),
     },
   ];
 }

@@ -8,6 +8,7 @@ import { getScreens } from "./popoutWindows.ts";
 import { arrangementKey, builtin, clampBox, popoutPanels, chosenName, dockToBuiltin, layoutFile, nameProblem, parseLayoutFile, validateDock, type Chosen, type ClosedPlaces, type LayoutLibrary, type NamedLayout } from "./layouts.ts";
 import { PANELS } from "./panels.ts";
 import { store } from "./prefs.ts";
+import { askConfirm, askText } from "./ask.tsx";
 
 export const LIBRARY_KEY = "wb.layouts";
 export const chosenKey = (root: string) => `wb.dock.name:${root}`;
@@ -80,15 +81,14 @@ export function useLayouts(root: string, dockApi: MutableRefObject<DockviewApi |
   }, [dockApi, closedPlaces, setChosen, say]);
 
   /** Save the current arrangement under a name; asks before overwriting one. */
-  const saveLayout = useCallback((suggested?: string) => {
+  const saveLayout = useCallback(async (suggested?: string) => {
     const api = dockApi.current;
     if (!api) return;
     const lib = store.get<LayoutLibrary>(LIBRARY_KEY, {});
-    const raw = prompt("Name for this layout (shared by all your vaults):", suggested ?? (chosen?.kind === "user" ? chosen.id : ""));
+    const raw = await askText({ title: "Name for this layout", text: "All your vaults share it.", value: suggested ?? (chosen?.kind === "user" ? chosen.id : ""), ok: "Save", check: (x) => nameProblem(x, lib).error });
     if (raw === null) return;
     const n = nameProblem(raw, lib);
-    if (n.error) { alert(n.error); return; }
-    if (n.exists && !confirm(`Replace the layout "${n.name}" with the current one?`)) return;
+    if (n.exists && !(await askConfirm({ title: `Replace the layout "${n.name}" with the current one?`, ok: "Replace" }))) return;
     const l = snapshot(api, closedPlaces.current, n.name);
     setLibrary((x) => ({ ...x, [n.name]: l }));
     setChosen({ kind: "user", id: n.name, key: arrangementKey(l.dock) });
@@ -105,21 +105,21 @@ export function useLayouts(root: string, dockApi: MutableRefObject<DockviewApi |
     say(`Saved the changes to the layout "${chosen.id}".`);
   }, [dockApi, closedPlaces, chosen, setLibrary, setChosen, say]);
 
-  const renameLayout = useCallback((from: string) => {
+  const renameLayout = useCallback(async (from: string) => {
     const lib = store.get<LayoutLibrary>(LIBRARY_KEY, {});
     if (!lib[from]) return;
-    const raw = prompt(`Rename the layout "${from}" to:`, from);
+    const others = Object.fromEntries(Object.entries(lib).filter(([k]) => k !== from));
+    const raw = await askText({ title: `New name for the layout "${from}"`, value: from, ok: "Rename", check: (x) => nameProblem(x, others).error });
     if (raw === null) return;
-    const n = nameProblem(raw, Object.fromEntries(Object.entries(lib).filter(([k]) => k !== from)));
-    if (n.error) { alert(n.error); return; }
+    const n = nameProblem(raw, others);
     if (n.name === from) return;
-    if (n.exists && !confirm(`There's already a layout called "${n.name}". Replace it?`)) return;
+    if (n.exists && !(await askConfirm({ title: `There's already a layout called "${n.name}". Replace it?`, ok: "Replace", danger: true }))) return;
     setLibrary((x) => { const { [from]: l, ...rest } = x; return l ? { ...rest, [n.name]: { ...l, name: n.name } } : x; });
     if (chosen?.kind === "user" && chosen.id === from) setChosen({ ...chosen, id: n.name });
   }, [chosen, setLibrary, setChosen]);
 
-  const deleteLayout = useCallback((name: string) => {
-    if (!confirm(`Delete the layout "${name}"? Every vault loses it. The panels as they are now stay.`)) return;
+  const deleteLayout = useCallback(async (name: string) => {
+    if (!(await askConfirm({ title: `Delete the layout "${name}"?`, text: "Every vault loses it, and it can't be undone. The panels as they are now stay.", ok: "Delete", danger: true }))) return;
     setLibrary((x) => { const { [name]: _, ...rest } = x; return rest; });
     if (chosen?.kind === "user" && chosen.id === name) setChosen(null);
     say(`Deleted the layout "${name}".`);
@@ -144,10 +144,9 @@ export function useLayouts(root: string, dockApi: MutableRefObject<DockviewApi |
     const lib = store.get<LayoutLibrary>(LIBRARY_KEY, {});
     let n = nameProblem(r.layout.name, lib);
     if (n.error || n.exists) {
-      const raw = prompt(n.error ? `${n.error} Name for the imported layout:` : `There's already a layout called "${n.name}". Name for the imported one (or the same name to replace it):`, n.error ? `${r.layout.name} (imported)` : n.name);
+      const raw = await askText({ title: "Name for the imported layout", text: n.error ?? `There's already a layout called "${n.name}". Keep the name to replace it.`, value: n.error ? `${r.layout.name} (imported)` : n.name, ok: "Import", check: (x) => nameProblem(x, lib).error });
       if (raw === null) return;
       n = nameProblem(raw, lib);
-      if (n.error) { alert(n.error); return; }
     }
     setLibrary((x) => ({ ...x, [n.name]: { ...r.layout!, name: n.name, saved: new Date().toISOString() } }));
     applyLayout(n.name);

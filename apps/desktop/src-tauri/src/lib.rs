@@ -37,6 +37,34 @@ fn open_vault(app: AppHandle, state: State<AppState>, path: String) -> Result<Va
     Ok(info)
 }
 
+/// Copy a folder, leaving out Obsidian's own folders and trash.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        if e.file_name().to_string_lossy().starts_with('.') { continue; }
+        let dest = to.join(e.file_name());
+        if e.file_type()?.is_dir() { copy_dir(&e.path(), &dest)?; } else { std::fs::copy(e.path(), &dest)?; }
+    }
+    Ok(())
+}
+
+/// The sample world's folder: a copy in Documents, made the first time and the user's to change after that.
+#[tauri::command]
+async fn sample_world(app: AppHandle) -> Result<String, String> {
+    let home = app.path().document_dir().map_err(|e| e.to_string())?.join("Worldbuilder");
+    let to = home.join("Erathis");
+    if !to.exists() {
+        let from = app.path().resource_dir().map_err(|e| e.to_string())?.join("sample").join("Erathis");
+        if !from.is_dir() { return Err("this copy of the app came without the sample world".into()); }
+        // under another name first, so a copy that is cut short isn't taken for the whole
+        let part = home.join(".Erathis.part");
+        if part.exists() { std::fs::remove_dir_all(&part).map_err(|e| e.to_string())?; }
+        copy_dir(&from, &part).and_then(|_| std::fs::rename(&part, &to)).map_err(|e| format!("the sample world couldn't be copied: {e}"))?;
+    }
+    Ok(to.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 fn list_files(state: State<AppState>) -> Result<Vec<FileEntry>, String> { current(&state)?.list() }
 
@@ -137,7 +165,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![open_vault, list_files, read_file, read_files, write_file, write_binary, trash_file])
+        .invoke_handler(tauri::generate_handler![open_vault, sample_world, list_files, read_file, read_files, write_file, write_binary, trash_file])
         .setup(|app| Ok(open_main_window(app.handle())?))
         .run(tauri::generate_context!())
         .expect("error while running Worldbuilder");

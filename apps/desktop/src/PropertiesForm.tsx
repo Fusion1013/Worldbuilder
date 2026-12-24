@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { parse as parseYaml, stringify } from "yaml";
 import { SeasonTable, seasonTableKey } from "./SeasonTable.tsx";
 import { nextLabel, useFastPlay } from "./timeui.ts";
-import { hasSpeakers, LANGUAGES, NAMES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause, newTypeMutations } from "@worldbuilder/core";
+import { hasSpeakers, LANGUAGES, NAMES, NOT_SPOKEN_IN, parseSpeech, SPOKEN_IN, compileWhere, describeRecurring, expectedOf, parseBox, FOUND_IN, formatArea, isPortal, NOT_FOUND_IN, parseRecurring, placedSky, placedSkyIssue, providedKeys, rangeOf, rangeRegions, SEASONAL, WEATHER, skyChoices, splitClause, newTypeMutations } from "@worldbuilder/core";
 import type { Cursor, FieldDef, Hint, Mutation, NoteRecord, Vault } from "@worldbuilder/core";
 import { Popover } from "./FilterBar.tsx";
 import { OpensPicker, portalText } from "./planes/Portals.tsx";
@@ -10,7 +10,9 @@ import { NamesInput } from "./language/PlaceLanguages.tsx";
 import { SpeaksInput } from "./language/People.tsx";
 import { SpokenInput } from "./language/Spoken.tsx";
 import { TypeInput } from "./TypePicker.tsx";
-import { asLink, ChipList, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
+import { AddField, type Addable } from "./AddField.tsx";
+import { fieldName, fieldTip } from "./fieldnames.ts";
+import { asLink, ChipList, BoundsInput, CoordsInput, DateInput, ImageInput, LinkChips, LinkInput, linkName, NumberInput, TextInput } from "./PropertyInputs.tsx";
 
 interface Props {
   vault: Vault;
@@ -87,7 +89,6 @@ interface RowExtras {
   extra?: React.ReactNode;
   /** Notes under the field: value at the cursor, the date in words. */
   notes?: React.ReactNode[];
-  label?: string;
   /** GM-only through the config's secret-properties. */
   gm?: boolean;
   /** Write text as text, never as a number (dates). */
@@ -190,13 +191,15 @@ export function PropertyInput({ vault, note, k, value, field, cursor, disabled, 
           onNewType={(t) => { if (run) void run(`Create the ${t} type`, [...newTypeMutations(vault, t), { kind: "setProperty", path: note.path, key: k, value: t }]); else set(t); }} />;
         break;
       }
+      const box = k === "bounds" && Array.isArray(value) ? parseBox(value) : null;
+      if (box && box[1][0] > box[0][0] && box[1][1] > box[0][1]) { input = <BoundsInput k={k} box={box as [[number, number], [number, number]]} disabled={disabled} onSet={set} />; break; }
       input = <TextInput k={k} value={valueToText(value)} disabled={disabled} placeholder={placeholder} onCommit={commitText}
         list={base === "space" ? "wb-space-list" : undefined} />;
   }
   return <>{input}</>;
 }
 
-function TextRow({ ctx, k, value, disabled, field, hints, onSet, onDelete, ghost, extra, notes, label, asText, gm }: {
+function TextRow({ ctx, k, value, disabled, field, hints, onSet, onDelete, ghost, extra, notes, asText, gm }: {
   ctx: RowCtx; k: string; value: unknown; disabled: boolean; field?: FieldDef; hints: Hint[]; ghost?: boolean;
   onSet: Props["onSet"]; onDelete: Props["onDelete"];
 } & RowExtras) {
@@ -204,8 +207,8 @@ function TextRow({ ctx, k, value, disabled, field, hints, onSet, onDelete, ghost
   const input = <PropertyInput onCreate={ctx.onCreate} vault={ctx.vault} note={ctx.note} k={k} value={value} field={field} cursor={ctx.cursor} disabled={disabled} ghost={ghost} asText={asText} onSet={onSet} onDelete={onDelete} onOpen={ctx.onOpen} run={ctx.run} />;
   return (
     <>
-      <div className={"prop-row kind-" + kind + (ghost ? " ghost" : "") + (hints.length ? " has-hint" : "")}>
-        <label title={field?.relation ? `${k} (${field.relation})` : label ? `${k} (${label})` : k}>{k}{label && <span className="rel-label">{label}</span>}{(field?.secret || gm) && <span className="gm" title={field?.secret ? "GM-only field" : "GM-only: listed in secret-properties in the config"}>GM</span>}</label>
+      <div data-key={k} className={"prop-row kind-" + kind + (ghost ? " ghost" : "") + (hints.length ? " has-hint" : "")}>
+        <label title={fieldTip(k, field)}>{fieldName(ctx.vault, ctx.note.type, k)}{(field?.secret || gm) && <span className="gm" title={field?.secret ? "GM-only field" : "GM-only: listed in secret-properties in the config"}>GM</span>}</label>
         <div className="prop-input">{input}{extra}</div>
         {ghost ? <span /> : <button className="icon" title={`Remove ${k}`} disabled={disabled} onClick={() => onDelete(k)}>×</button>}
       </div>
@@ -396,7 +399,7 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
   return (
     <div className={"prop-where" + (ghost ? " ghost" : "")} data-testid={`where-${k}`}>
       <div className="prop-row">
-        <label title={`${k}: where-queries; the note matches where any line holds. ${speech ? "Start a line with a share and a use, like [70% native] or [trade]." : notHere ? "" : "Start a line with [rare] etc. for its abundance."}`}>{k}{field?.secret && <span className="gm">GM</span>}</label>
+        <label title={`${k}: where-queries; the note matches where any line holds. ${speech ? "Start a line with a share and a use, like [70% native] or [trade]." : notHere ? "" : "Start a line with [rare] etc. for its abundance."}`}>{fieldName(vault, note.type, k)}{field?.secret && <span className="gm">GM</span>}</label>
         <div className="prop-input where-tools">
           {onPick && !disabled && <button className="chip" title="Click a point on the map to build a clause from what's there" onClick={onPick} data-testid={`pick-${k}`}>Pick from map</button>}
           {extra}
@@ -425,20 +428,21 @@ function WhereRow({ vault, version, note, k, value, field, disabled, cursor, onS
 }
 
 export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, run, mapSpace, ranges, onRanges, onPickWhere, onOpen, onCreate }: Props) {
-  const [newKey, setNewKey] = useState("");
-  const [newVal, setNewVal] = useState("");
+  /** Fields picked from the list, for this note, that have no value yet. */
+  const [added, setAdded] = useState<{ path: string; keys: string[] }>({ path: note.path, keys: [] });
+  const wanted = added.path === note.path ? added.keys : [];
+  const section = useRef<HTMLElement>(null);
+  const goTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!goTo.current) return;
+    const k = CSS.escape(goTo.current), at = section.current?.querySelector<HTMLElement>(`[aria-label="${k}"], [aria-label="${CSS.escape(`Add to ${goTo.current}`)}"], [data-testid="where-${k}"] input, [data-key="${k}"] input, [data-key="${k}"] select, [data-key="${k}"] button`);
+    goTo.current = null;
+    at?.focus();
+  }, [added]);
   const disabled = note.errors.length > 0;
   const schema = vault.schemas.resolve(note.type);
   const hints = useMemo(() => vault.hints(note), [vault, version, note]);
   const fields = schema?.fields ?? [];
-  const fieldNames = new Set(fields.map((f) => f.name));
-  const add = () => {
-    const k = newKey.trim();
-    if (!k || k in note.data) return;
-    const f = fields.find((x) => x.name === k);
-    onSet(k, f ? fieldValue(f, newVal, undefined) : textToValue(newVal, undefined));
-    setNewKey(""); setNewVal("");
-  };
   const hintsFor = (k: string) => hints.filter((h) => h.key === k);
   const nt = vault.time.noteTime(note);
   const ctx: RowCtx = { vault, note, cursor, onOpen, onCreate, run };
@@ -454,8 +458,6 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
     // dates: checked against the note's calendar, written as text, shown in words
     if (DATE_KEYS.has(k) || f?.type === "date") {
       extras.asText = true;
-      if (k === "fc-date" || k === "fc-start") extras.label = datesLabels?.start;
-      if (k === "fc-end") extras.label = datesLabels?.end;
       const v = note.data[k];
       if (v !== undefined && v !== null && v !== "") {
         const r = vault.calendars.parse(v, nt.calendar, note.data["date-precision"] === "approximate");
@@ -526,8 +528,18 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
   const isFolded = (k: string) => { const at = k.indexOf("@"); return at > 0 && datedBases.includes(k.slice(0, at)); };
   const keys = Object.keys(note.data).filter((k) => !isFolded(k));
   const onlyDated = datedBases.filter((b) => !(b in note.data));
+  // what has no value yet: the fields it is expected to have and those just picked; the others are in the list
+  const missing = new Set(expectedOf(vault, note).missing.flatMap((f) => f.names));
+  const history = vault.schemas.isA(note.type, "event");
+  const has = (k: string) => k in note.data || onlyDated.includes(k);
+  const empty: Addable[] = [
+    ...(datesLabels?.start || history ? (has("fc-date") || has("fc-start") ? [] : ["fc-date"]) : []), ...((datesLabels?.end || history) && !has("fc-end") ? ["fc-end"] : []),
+  ].filter((k) => !fields.some((f) => f.name === k)).map((key) => ({ key, name: fieldName(vault, note.type, key) }));
+  for (const f of fields) if (!has(f.name) && f.type !== "coords") empty.push({ key: f.name, name: fieldName(vault, note.type, f.name), field: f });
+  for (const k of wanted) if (!has(k) && !empty.some((x) => x.key === k)) empty.push({ key: k, name: fieldName(vault, note.type, k) });
+  const isShown = (k: string) => missing.has(k) || wanted.includes(k) || (history && k === "fc-date");
   return (
-    <section className="props">
+    <section className="props" ref={section}>
       <h3>Properties{schema && <span className="schema-name" title={`From _worldbuilder/types/${note.type}.yaml${schema.chain.length > 1 ? " (" + schema.chain.join(" → ") + ")" : ""}`}> · {schema.name}</span>}</h3>
       {disabled && (
         <div className="banner error">
@@ -537,18 +549,10 @@ export function PropertiesForm({ vault, version, note, cursor, onSet, onDelete, 
       {note.placeError && <div className="banner warn">{note.placeError}</div>}
       {keys.map((k) => row(k, fields.find((f) => f.name === k)))}
       {onlyDated.map((b) => row(b, fields.find((f) => f.name === b)))}
-      {!disabled && fields.filter((f) => !(f.name in note.data) && !onlyDated.includes(f.name) && f.type !== "coords").map((f) => row(f.name, f, true))}
+      {!disabled && empty.filter((x) => isShown(x.key)).map((x) => row(x.key, x.field, true))}
       {!disabled && !tableAt && providedKeys(vault, note).length > 0 && <SeasonTable key={"seasons" + note.path} vault={vault} note={note} disabled={disabled} hints={[]} onSet={onSet} onDelete={onDelete} />}
-      {!disabled && datesLabels?.start && !("fc-date" in note.data) && !("fc-start" in note.data) && row("fc-date", undefined, true)}
-      {!disabled && datesLabels?.end && !("fc-end" in note.data) && row("fc-end", undefined, true)}
-      {!disabled && (
-        <div className="prop-row add">
-          <input placeholder="new property" value={newKey} onChange={(e) => setNewKey(e.target.value)} aria-label="New property name" list="wb-prop-keys" />
-          <input placeholder="value" value={newVal} onChange={(e) => setNewVal(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} aria-label="New property value" />
-          <button className="icon" title="Add property" onClick={add}>+</button>
-        </div>
-      )}
-      <datalist id="wb-prop-keys">{[...fieldNames].filter((k) => !(k in note.data)).map((k) => <option key={k} value={k} />)}</datalist>
+      {!disabled && <AddField items={empty.filter((x) => !isShown(x.key))} taken={(k) => has(k) || isShown(k)}
+        onAdd={(k) => { goTo.current = k; setAdded({ path: note.path, keys: [...wanted, k] }); }} />}
       <datalist id="wb-type-list">{allTypes.map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id="wb-space-list">{spaces.map((t) => <option key={t} value={t} />)}</datalist>
     </section>

@@ -77,11 +77,24 @@ async function readConfig(fs: FileService): Promise<Record<string, any>> {
 const LAST_VAULT = "worldbuilder.lastVault";
 
 /** Desktop: ask for a folder (or reopen the last one). Browser: the dev bridge's vault. */
-export async function openVault(opts: { pick: boolean }): Promise<OpenedVault | null> {
+const RECENT_VAULTS = "worldbuilder.recentVaults";
+/** The vaults opened on this computer, the latest first. */
+export function recentVaults(): VaultInfo[] {
+  try { const v = JSON.parse(localStorage.getItem(RECENT_VAULTS) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x?.root === "string" && typeof x?.name === "string") : []; } catch { return []; }
+}
+const keepRecent = (l: VaultInfo[]) => localStorage.setItem(RECENT_VAULTS, JSON.stringify(l.slice(0, 8)));
+export const forgetRecent = (root: string) => keepRecent(recentVaults().filter((x) => x.root !== root));
+
+/** Desktop: the sample world's folder, copied into Documents the first time. */
+export async function sampleWorld(): Promise<string> {
+  return (await import("@tauri-apps/api/core")).invoke<string>("sample_world");
+}
+
+export async function openVault(opts: { pick: boolean; path?: string }): Promise<OpenedVault | null> {
   if (isTauri()) {
     const core = await import("@tauri-apps/api/core");
     const events = await import("@tauri-apps/api/event");
-    let path: string | null = opts.pick ? null : localStorage.getItem(LAST_VAULT);
+    let path: string | null = opts.path ?? (opts.pick ? null : localStorage.getItem(LAST_VAULT));
     if (!path) {
       if (!opts.pick) return null;
       const { open } = await import("@tauri-apps/plugin-dialog");
@@ -91,6 +104,7 @@ export async function openVault(opts: { pick: boolean }): Promise<OpenedVault | 
     }
     const info = await core.invoke<VaultInfo>("open_vault", { path });
     localStorage.setItem(LAST_VAULT, path);
+    keepRecent([info, ...recentVaults().filter((x) => x.root !== info.root)]);
     const fs = new TauriFileService(info.root, core, events);
     return { info, fs, config: await readConfig(fs) };
   }

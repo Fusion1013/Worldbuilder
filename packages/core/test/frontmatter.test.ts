@@ -246,3 +246,11 @@ test("YAML 1.2 scalar typing that matters for Worldbuilder", () => {
   assert.equal(d["version"], 1.1);              // "1.10" becomes 1.1
   assert.equal(d["hex"], 31);
 });
+
+test("a list of lists, or of maps, is written so it reads back the same", () => {
+  const box = [[0, 0], [800, 600]];
+  assert.equal(setProperty("---\ntype: map\n---\nx", "bounds", box), "---\ntype: map\nbounds: [[0, 0], [800, 600]]\n---\nx");
+  for (const before of ["x", "---\ntype: map\n---\nx", "---\nv: 1\n---\nx", "---\nv:\n  - a\n---\nx", "---\nv: [a]\n---\nx"])
+    for (const v of [box, [["a", "b"], ["c"]], [{ a: 1, b: "two, three" }, { a: 2 }], ["plain", ["in", "side"]]])
+      assert.deepEqual(parseNote(setProperty(before, "v", v)).data.v, v, before + JSON.stringify(v));
+});

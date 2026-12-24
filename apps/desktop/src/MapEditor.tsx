@@ -48,6 +48,9 @@ interface Props {
   tool: Tool;
   setTool: (t: Tool) => void;
   onStatus: (text: string, kind?: "error") => void;
+  onPlaceOnce?: (what: { path?: string; name?: string }, at: Pt) => void;
+  /** Choose a note to put on the map: "+ Place". */
+  onPlace?: () => void;
   onChecks: () => void;
   /** Draw art and shapes only: no tools (the battle view). */
   viewOnly?: boolean;
@@ -165,7 +168,7 @@ export function MapEditor(p: Props) {
   // ---- the context every tool gets (rebuilt each render; handlers read the latest)
   const ctx: ToolCtx | null = handle ? {
     vault, space, info, cursor, editCursor, map: handle.map, container: handle.container, tool, setTool: p.setTool, session, refresh,
-    run: p.run, status: p.onStatus, selected: p.selected, select: p.onSelect, layers: p.layers, locked: p.locked ?? NO_LOCKS, match: p.match, filterMode: p.filterMode,
+    run: p.run, status: p.onStatus, placeOnce: p.onPlaceOnce, selected: p.selected, select: p.onSelect, layers: p.layers, locked: p.locked ?? NO_LOCKS, match: p.match, filterMode: p.filterMode,
     scale: () => 2 ** handle.map.getZoom(),
     pxOf: (q: Pt) => handle.map.latLngToContainerPoint(toLL(q[0], q[1])),
     doc,
@@ -205,6 +208,7 @@ export function MapEditor(p: Props) {
     session.split = null; session.opPreview = null; session.shared = null; session.part = null; session.numeric = ""; session.wand.hover = null;
     if (tool.kind !== "subdivide") session.seeds = [];
     if (tool.kind !== "measure") session.measure = { pts: [], done: false, mode: session.measure.mode };
+    else if (tool.from && tool.from.space === space && p.focused !== false) session.measure = { pts: [tool.from.pt], done: false, mode: session.measure.mode };
   }
   useEffect(() => { if (tool.kind === "art") setArtOpen(true); }, [tool.kind]);
 
@@ -689,6 +693,8 @@ export function MapEditor(p: Props) {
     <>
       <div className="map-editor-ui map-tools" role="toolbar" aria-label="Map tools">
         {!p.editMode && inspectButton}
+        {!p.editMode && p.onPlace && <button className={tool.kind === "place" ? "on" : ""} aria-pressed={tool.kind === "place"} data-testid="tool-place" title="Place: put a note on the map, one that isn't on it yet or a new one"
+          onClick={() => (tool.kind === "place" ? p.setTool({ kind: "none" }) : p.onPlace!())}>📍<span className="lbl"> Place</span></button>}
         {!p.editMode && <button className={tool.kind === "measure" ? "on" : ""} title="Measure distances (M)" aria-pressed={tool.kind === "measure"}
           onClick={(e) => { e.currentTarget.blur(); p.setTool(tool.kind === "measure" ? { kind: "none" } : { kind: "measure" }); }}>📏<span className="lbl"> Measure</span></button>}
         {!p.editMode && p.extraTools}

@@ -10,7 +10,7 @@ import { layoutMenu, pickLayoutFile, windowMenu, worldMenu } from "../menus.ts";
 import { chosenName } from "../layouts.ts";
 
 export const TopBar = memo(function TopBar() {
-  const { chosen, configErrors, currentView, drift, gm, gmVersion, info, layout, layoutModified, lensLbl, link, onOpenVault, players, previewing, pv, redo, reveal, setCalendarEditor, setPalette, setPlayers, setSentView, setStatus, setSwitcher, timeErrors, title, undo, vault, version } = useWs();
+  const { battleAlone, chosen, configErrors, currentView, drift, gm, gmVersion, info, layout, layoutModified, lensLbl, link, onOpenVault, players, previewing, pv, redo, reveal, setCalendarEditor, setPalette, setPlayers, setSentView, setStatus, setSwitcher, timeErrors, title, undo, vault, version } = useWs();
   const snapshot = useWorkspaceStore().getState;
   return (
     <>
@@ -21,7 +21,7 @@ export const TopBar = memo(function TopBar() {
         <button onClick={() => setPalette(true)} title="Everything the app can do, by name (Ctrl+P)" data-testid="open-palette">Commands</button>
         <MenuButton label="World ▾" title="This world's settings: type schemas, marker icons, calendars" testid="world-menu" items={() => worldMenu(snapshot())} />
         <MenuButton label="Window ▾" title="Open or bring forward any panel" testid="window-menu" items={() => windowMenu(snapshot())} />
-        <MenuButton label={<><span aria-hidden>▦</span> Layout: {chosenName(chosen)}{layoutModified ? <span className="muted"> (changed)</span> : null} ▾</>} title={"Layouts: the arrangement of the panels" + (layoutModified ? ". Changed since it was chosen: the menu can save the changes or go back." : "")} testid="layout-menu"
+        <MenuButton label={<><span aria-hidden>▦</span> Layout: {battleAlone ? "Battle" : chosenName(chosen)}{layoutModified && !battleAlone ? <span className="muted"> (changed)</span> : null} ▾</>} title={"Layouts: the arrangement of the panels" + (layoutModified ? ". Changed since it was chosen: the menu can save the changes or go back." : "")} testid="layout-menu"
           items={() => layoutMenu(snapshot(), () => pickLayoutFile(snapshot()))} />
         {link.connected && <LiveBadge showing={link.showing} held={!players.follow} onHold={() => setPlayers({ ...players, follow: !players.follow })} />}
         <PlayersMenu gm={gm} version={gmVersion} state={players} onChange={setPlayers} connected={link.connected} onSendView={() => setSentView(currentView)}

@@ -1,3 +1,4 @@
+import { askConfirm } from "./workspace/ask.tsx";
 import { useMemo, useRef, useState } from "react";
 import type { Vault } from "@worldbuilder/core";
 import { useEscape } from "./util.ts";
@@ -44,7 +45,7 @@ export function AssetManager({ vault, version, onClose, onStatus }: Props) {
   const pick = (name: string) => { pending.current = name; fileRef.current!.value = ""; fileRef.current!.click(); };
   const reset = async (e: IconEntry) => {
     if (!e.override) return;
-    if (!confirm(e.builtin ? `Go back to the built-in "${e.name}" icon? The file moves to the vault's .trash.` : `Remove the "${e.name}" icon from this world? The file moves to the vault's .trash.`)) return;
+    if (!(await askConfirm({ title: e.builtin ? `Go back to the built-in "${e.name}" icon?` : `Remove the "${e.name}" icon from this world?`, text: "Its file moves to the vault's .trash folder.", ok: e.builtin ? "Go back" : "Remove", danger: true }))) return;
     const err = await vault.removeAsset(e.override);
     onStatus(err ? "Couldn't reset: " + err : `Icon "${e.name}" reset`, err ? "error" : "info");
   };

@@ -39,7 +39,10 @@ export function commands(ws: Ws): Command[] {
     ...(vault.canRedo() ? [notes("redo", `Redo: ${vault.redoLabel()}`, () => void ws.redo(), { keys: "Ctrl+Shift+Z" })] : [notes("redo", "Redo", undefined, { keys: "Ctrl+Shift+Z" })]),
     notes("k-list", "In the Explorer: move, open and close folders", undefined, { keys: "Arrows" }),
     notes("k-open", "In the Explorer: open the note", undefined, { keys: "Enter" }),
-    notes("k-rename", "Rename the note", undefined, { keys: "F2" }),
+    notes("k-rename", "Rename the note or folder", undefined, { keys: "F2" }),
+    notes("k-pick", "In the Explorer: select several notes", undefined, { keys: "Ctrl+click, Shift+click" }),
+    notes("k-delete", "In the Explorer: delete the note", undefined, { keys: "Delete" }),
+    notes("k-table", "In the Table: move, edit, go on, select the row", undefined, { keys: "Arrows, Enter, Tab, Space" }),
     ...(ws.selected ? [notes("show-map", `Show ${ws.title(ws.selected)} on the map`, () => ws.showOnMap(ws.selected!)), notes("show-timeline", `Show ${ws.title(ws.selected)} on the timeline`, () => ws.showOnTimeline(ws.selected!)), notes("around", `Show what is related to ${ws.title(ws.selected)}`, () => ws.openAround(ws.selected!))] : []),
 
     c("Help")("palette", "Commands", undefined, { keys: "Ctrl+P" }),
@@ -70,6 +73,7 @@ export function commands(ws: Ws): Command[] {
       const [name, ...what] = r.title.split(": ");
       return tool("tool:" + r.tool, name, withTool(r.key, r.tool !== "measure" && r.tool !== "inspect"), { keys: r.key, about: what.join(": ") || undefined });
     }),
+    ...gm([tool("place", "Place a note on the map…", onMap(() => ws.setPlacing({ at: null, doc: document })), { about: "One that isn't on it yet, or a new one" })]),
     ...gm([tool("hinterland", "Hinterland", onMap(() => ws.setHinterland({ ...ws.hinterland, on: !ws.hinterland.on, probe: null, fit: ws.hinterland.on ? undefined : Date.now() })), { about: "The land a settlement needs, as rings", checked: ws.hinterland.on })]),
     tool("k-size", "A smaller or larger brush", undefined, { keys: "[ and ]" }),
     tool("k-next", "While painting: the next feature", undefined, { keys: "Tab" }),
@@ -110,6 +114,7 @@ export function commands(ws: Ws): Command[] {
     text("k-find", "Find in this note", undefined, { keys: "Ctrl+F" }),
     text("k-size", "Larger and smaller text", undefined, { keys: "Ctrl+=, Ctrl+-" }),
 
+    ...(ws.battle ? [battle("alone", "Battle layout: only the battle", () => ws.setBattleAlone(!ws.battleAlone), { checked: ws.battleAlone })] : []),
     battle("k-play", "Play and pause", undefined, { keys: "Space" }),
     battle("k-rec", "Record movements while editing", undefined, { keys: "R" }),
     battle("k-step", "While presenting: the next or last moment", undefined, { keys: "← and →" }),

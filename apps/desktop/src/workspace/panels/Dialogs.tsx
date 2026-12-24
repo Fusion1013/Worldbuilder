@@ -8,18 +8,33 @@ import { labelNames } from "../../language/layerState.ts";
 import { ExportDialog } from "../../ExportDialog.tsx";
 import { NewNoteDialog } from "../../NewNoteDialog.tsx";
 import { CommandPalette, ShortcutSheet } from "../../CommandPalette.tsx";
+import { SetPropertyForm } from "../../SetProperty.tsx";
 import { QuickSwitcher } from "../../QuickSwitcher.tsx";
 import { SchemaEditor } from "../../SchemaEditor.tsx";
 import { CanvasImport } from "../../relations/CanvasImport.tsx";
 import { GedcomImport } from "../../relations/GedcomImport.tsx";
 import { fromLL } from "../../mapcoords.ts";
 import { useWs } from "../store.ts";
+import { MenuList, SEP, type MenuItem } from "../Menu.tsx";
+import { PlaceNoteForm } from "../../PlaceNote.tsx";
 
 export const Dialogs = memo(function Dialogs() {
-  const { palette, setPalette, shortcuts, setShortcuts, envLayer, environmentEditor, setEnvironmentEditor, allTypes, assets, calendarEditor, canvasImport, gedcomImport, setGedcomImport, create, exportOpen, gm, gmVersion, info, langLayer, mapCursor, mapHandle, mapInfo, newNote, newNoteKey, openBoard, openNote, players, previewing, recentNotes, run, schemaEditor, selected, setAssets, setCalendarEditor, setCanvasImport, setExportOpen, setFocus, setNewNote, setSchemaEditor, setStatus, setSwitcher, space, switcher, vault, version } = useWs();
+  const { palette, setPalette, shortcuts, setShortcuts, envLayer, environmentEditor, setEnvironmentEditor, allTypes, assets, calendarEditor, canvasImport, gedcomImport, setGedcomImport, create, exportOpen, gm, gmVersion, info, langLayer, mapCursor, mapHandle, mapInfo, newNote, newNoteKey, openBoard, openNote, players, previewing, recentNotes, run, schemaEditor, selected, setAssets, setCalendarEditor, setCanvasImport, setExportOpen, setFocus, setNewNote, setSchemaEditor, setStatus, setSwitcher, setting, setSetting, copyText, mapMenu, setMapMenu, placing, setPlacing, startPlacing, onPlace, setToolMode, setInspect, space, switcher, vault, version } = useWs();
   // a request that names no folder gets the one its type usually goes in, near the open note
   const newNoteRequest = newNote && (newNote.folder === undefined && !newNote.folderFor
     ? { ...newNote, folderFor: (t: string, secret: boolean) => folderForNew(vault, t, selected, secret) } : newNote);
+  /** The menu of a right-click on the map. */
+  const mapItems = (): MenuItem[] => {
+    const { space: sp, x, y, at, doc } = mapMenu!, xy = { space: sp, x, y };
+    return [
+      ...(previewing ? [] : [
+        { label: "New note here…", testid: "map-new", onClick: () => setNewNote(xy) },
+        { label: "Place an existing note…", testid: "map-place", onClick: () => setPlacing({ at, doc, to: xy }) }, SEP]),
+      { label: "Inspect", testid: "map-inspect", title: "What is at this point: terrain, biome, who rules it, what happened there", onClick: () => { setToolMode({ kind: "inspect" }); setInspect({ space: sp, at: [x, y] }); } },
+      { label: "Measure from here", testid: "map-measure", onClick: () => setToolMode({ kind: "measure", from: { space: sp, pt: [x, y] } }) },
+      { label: "Copy coordinates", testid: "map-copy", hint: `${x}, ${y}`, onClick: () => void copyText(`${x}, ${y}`) },
+    ];
+  };
   return (
     <>
       {newNote && <NewNoteDialog key={newNoteKey} request={newNoteRequest!} types={allTypes} exists={(p) => [...vault.notes.keys()].some((k) => k.toLowerCase() === p.toLowerCase())}
@@ -27,6 +42,11 @@ export const Dialogs = memo(function Dialogs() {
           const { secret: _, ...props } = newNote.props ?? {};
           void create(path, name, type, { ...newNote, props: { ...props, ...own, ...(secret && { secret: true }) } }, newType);
         }} onCancel={() => { const done = newNote.onDone; setNewNote(null); done?.(); }} />}
+      {setting && <SetPropertyForm key={setting.paths.join("\n")} vault={vault} paths={setting.paths} initial={setting.key} run={run} onClose={() => setSetting(null)} />}
+      {mapMenu && <MenuList label="Map" at={mapMenu.at} doc={mapMenu.doc} onClose={() => setMapMenu(null)} items={mapItems()} />}
+      {placing && <PlaceNoteForm vault={vault} at={placing.at} doc={placing.doc} here={!!placing.to} onClose={() => setPlacing(null)}
+        onPick={(p) => (placing.to ? onPlace(p, placing.to.space, placing.to.x, placing.to.y) : startPlacing(p))}
+        onNew={(name) => (placing.to ? setNewNote({ ...placing.to, name: name || undefined }) : startPlacing({ name }))} />}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       {shortcuts && <ShortcutSheet onClose={() => setShortcuts(false)} />}
       {switcher && <QuickSwitcher vault={vault} recent={recentNotes()} current={selected} onCreate={previewing ? undefined : (name) => setNewNote({ name })} onOpen={(p) => { openNote(p); setFocus({ path: p, nonce: Date.now() }); }} onClose={() => setSwitcher(false)} />}

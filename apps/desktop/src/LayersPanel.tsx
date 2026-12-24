@@ -3,8 +3,22 @@ import { Ico, Popover } from "./FilterBar.tsx";
 import type { LayerState, LinkSettings } from "./MapView.tsx";
 import { colorOf } from "./mapstyle.ts";
 
-/** One layer per type on this map: show/hide, opacity and drawing order; plus labels. */
-export function LayersPanel({ vault, types, layers, onChange }: { vault: Vault; types: [string, number][]; layers: LayerState; onChange: (l: LayerState) => void }) {
+type LayerProps = { vault: Vault; types: [string, number][]; layers: LayerState; onChange: (l: LayerState) => void };
+
+/** Portals among the overlays, when the map has any: only the open ones, their lines, and what bleeds through. */
+export function PortalOptions({ vault, types, layers, onChange }: LayerProps) {
+  const portals = types.some(([t]) => t === "portal" || vault.schemas.isA(t, "portal"));
+  return (
+    <>
+      {portals && <label className="pick-row" data-testid="portals-open-only"><input type="checkbox" checked={!!layers.openOnly} onChange={(e) => onChange({ ...layers, openOnly: e.target.checked })} /> Portals: only open ones</label>}
+      {portals && <label className="pick-row"><input type="checkbox" checked={!!layers.portalLinks} onChange={(e) => onChange({ ...layers, portalLinks: e.target.checked })} /> Portals: lines to the other end</label>}
+      {portals && vault.environment.attributes.has("planar-bleed") && <label className="pick-row" data-testid="portals-bleed"><input type="checkbox" checked={!layers.noBleed} onChange={(e) => onChange({ ...layers, noBleed: !e.target.checked })} /> Portals: where other planes bleed through</label>}
+    </>
+  );
+}
+
+/** One layer per type on this map: show or hide, opacity and drawing order; plus labels. */
+export function NoteTypes({ vault, types, layers, onChange }: LayerProps) {
   // display order: front first (the last in `order` is drawn on top)
   const ordered = [...types].sort((a, b) => rank(b[0]) - rank(a[0]) || a[0].localeCompare(b[0]));
   function rank(t: string) { const i = layers.order.indexOf(t); return i < 0 ? -1 : i; }
@@ -16,15 +30,16 @@ export function LayersPanel({ vault, types, layers, onChange }: { vault: Vault; 
     [backToFront[i], backToFront[j]] = [backToFront[j], backToFront[i]];
     onChange({ ...layers, order: backToFront });
   };
-  const portals = types.some(([t]) => t === "portal" || vault.schemas.isA(t, "portal"));
-  const hiddenCount = types.filter(([t]) => layers.hidden.has(t)).length;
+  const all = types.map(([t]) => t), hiddenHere = all.filter((t) => layers.hidden.has(t)).length;
+  /** Hide these of the map's types, and no others of them; what is hidden on other maps stays so. */
+  const hide = (ts: string[]) => onChange({ ...layers, hidden: new Set([...[...layers.hidden].filter((t) => !all.includes(t)), ...ts]) });
   return (
-    <Popover title="Which types of place the map shows" label={<Ico i="🗂" l="Layers" n={hiddenCount ? ` (${types.length - hiddenCount}/${types.length})` : ""} />} active={hiddenCount > 0} wide>
+    <>
+      <h4 className="layers-head">Note types <span className="spacer" />
+        <button className="linkish" disabled={!hiddenHere} onClick={() => hide([])} data-testid="types-all">All</button>
+        <button className="linkish" disabled={hiddenHere === all.length} onClick={() => hide(all)} data-testid="types-none">None</button></h4>
       <label className="pick-row"><input type="checkbox" checked={layers.labels} onChange={(e) => onChange({ ...layers, labels: e.target.checked })} /> Labels</label>
-      {portals && <label className="pick-row" data-testid="portals-open-only"><input type="checkbox" checked={!!layers.openOnly} onChange={(e) => onChange({ ...layers, openOnly: e.target.checked })} /> Portals: only open ones</label>}
-      {portals && <label className="pick-row"><input type="checkbox" checked={!!layers.portalLinks} onChange={(e) => onChange({ ...layers, portalLinks: e.target.checked })} /> Portals: lines to the other end</label>}
-      {portals && vault.environment.attributes.has("planar-bleed") && <label className="pick-row" data-testid="portals-bleed"><input type="checkbox" checked={!layers.noBleed} onChange={(e) => onChange({ ...layers, noBleed: !e.target.checked })} /> Portals: where other planes bleed through</label>}
-      <div className="layer-list">
+      <div className="layer-list" data-testid="layer-types">
         {ordered.map(([t, c], i) => {
           const on = !layers.hidden.has(t);
           return (
@@ -33,6 +48,7 @@ export function LayersPanel({ vault, types, layers, onChange }: { vault: Vault; 
                 onChange={() => { const h = new Set(layers.hidden); on ? h.add(t) : h.delete(t); onChange({ ...layers, hidden: h }); }} />
               <span className="dot" style={{ background: colorOf(vault, t) }} />
               <span className="layer-name">{t} <span className="count">{c}</span></span>
+              <button className="linkish layer-only" title={`Only show ${t}`} onClick={() => hide(all.filter((x) => x !== t))} data-testid={`only-${t}`}>only</button>
               <input type="range" min={0.1} max={1} step={0.05} value={layers.opacity[t] ?? 1} aria-label={`${t} opacity`}
                 onChange={(e) => onChange({ ...layers, opacity: { ...layers.opacity, [t]: Number(e.target.value) } })} />
               <button className="icon" title="Draw above" disabled={i === 0} onClick={() => move(t, 1)}>↑</button>
@@ -42,7 +58,7 @@ export function LayersPanel({ vault, types, layers, onChange }: { vault: Vault; 
         })}
       </div>
       <div className="muted small">Top of the list is drawn on top.</div>
-    </Popover>
+    </>
   );
 }
 

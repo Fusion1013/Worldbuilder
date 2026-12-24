@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { compileQuery, findWords, fullTextSearch, renamedPath, type NoteRecord, type Vault } from "@worldbuilder/core";
+import { compileQuery, findWords, fullTextSearch, nameIssue, renamedPath, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { colorOf } from "./mapstyle.ts";
 import { NOTE_DRAG_TYPE } from "./MapView.tsx";
 import { RenameField, type RenameFn } from "./NoteTitle.tsx";
-import { MenuList, SEP } from "./workspace/Menu.tsx";
+import { MenuList, SEP, type MenuItem } from "./workspace/Menu.tsx";
+import { askText } from "./workspace/ask.tsx";
+import { unplacedNotes } from "./unplaced.ts";
 import { store } from "./workspace/prefs.ts";
 
 interface Props {
@@ -26,9 +28,24 @@ interface Props {
   onOpenWord?: (lang: string, id: string) => void;
   /** Rename, move and delete notes (not while previewing). */
   onRename?: RenameFn;
-  onMove?: (path: string, folder: string) => Promise<boolean>;
-  onTrash?: (path: string) => void;
+  onMove?: (paths: string[], folder: string) => Promise<boolean>;
+  onTrash?: (paths: string[]) => void;
+  onShowOnMap?: (path: string) => void;
+  onCopyLink?: (paths: string[]) => void;
+  /** What else the menus do (not while previewing). */
+  edit?: {
+    newNoteIn: (folder: string) => void;
+    renameFolder: (from: string, to: string) => Promise<boolean>;
+    duplicate: (path: string) => void;
+    /** Put a note on the map with the next click there. */
+    place: (path: string) => void;
+    setProperty: (paths: string[]) => void;
+  };
 }
+/** The group of places that aren't on a map. */
+const UNPLACED = "unplaced";
+const parentOf = (folder: string) => folder.split("/").slice(0, -1).join("/");
+const TOP = "(top folder)";
 
 /** Folder keys ("dir:A", "dir:A/B") down to a folder. */
 const dirKeys = (folder: string) => folder.split("/").filter(Boolean).map((_, i, a) => "dir:" + a.slice(0, i + 1).join("/"));
@@ -42,7 +59,7 @@ const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec
 
 /** A list that renders only the rows in view: stays fast with tens of thousands of notes. */
 function VirtualList({ rows, render, label, show, ...on }: { rows: Row[]; render: (r: Row) => React.ReactNode; label: string; /** Scroll to this row when it changes. */ show?: string | null }
-  & Pick<React.HTMLAttributes<HTMLDivElement>, "className" | "onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop">) {
+  & Pick<React.HTMLAttributes<HTMLDivElement>, "className" | "onContextMenu" | "onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop">) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [h, setH] = useState(600);
@@ -70,7 +87,7 @@ function VirtualList({ rows, render, label, show, ...on }: { rows: Row[]; render
   );
 }
 
-export function Explorer({ vault, root, version, selected, onOpen, onOpenText, onNewNote, match, onFilterMap, searchNonce, onOpenWord, onRename, onMove, onTrash }: Props) {
+export function Explorer({ vault, root, version, selected, onOpen, onOpenText, onNewNote, match, onFilterMap, searchNonce, onOpenWord, onRename, onMove, onTrash, onShowOnMap, onCopyLink, edit }: Props) {
   const [tab, setTab] = useState<"files" | "types" | "search">("files");
   const [query, setQuery] = useState("");
   const [onlyMatching, setOnlyMatching] = useState(false);
@@ -84,6 +101,14 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
   const toggle = (k: string) => setExpanded((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (searchNonce) { setTab("search"); setTimeout(() => searchRef.current?.focus(), 0); } }, [searchNonce]);
+
+  /** Folders made here that hold no note yet: the vault only knows folders by their notes. */
+  const [made, setMadeRaw] = useState<string[]>(() => store.get<string[]>(`wb.folders:${root}`, []));
+  const setMade = (f: (x: string[]) => string[]) => setMadeRaw((x) => { const y = f(x); store.set(`wb.folders:${root}`, y); return y; });
+  const inUse = useMemo(() => { const s = new Set<string>(); for (const n of vault.notes.values()) for (const k of dirKeys(n.folder)) s.add(k.slice(4)); return s; }, [vault, version]);
+  useEffect(() => { if (made.some((f) => inUse.has(f))) setMade((x) => x.filter((f) => !inUse.has(f))); }, [inUse, made]);
+  const allFolders = useMemo(() => [...new Set([...inUse, ...made.flatMap((f) => dirKeys(f).map((k) => k.slice(4)))])].sort((a, b) => a.localeCompare(b)), [inUse, made]);
+  const unplaced = useMemo(() => unplacedNotes(vault), [vault, version]);
 
   const notes = useMemo(() => {
     const all = [...vault.notes.values()];
@@ -154,6 +179,19 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
       }
       f.notes.push(n);
     }
+    if (!onlyMatching) for (const m of made) {
+      let f = root;
+      for (const part of m.split("/")) {
+        if (!f.folders.has(part)) f.folders.set(part, { name: part, path: f.path ? f.path + "/" + part : part, folders: new Map(), notes: [] });
+        f = f.folders.get(part)!;
+      }
+    }
+    // what still needs a place on the map comes first, closed until it's wanted
+    const waiting = onlyMatching && match ? unplaced.filter(match) : unplaced;
+    if (waiting.length) {
+      out.push({ kind: "group", key: UNPLACED, label: "Unplaced", depth: 0, open: expanded.has(UNPLACED), count: waiting.length });
+      if (expanded.has(UNPLACED)) for (const n of waiting) out.push({ kind: "note", key: UNPLACED + ":" + n.path, note: n, depth: 1, sub: n.type });
+    }
     const walk = (f: F, depth: number) => {
       for (const c of [...f.folders.values()].sort((a, b) => a.name.localeCompare(b.name))) {
         const k = "dir:" + c.path;
@@ -164,11 +202,73 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
     };
     walk(root, 0);
     return out;
-  }, [notes, q, tab, expanded, vault, version]);
+  }, [notes, q, tab, expanded, vault, version, made, unplaced, onlyMatching, match]);
+
+  // ---- several notes: Ctrl+click adds one, Shift+click or Shift+arrows take all in between, Escape lets go
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const marked = useMemo(() => [...picked].filter((p) => vault.get(p)), [picked, vault, version]);
+  const anchor = useRef<string | null>(null);
+  /** The rows from the anchor to this one. */
+  const span = (to: string) => {
+    const ks = rows.map((r) => r.key), a = ks.indexOf(anchor.current ?? to), b = ks.indexOf(to);
+    return rows.slice(Math.min(a < 0 ? b : a, b), Math.max(a, b) + 1).flatMap((r) => (r.kind === "note" ? [r.note.path] : []));
+  };
+  const clickNote = (key: string, path: string, e: React.MouseEvent) => {
+    if (e.shiftKey && edit) { anchor.current ??= selected; setPicked(new Set(span(key))); return; }
+    if ((e.ctrlKey || e.metaKey) && edit) {
+      // the note that's open is the first of them
+      const from = picked.size ? marked : selected && vault.get(selected) && selected !== path ? [selected] : [];
+      setPicked(new Set(from.includes(path) ? from.filter((x) => x !== path) : [...from, path]));
+      anchor.current = key;
+      return;
+    }
+    anchor.current = key;
+    if (picked.size) setPicked(new Set());
+    onOpen(path);
+  };
+  /** What a menu or a drag on this note is about: all that are picked, when it is one of them. */
+  const about = (path: string) => (marked.length > 1 && marked.includes(path) ? marked : [path]);
+
+  // ---- folders
+  const checkFolder = (parent: string, self?: string) => (v: string) => {
+    const bad = v.split("/").map((x) => nameIssue(x.trim())).find(Boolean);
+    if (bad) return bad;
+    const to = (parent ? parent + "/" : "") + v;
+    if (to !== self && allFolders.some((f) => f.toLowerCase() === to.toLowerCase() && f !== self)) return `There's already a folder ${to}.`;
+    return undefined;
+  };
+  const newFolder = async (parent: string) => {
+    const v = await askText({ title: parent ? `New folder in ${parent.split("/").pop()}` : "New folder", placeholder: "Name", ok: "Make it", check: checkFolder(parent),
+      text: "It's kept in the vault once a note is in it." });
+    if (!v) return;
+    const f = (parent ? parent + "/" : "") + v.split("/").map((x) => x.trim()).join("/");
+    setMade((x) => [...x, f]);
+    expandTo(parent);
+    setReveal("dir:" + f);
+  };
+  const renameFolder = async (from: string) => {
+    const parent = parentOf(from);
+    const v = await askText({ title: `Rename the folder ${from.split("/").pop()}`, value: from.split("/").pop(), ok: "Rename", text: inUse.has(from) ? "Its notes keep their links. Files that aren't notes stay in the old folder." : undefined,
+      check: (x) => (/[\\/]/.test(x) ? "A name can't contain a slash." : checkFolder(parent, from)(x)) });
+    if (!v) return;
+    const to = (parent ? parent + "/" : "") + v, moved = (f: string) => (f === from || f.startsWith(from + "/") ? to + f.slice(from.length) : f);
+    if (to === from || (inUse.has(from) && !(await edit!.renameFolder(from, to)))) return;
+    setMade((x) => x.map(moved));
+    setExpanded((s) => new Set([...s].map((k) => (k.startsWith("dir:") ? "dir:" + moved(k.slice(4)) : k))));
+    setReveal("dir:" + to);
+  };
+  const moveTo = async (paths: string[]) => {
+    const here = new Set(paths.map((p) => vault.get(p)?.folder ?? ""));
+    const v = await askText({ title: paths.length === 1 ? `Move ${vault.get(paths[0])?.title} to` : `Move ${paths.length} notes to`, text: `A folder, or a new one. ${TOP} is the top one.`, placeholder: "Folder",
+      value: here.size === 1 ? [...here][0] || TOP : "", options: [TOP, ...allFolders], ok: "Move", check: (x) => (x === TOP ? undefined : x.split("/").map((y) => nameIssue(y.trim())).find(Boolean)) });
+    if (v === null) return;
+    const folder = v === TOP ? "" : v.split("/").map((x) => x.trim()).join("/");
+    if (await onMove!(paths, folder)) { setPicked(new Set()); expandTo(folder); setReveal((folder ? folder + "/" : "") + paths[0].split("/").pop()!); }
+  };
 
   // ---- rename: F2 on the focused (or selected) note, or from its menu
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ path: string; at: { x: number; y: number }; doc: Document } | null>(null);
+  const [menu, setMenu] = useState<{ path?: string; /** A folder, or the empty space under the list. */ folder?: string; at: { x: number; y: number }; doc: Document } | null>(null);
   const nav = useRef<HTMLElement>(null);
   /** The note to give the keyboard back to once its row is there again. */
   const refocus = useRef<string | null>(null);
@@ -221,7 +321,15 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
   };
   /** Up and Down move, Right and Left open and close (or go in and out), Home and End go to the ends. */
   const onArrows = (e: React.KeyboardEvent): boolean => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.shiftKey) {
+      const key = (e.target as HTMLElement).closest<HTMLElement>("[data-row]")?.dataset.row, i = rows.findIndex((r) => r.key === key), to = i + (e.key === "ArrowDown" ? 1 : -1);
+      if (!edit || i < 0 || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || !rows[to]) return false;
+      if (!picked.size) anchor.current = key!;
+      setPicked(new Set(span(rows[to].key)));
+      focusRow(to);
+      return true;
+    }
     const t = e.target as HTMLElement, box = t.closest<HTMLInputElement>(".explorer-head input");
     if (tab === "search") {
       const hits = [...nav.current!.querySelectorAll<HTMLElement>(".hit")], i = hits.indexOf(t.closest<HTMLElement>(".hit")!);
@@ -232,7 +340,7 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
     if (box) {
       if (e.key === "ArrowDown") { focusRow(0); return rows.length > 0; }
       const first = e.key === "Enter" && q ? rows.find((r) => r.kind === "note") : undefined;
-      if (first) onOpen(first.key);
+      if (first?.kind === "note") onOpen(first.note.path);
       return !!first;
     }
     const key = t.closest<HTMLElement>("[data-row]")?.dataset.row, i = rows.findIndex((r) => r.key === key), r = rows[i];
@@ -250,14 +358,23 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (onArrows(e)) { e.preventDefault(); e.stopPropagation(); return; }
+    const t = e.target as HTMLElement, typing = !!t.closest("input");
+    if (e.key === "Escape" && picked.size && !typing) { e.preventDefault(); e.stopPropagation(); setPicked(new Set()); return; }
+    if (e.key === "Delete" && onTrash && !typing) {
+      const path = t.closest<HTMLElement>("[data-path]")?.dataset.path;
+      if (path) { e.preventDefault(); e.stopPropagation(); onTrash(about(path)); }
+      return;
+    }
     if (e.key !== "F2" || !onRename || tab === "search") return;
-    const path = (e.target as HTMLElement).closest<HTMLElement>("[data-path]")?.dataset.path ?? selected;
+    const folder = t.closest<HTMLElement>(".folder-name")?.dataset.folder;
+    if (folder && edit) { e.preventDefault(); e.stopPropagation(); void renameFolder(folder); return; }
+    const path = t.closest<HTMLElement>("[data-path]")?.dataset.path ?? selected;
     e.preventDefault(); e.stopPropagation();   // not the map's own F2 as well
     if (path) startRename(path);
   };
 
   // ---- drag a note onto a folder (or a note in it, or the empty space for the top folder) to move it there
-  const dragged = useRef<string | null>(null);
+  const dragged = useRef<string[] | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const opening = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const stopOpening = () => { if (opening.current) clearTimeout(opening.current.timer); opening.current = null; };
@@ -266,14 +383,15 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
   const folderAt = (e: React.DragEvent) => (e.target as Element).closest<HTMLElement>("[data-folder]")?.dataset.folder ?? "";
   const over = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return;
-    const folder = folderAt(e), n = dragged.current ? vault.get(dragged.current) : undefined;
+    if ((e.target as Element).closest(`[data-row^="${UNPLACED}"]`)) { setDropOn(null); stopOpening(); return; }   // not a folder
+    const folder = folderAt(e), mine = dragged.current;
     // a closed folder held over opens
-    const key = (e.target as Element).closest(".folder-name") && !expanded.has("dir:" + folder) ? "dir:" + folder : "";
+    const key = (e.target as Element).closest(".folder-name[data-folder]") && !expanded.has("dir:" + folder) ? "dir:" + folder : "";
     if (opening.current?.key !== key) {
       stopOpening();
       if (key) opening.current = { key, timer: setTimeout(() => setExpanded((s) => new Set([...s, key])), 700) };
     }
-    if (n?.folder === folder) { setDropOn(null); return; }   // it's there already
+    if (mine?.every((x) => vault.get(x)?.folder === folder)) { setDropOn(null); return; }   // it's there already
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     setDropOn(folder);
@@ -286,24 +404,57 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
     onDrop: (e: React.DragEvent) => {
       const path = e.dataTransfer.getData(NOTE_DRAG_TYPE), folder = folderAt(e);
       setDropOn(null); stopOpening();
-      if (!path) return;
+      if (!path || (e.target as Element).closest(`[data-row^="${UNPLACED}"]`)) return;
       e.preventDefault();
-      void onMove!(path, folder).then((ok) => { if (ok) { expandTo(folder); setReveal((folder ? folder + "/" : "") + path.split("/").pop()!); } });
+      const paths = dragged.current?.includes(path) ? dragged.current : [path];
+      void onMove!(paths, folder).then((ok) => { if (ok) { setPicked(new Set()); expandTo(folder); setReveal((folder ? folder + "/" : "") + path.split("/").pop()!); } });
     },
   };
 
   const renderRow = (r: Row) => r.kind === "group"
     ? (
-      <button data-row={r.key} className={"folder-name" + (folders && dropOn === r.key.slice(4) ? " drop" : "")} data-folder={r.key.startsWith("dir:") ? r.key.slice(4) : undefined} onClick={() => toggle(r.key)} style={{ paddingLeft: 6 + r.depth * 12 }} aria-expanded={r.open}>
+      <button data-row={r.key} className={"folder-name" + (folders && dropOn === r.key.slice(4) ? " drop" : "")} data-folder={r.key.startsWith("dir:") ? r.key.slice(4) : undefined} onClick={() => toggle(r.key)} style={{ paddingLeft: 6 + r.depth * 12 }} aria-expanded={r.open}
+        title={r.key === UNPLACED ? "Places that aren't on a map yet: drag one onto the map to place it" : undefined} data-testid={r.key === UNPLACED ? "explorer-unplaced" : undefined}
+        onContextMenu={edit && r.key.startsWith("dir:") ? (e) => { e.preventDefault(); e.stopPropagation(); setMenu({ folder: r.key.slice(4), at: { x: e.clientX, y: e.clientY }, doc: e.currentTarget.ownerDocument }); } : undefined}>
         {r.open ? "▾" : "▸"} {r.color && <span className="dot" style={{ background: r.color }} />}{r.label}{r.count !== undefined && <span className="count">{r.count}</span>}
       </button>
     )
     : r.key === renaming && onRename
     ? <div className="tree-note renaming" style={{ paddingLeft: 8 + r.depth * 12 }}><span className="dot" style={{ borderColor: colorOf(vault, r.note.type) }} />
         <RenameField path={r.note.path} title={r.note.title} onRename={rename} onDone={(byKey) => { if (byKey) refocus.current ??= r.note.path; else refocus.current = null; setRenaming(null); }} /></div>
-    : <NoteRow n={r.note} depth={r.depth} sub={r.sub} vault={vault} selected={selected} onOpen={onOpen} onOpenText={onOpenText} canMove={folders}
-        onMenu={onRename ? (path, e) => setMenu({ path, at: { x: e.clientX, y: e.clientY }, doc: e.currentTarget.ownerDocument }) : undefined}
-        onDrag={(path) => { dragged.current = path; if (!path) { setDropOn(null); stopOpening(); } }} />;
+    : <NoteRow n={r.note} depth={r.depth} sub={r.sub} vault={vault} selected={picked.size && !picked.has(r.note.path) ? null : selected} onOpen={(path, e) => clickNote(r.key, path, e)} onOpenText={onOpenText} canMove={folders && !r.key.startsWith(UNPLACED + ":")}
+        rowKey={r.key} marked={picked.has(r.note.path)}
+        onMenu={(path, e) => setMenu({ path, at: { x: e.clientX, y: e.clientY }, doc: e.currentTarget.ownerDocument })}
+        onDrag={(path) => { dragged.current = path === null ? null : about(path); if (!path) { setDropOn(null); stopOpening(); } }} />;
+
+  const noteItems = (path: string): MenuItem[] => {
+    const all = about(path), one = all.length === 1, n = vault.get(path);
+    if (!one) return [
+      { label: `Move ${all.length} notes to…`, testid: "explorer-move", onClick: () => void moveTo(all) },
+      { label: "Set property…", testid: "explorer-set", onClick: () => edit!.setProperty(all) },
+      { label: "Copy links", onClick: () => onCopyLink?.(all) },
+      SEP, { label: `Delete ${all.length} notes`, testid: "explorer-delete", hint: "Delete", onClick: () => onTrash!(all) },
+    ];
+    const onMap = !!n && (!!n.place || Object.keys(n.data).some((k) => /^(coords|shape|path)(@|$)/.test(k)));
+    return [
+      ...(onOpenText ? [{ label: "Open in the Text view", onClick: () => onOpenText(path) }] : []),
+      ...(onShowOnMap && (onMap || !edit) ? [{ label: "Show on map", testid: "explorer-show", disabled: !onMap, onClick: () => onShowOnMap(path) }] : []),
+      ...(edit && !onMap ? [{ label: "Place on the map…", testid: "explorer-place", title: "The next click on the map says where it is", onClick: () => edit.place(path) }] : []),
+      ...(onCopyLink ? [{ label: "Copy link", testid: "explorer-copy", onClick: () => onCopyLink([path]) }] : []),
+      ...(edit && onRename && onMove && onTrash ? [SEP,
+        { label: "Rename…", hint: "F2", testid: "explorer-rename", onClick: () => startRename(path) },
+        { label: "Move to…", testid: "explorer-move", onClick: () => void moveTo([path]) },
+        { label: "Duplicate", testid: "explorer-duplicate", onClick: () => edit.duplicate(path) },
+        SEP, { label: "Delete", hint: "Delete", testid: "explorer-delete", onClick: () => onTrash([path]) }] : []),
+    ];
+  };
+  const folderItems = (f: string): MenuItem[] => [
+    { label: "New note here…", testid: "folder-note", onClick: () => edit!.newNoteIn(f) },
+    { label: "New folder…", testid: "folder-new", onClick: () => void newFolder(f) },
+    ...(f ? [SEP, { label: "Rename…", hint: "F2", testid: "folder-rename", onClick: () => void renameFolder(f) }] : []),
+    ...(f && !inUse.has(f) ? [{ label: "Remove from the list", onClick: () => setMade((x) => x.filter((y) => y !== f && !y.startsWith(f + "/"))) }] : []),
+  ];
+  const menuItems = !menu ? [] : menu.path ? noteItems(menu.path) : folderItems(menu.folder ?? "");
 
   return (
     <nav className="explorer" ref={nav} onKeyDown={onKeyDown}>
@@ -331,27 +482,33 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
                 <input type="checkbox" checked={onlyMatching} onChange={(e) => setOnlyMatching(e.target.checked)} /> Only notes matching the filter
               </label>
             )}
-            {rows.length ? <VirtualList rows={rows} render={renderRow} label="Notes" show={reveal} {...dnd} /> : <div className="muted pad">No notes</div>}
+            {marked.length > 1 && (
+              <div className="picked-bar" role="toolbar" aria-label="The selected notes" data-testid="picked-bar">
+                <b>{marked.length} selected</b>
+                <button onClick={() => void moveTo(marked)}>Move to…</button>
+                <button onClick={() => edit!.setProperty(marked)} data-testid="picked-set">Set property…</button>
+                <button className="danger" onClick={() => onTrash!(marked)}>Delete</button>
+                <button className="icon" title="Select none (Escape)" onClick={() => setPicked(new Set())}>×</button>
+              </div>
+            )}
+            {rows.length ? <VirtualList rows={rows} render={renderRow} label="Notes" show={reveal} {...dnd}
+              onContextMenu={edit && tab === "files" && !q ? (e) => { if ((e.target as Element).closest("[data-row]")) return; e.preventDefault(); setMenu({ folder: "", at: { x: e.clientX, y: e.clientY }, doc: e.currentTarget.ownerDocument }); } : undefined} /> : <div className="muted pad">No notes</div>}
           </>
         )}
-      {menu && <MenuList label="Note" at={menu.at} doc={menu.doc} onClose={() => setMenu(null)} items={[
-        { label: "Rename…", hint: "F2", testid: "explorer-rename", onClick: () => startRename(menu.path) },
-        ...(onOpenText ? [{ label: "Open in the Text view", onClick: () => onOpenText(menu.path) }] : []),
-        ...(onTrash ? [SEP, { label: "Delete…", testid: "explorer-delete", onClick: () => onTrash(menu.path) }] : []),
-      ]} />}
+      {menu && menuItems.length > 0 && <MenuList label={menu.path ? "Note" : "Folder"} at={menu.at} doc={menu.doc} onClose={() => setMenu(null)} items={menuItems} />}
     </nav>
   );
 }
 
-function NoteRow({ n, depth, sub, vault, selected, onOpen, onOpenText, canMove, onMenu, onDrag }: {
-  n: NoteRecord; depth: number; sub?: string; vault: Vault; selected: string | null; onOpen: (p: string) => void; onOpenText?: (p: string) => void;
-  canMove: boolean; onMenu?: (path: string, e: React.MouseEvent) => void; onDrag: (path: string | null) => void;
+function NoteRow({ n, depth, sub, vault, selected, onOpen, onOpenText, canMove, onMenu, onDrag, rowKey, marked }: {
+  n: NoteRecord; depth: number; sub?: string; vault: Vault; selected: string | null; onOpen: (p: string, e: React.MouseEvent) => void; onOpenText?: (p: string) => void;
+  rowKey: string; /** One of several picked. */ marked: boolean; canMove: boolean; onMenu?: (path: string, e: React.MouseEvent) => void; onDrag: (path: string | null) => void;
 }) {
   const c = colorOf(vault, n.type);
   return (
-    <button className={"tree-note" + (n.path === selected ? " selected" : "")} onClick={() => onOpen(n.path)} onDoubleClick={onOpenText ? () => onOpenText(n.path) : undefined}
+    <button className={"tree-note" + (n.path === selected ? " selected" : "") + (marked ? " marked" : "")} aria-selected={marked || n.path === selected} onClick={(e) => onOpen(n.path, e)} onDoubleClick={onOpenText ? (e) => { if (!e.ctrlKey && !e.shiftKey && !e.metaKey) onOpenText(n.path); } : undefined}
       title={n.path + (n.place ? "" : " · drag onto the map to place it") + (canMove ? " · drag onto a folder to move it" : "") + (onOpenText ? " · double-click to write in it" : "")}
-      style={{ paddingLeft: 8 + depth * 12 }} draggable data-row={n.path} data-path={n.path} data-folder={n.folder}
+      style={{ paddingLeft: 8 + depth * 12 }} draggable data-row={rowKey} data-path={n.path} data-folder={canMove ? n.folder : undefined}
       onContextMenu={onMenu && ((e) => { e.preventDefault(); onMenu(n.path, e); })} onDragEnd={() => onDrag(null)}
       onDragStart={(e) => { onDrag(n.path); e.dataTransfer.setData(NOTE_DRAG_TYPE, n.path); e.dataTransfer.effectAllowed = "move"; }}>
       <span className="dot" style={{ background: n.place ? c : "transparent", borderColor: c }} />

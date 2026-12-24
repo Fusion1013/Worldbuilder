@@ -1,11 +1,11 @@
 /**
- * Rename or move a note, as one undoable step. Everything that names it follows: links and dated
+ * Rename or move a note, several, or a folder, as one undoable step. Everything that names it follows: links and dated
  * links in other notes, map scenarios, boards, languages, and the world's settings.
  *
  * A link is only rewritten when it would stop leading where it did. That covers links to the moved
  * note, and also `[[Mill]]` in the rare case that moving one Mill changes which of two it means.
  */
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, parseDocument } from "yaml";
 import { deepEqual, joinNote, parseNote, setProperty } from "./frontmatter.ts";
 import { LinkResolver } from "./links.ts";
 import type { Mutation } from "./mutations.ts";
@@ -34,25 +34,54 @@ export const movedPath = (path: VaultPath, folder: string): VaultPath => (folder
 /** Settings that name a note without brackets. */
 const NAME_KEYS = new Set(["template", "anchor", "plane", "note"]);
 
-/** The edits that move a note to a new path, or why it can't be. */
-export function moveNote(vault: Vault, from: VaultPath, to: VaultPath): NoteMove | string {
-  const note = vault.get(from);
-  if (!note) return "This note isn't in the vault any more.";
-  if (from === to) return { mutations: [], linked: 0 };
-  const name = nameOf(to);
+/** What is wrong with a note's or a folder's name, if anything. */
+export function nameIssue(name: string): string | undefined {
   if (!name.trim()) return "Give it a name.";
   if (BAD_NAME.test(name)) return "Names can't contain \\ / : * ? \" < > | # ^ [ ]";
   if (/^\.|[. ]$/.test(name)) return "Names can't start with a dot, or end with a dot or a space.";
-  if (!isNotePath(to)) return `Notes can't be kept in ${folderOf(to)}.`;
-  const taken = [...vault.notes.keys()].find((p) => p !== from && p.toLowerCase() === to.toLowerCase());
-  if (taken) return `There's already a note ${taken}.`;
+  return undefined;
+}
 
-  const after = new LinkResolver([...vault.notes.keys()].map((p) => (p === from ? to : p)));
+/** The edits that move a note to a new path, or why it can't be. */
+export const moveNote = (vault: Vault, from: VaultPath, to: VaultPath): NoteMove | string => moveNotes(vault, [{ from, to }]);
+
+/**
+ * The edits that give a folder another path: the notes in it and below it move, and it stays a GM-only
+ * folder if the settings name it as one. Files that aren't notes stay where they are.
+ */
+export function moveFolder(vault: Vault, from: string, to: string): (NoteMove & { moves: Move[] }) | string {
+  if (!to) return "Give it a name.";
+  for (const part of to.split("/")) { const bad = nameIssue(part); if (bad) return bad; }
+  if ((to + "/").startsWith(from + "/") && to !== from) return "A folder can't go inside itself.";
+  const moves = [...vault.notes.keys()].filter((p) => p.startsWith(from + "/")).map((p) => ({ from: p, to: to + p.slice(from.length) }));
+  const r = moveNotes(vault, moves, { from, to });
+  return typeof r === "string" ? r : { ...r, moves };
+}
+
+export interface Move { from: VaultPath; to: VaultPath }
+
+/** The edits that move several notes at once. `folder`: they move because this folder does. */
+export function moveNotes(vault: Vault, all: Move[], folder?: { from: string; to: string }): NoteMove | string {
+  const moves = all.filter((m) => m.from !== m.to), goes = new Map(moves.map((m) => [m.from, m.to]));
+  const lower = new Map([...vault.notes.keys()].map((p) => [p.toLowerCase(), p])), ends = new Set<string>();
+  for (const { from, to } of moves) {
+    if (!vault.get(from)) return "This note isn't in the vault any more.";
+    const bad = nameIssue(nameOf(to));
+    if (bad) return bad;
+    if (!isNotePath(to)) return `Notes can't be kept in ${folderOf(to)}.`;
+    const taken = lower.get(to.toLowerCase());
+    if (taken && taken !== from) return `There's already a note ${taken}.`;
+    if (ends.has(to.toLowerCase())) return `Two of these notes are called ${nameOf(to)}, so they can't be in one folder.`;
+    ends.add(to.toLowerCase());
+  }
+  if (!moves.length) return { mutations: [], linked: 0 };
+
+  const after = new LinkResolver([...vault.notes.keys()].map((p) => goes.get(p) ?? p));
   const known = new Map<string, string | undefined>();
   /** What a link target becomes; undefined: it stays. */
   const retarget = (target: string): string | undefined => {
     if (known.has(target)) return known.get(target);
-    const was = vault.resolve(target), want = was === from ? to : was;
+    const was = vault.resolve(target), want = was && (goes.get(was) ?? was);
     let out: string | undefined;
     if (want && after.resolve(target) !== want) {
       const parts = noExt(want).split("/"), md = /\.md$/i.test(target) ? ".md" : "";
@@ -76,13 +105,13 @@ export function moveNote(vault: Vault, from: VaultPath, to: VaultPath): NoteMove
     return x === undefined ? all : "](" + encodeURI(x).replace(/\(/g, "%28").replace(/\)/g, "%29");
   });
   /** The whole path, as a board's pins and a type's template give it. */
-  const pathAt = new RegExp(`(^|["'?|#,]|:\\s)${escapeRe(from)}(?=["'#|,?]|\\s*$)`, "gm");
-  const paths = (s: string, quote = (x: string) => x) => (s.includes(from) ? s.replace(pathAt, (_, lead: string) => lead + quote(to)) : s);
+  const pathAt = moves.map(({ from, to }) => ({ from, to, at: new RegExp(`(^|["'?|#,]|:\\s)${escapeRe(from)}(?=["'#|,?]|\\s*$)`, "gm") }));
+  const paths = (s: string, quote = (x: string) => x) => pathAt.reduce((t, { from, to, at }) => (t.includes(from) ? t.replace(at, (_, lead: string) => lead + quote(to)) : t), s);
 
   /** Parsed settings with their links rewritten: what the edited text must read as. */
   const deep = (v: unknown, key?: string): unknown => {
     if (typeof v === "string") {
-      if (v === from) return to;
+      if (goes.has(v)) return goes.get(v);
       return !v.includes("[[") && key && NAME_KEYS.has(key) ? retarget(v.trim()) ?? v : wiki(v);
     }
     if (Array.isArray(v)) return v.map((x) => deep(x, key));
@@ -126,30 +155,52 @@ export function moveNote(vault: Vault, from: VaultPath, to: VaultPath): NoteMove
 
   const links: Mutation[] = [];
   for (const n of vault.notes.values()) {
-    if (n.path === from) continue;
+    if (goes.has(n.path)) continue;
     const text = noteText(n.text, n.type);
     if (text !== n.text) links.push({ kind: "setText", path: n.path, text, baseText: n.text });
   }
   for (const [path, { text: was }] of vault.files) {
     if (/\.(geojson|field\.json)$/i.test(path)) continue;   // coordinates only
-    const text = /\.ya?ml$/i.test(path) ? settingsText(was) : paths(wiki(was));
+    let text = /\.ya?ml$/i.test(path) ? settingsText(was) : paths(wiki(was));
+    if (folder && path === CONFIG_PATH) text = secretFolder(text, folder.from, folder.to);
     if (text !== was) links.push({ kind: "setText", path, text, baseText: was });
   }
 
-  // the note itself: its links, and a heading that repeats its name
-  let own = noteText(note.text, note.type);
-  if (name !== note.title) {
-    const s = parseNote(own).split;
-    own = joinNote({ ...s, body: s.body.replace(new RegExp(`^# ${escapeRe(note.title)}[ \\t]*(?=\\r?$)`, "m"), () => `# ${name}`) });
-  }
-  const create: Mutation = { kind: "create", path: to, text: own }, trash: Mutation = { kind: "trash", path: from };
-  const hid = isSecret(note, vault.config), hides = isSecret({ ...note, path: to, folder: folderOf(to) }, vault.config);
-  return {
+  // the notes themselves: their links, and a heading that repeats the name
+  const cfg = vault.config, later = folder ? { ...cfg, secretFolders: cfg.secretFolders.map((f) => inFolder(f, folder.from, folder.to)) } : cfg;
+  const first: Mutation[] = [], last: Mutation[] = [];
+  let hidden = false, shown = false;
+  for (const { from, to } of moves) {
+    const note = vault.get(from)!, name = nameOf(to);
+    let own = noteText(note.text, note.type);
+    if (name !== note.title) {
+      const s = parseNote(own).split;
+      own = joinNote({ ...s, body: s.body.replace(new RegExp(`^# ${escapeRe(note.title)}[ \\t]*(?=\\r?$)`, "m"), () => `# ${name}`) });
+    }
+    const create: Mutation = { kind: "create", path: to, text: own }, trash: Mutation = { kind: "trash", path: from };
     // the new file first, so there's always a note; but Varn.md and varn.md are one file on Windows
-    mutations: from.toLowerCase() === to.toLowerCase() ? [trash, ...links, create] : [create, ...links, trash],
-    linked: links.length,
-    ...(hid !== hides && { secrecy: hides ? "hidden" as const : "shown" as const }),
-  };
+    if (from.toLowerCase() === to.toLowerCase()) { first.push(trash); last.push(create); } else { first.push(create); last.push(trash); }
+    const was = isSecret(note, cfg), is = isSecret({ ...note, path: to, folder: folderOf(to) }, later);
+    if (is && !was) hidden = true; else if (was && !is) shown = true;
+  }
+  return { mutations: [...first, ...links, ...last], linked: links.length, ...((hidden || shown) && { secrecy: shown ? "shown" as const : "hidden" as const }) };
+}
+
+const CONFIG_PATH = "_worldbuilder/config.yaml";
+/** A folder's path after another folder moved: it may be that one, or be inside it. */
+const inFolder = (f: string, from: string, to: string) => (f === from || f.startsWith(from + "/") ? to + f.slice(from.length) : f);
+
+/** The world's settings with a moved folder's new path in `secret-folders`. */
+function secretFolder(text: string, from: string, to: string): string {
+  const doc = parseDocument(text), list = doc.toJS()?.["secret-folders"] as unknown;
+  if (doc.errors.length || !Array.isArray(list)) return text;
+  let changed = false;
+  list.forEach((f, i) => {
+    if (typeof f !== "string") return;
+    const x = f.replace(/^\/+|\/+$/g, ""), y = inFolder(x, from, to);
+    if (y !== x) { doc.setIn(["secret-folders", i], y); changed = true; }
+  });
+  return changed ? doc.toString({ lineWidth: 0 }) : text;
 }
 
 function reads(text: string, want: unknown): boolean {

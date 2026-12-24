@@ -13,7 +13,7 @@ export type ArtTool = "select" | "land" | "water" | "terrain" | "erase" | "river
 export type Tool =
   | { kind: "none" }
   | { kind: "select" }
-  | { kind: "measure" }
+  | { kind: "measure"; /** Start with this point. */ from?: { space: string; pt: Pt } }
   | { kind: "inspect" }
   | { kind: "draw"; path: string; shape: "area" | "line" }
   | { kind: "edit-shape"; path?: string }
@@ -25,7 +25,7 @@ export type Tool =
   | { kind: "subdivide"; path: string }
   | { kind: "shape-op"; path: string; op: ShapeOp }
   /** Rapid placement (§8.4): click to make numbered markers of one type. */
-  | { kind: "place"; type: string }
+  | { kind: "place"; type: string; /** One click only: this note goes there, or a new one of this name. */ once?: { path?: string; name?: string } }
   | { kind: "art"; tool: ArtTool };
 
 /** The paint tools (MAP-EDITOR.md §6): they work on the active feature. */
@@ -191,6 +191,8 @@ export interface ToolCtx {
   refresh: () => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
   status: (text: string, kind?: "error") => void;
+  /** Put a note that is being placed at a point. */
+  placeOnce?: (what: { path?: string; name?: string }, at: Pt) => void;
   selected: string | null;
   select: (path: string | null) => void;
   layers: LayerState;

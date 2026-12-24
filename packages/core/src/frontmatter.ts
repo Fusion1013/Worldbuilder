@@ -141,7 +141,7 @@ function renderValue(v: unknown, st: Style, eolIndent: number): { inline: boolea
     if (v.length === 0) return { inline: true, text: "[]" };
     if (st.flowSeq) return { inline: true, text: "[" + v.map((x) => renderScalar(x, st.quote, "flow")).join(", ") + "]" };
     const pad = " ".repeat(eolIndent);
-    return { inline: false, text: v.map((x) => `${pad}- ${renderScalar(x, st.quote)}`).join("\n") };
+    return { inline: false, text: v.map((x) => `${pad}- ${renderScalar(x, st.quote, x !== null && typeof x === "object" ? "flow" : "block")}`).join("\n") };
   }
   if (v !== null && typeof v === "object") {
     // nested objects: rendered as an indented block (rare in Obsidian-style notes)
@@ -232,8 +232,9 @@ export function planInsert(p: ParsedNote, key: string, value: unknown, after: st
   const st: Style = { flowSeq: false, quote: "plain", indent: 2 };
   if (typeof value === "string" && /^\[\[.*\]\]$/.test(value)) st.quote = "double"; // Obsidian quotes wikilinks
   if (Array.isArray(value) && value.some((x) => typeof x === "string" && /^\[\[/.test(x))) st.quote = "double";
+  const numbers = (l: unknown[]) => l.every((x) => typeof x === "number");
   // short lists of numbers (coords, bounds) read best inline: coords: [1203.5, 884.2]
-  if (Array.isArray(value) && value.length > 0 && value.length <= 4 && value.every((x) => typeof x === "number")) st.flowSeq = true;
+  if (Array.isArray(value) && value.length > 0 && value.length <= 4 && (numbers(value) || value.every((x) => Array.isArray(x) && numbers(x)))) st.flowSeq = true;
   const r = renderValue(value, st, 2);
   const keyText = /^[A-Za-z0-9_@\-.\/ ]+$/.test(key) && !/^[ -]/.test(key) ? key : JSON.stringify(key);
   const line = `${keyText}:${r.inline ? (r.text === "" ? "" : " " + r.text) : "\n" + r.text}\n`;

@@ -4,7 +4,7 @@ import type { Inspected } from "../editor/tool.ts";
 // The workspace's state, derived values and commands (DOCKING.md §5.1). One owner, the Workspace component,
 // calls this hook; each render's result is published to the workspace store, where panels read it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isPortal, isScript, languagesIn, planeSpaceErrors, portalEndsOn, type Place, type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, folderFor, newTypeMutations, linkTarget, movedPath, moveNote, newNoteText, renamedPath, parseBox, relationProblems } from "@worldbuilder/core";
+import { isPortal, isScript, languagesIn, planeSpaceErrors, portalEndsOn, type Place, type Cursor, type Mismatch, type Mutation, type Pt, type Shape, type ShapeIssue, Vault, compileQuery, fillTemplate, folderFor, newTypeMutations, linkTarget, movedPath, moveFolder, moveNotes, newNoteText, renamedPath, splitNote, type NoteMove, type Move, parseBox, relationProblems } from "@worldbuilder/core";
 import { flushSync } from "react-dom";
 import { DEFAULT_TEXT_PREFS, movePlace, type TextPrefs } from "../write/TextView.tsx";
 import { flushEdits } from "../write/useNoteEditor.ts";
@@ -35,7 +35,8 @@ import { winOff, winOn } from "./windows.ts";
 import type { RelationsLayerState } from "../relations/layerState.ts";
 import { LANGUAGES_LAYER, type LanguagesLayerState } from "../language/layerState.ts";
 
-export type Status = { text: string; kind: "info" | "error" } | null;
+/** Something to say in a corner of the window (toasts.ts); `undo`: the edit it is about. */
+export type Status = { text: string; kind: "info" | "error"; undo?: string } | null;
 /** The dock as the workspace sees it: the panels whose tabs are in front, the focused one, and its arrangement (`arrangementKey`, for the asterisk). */
 /** What the dock publishes: panel ids in front, open, and focused, and the arrangement's key. */
 export interface DockState { visible: string[]; open: string[]; active: string | null; key: string }
@@ -44,10 +45,10 @@ const KEYBOARD_PANELS = ["text", "timeline", "table", "graph", "calculators", "b
 
 export interface WorkspaceProps {
   vault: Vault; info: VaultInfo; version: number; loadInfo: string;
-  status: Status; setStatus: (s: Status) => void; onOpenVault: () => void;
+  setStatus: (s: Status) => void; onOpenVault: () => void;
 }
 
-export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInfo, status, setStatus, onOpenVault }: WorkspaceProps) {
+export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInfo, setStatus, onOpenVault }: WorkspaceProps) {
   // ---- players: "preview as player" swaps in a vault built with the secrets removed
   const [players, setPlayersRaw] = useState<PlayersState>(() => ({ lens: {}, follow: true, controls: false, ...store.get(`wb.players:${info.root}`, {}), preview: false }));
   const viewNow = useRef<PlayerViewState | null>(null);
@@ -286,6 +287,21 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     setSelected(path);
     if (!battle) setStatus({ text: `The date follows the battle. Closing it goes back to ${dateText(mapCursor)}.`, kind: "info" });
   }, [vault, where, firstMapOf, mapCursor, battle]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the Battle layout (UX review 2 §9.3): the battle has the window to itself, and the panels it covers come
+  // back as they were. It is how a battle opens until the user says otherwise.
+  const [battleAlone, setBattleAloneRaw] = useState(false);
+  const showBattle = (alone: boolean) => {
+    const p = dockApi.current?.getPanel("battle");
+    if (!p || p.group.api.location.type !== "grid") return;
+    if (alone) p.api.maximize(); else if (p.api.isMaximized()) p.api.exitMaximized();
+  };
+  const setBattleAlone = (on: boolean) => { store.set("wb.battleAlone", on); showBattle(on); };
+  useEffect(() => {
+    const api = dockApi.current;
+    if (!api) return;
+    const d = api.onDidMaximizedGroupChange(() => setBattleAloneRaw(!!api.getPanel("battle")?.api.isMaximized()));
+    return () => d.dispose();
+  }, [!!battle]);   // eslint-disable-line react-hooks/exhaustive-deps
   /** Close it and go back to the map and date from before; `worldEnd` is the day the battle was at, offered as the way there. */
   const closeBattle = useCallback((worldEnd?: number) => {
     if (!battle) return;
@@ -400,7 +416,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const run = useCallback(async (label: string, ms: Mutation[]) => {
     const r = await vault.apply(label, ms);
     if (!r.ok) setStatus({ text: r.error, kind: "error" });
-    else if (r.entry.changes.length) setStatus({ text: label, kind: "info" });
+    else if (r.entry.changes.length) setStatus({ text: label, kind: "info", undo: label });
     return r.ok;
   }, [vault, setStatus]);
 
@@ -529,9 +545,6 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   }, [vault]);
 
   const title = (path: string) => vault.get(path)?.title ?? path;
-  /** The last move on the map: said over it for a while, with an Undo. */
-  const [moved, setMoved] = useState<{ label: string; text: string } | null>(null);
-  useEffect(() => { if (!moved) return; const t = setTimeout(() => setMoved(null), 10000); return () => clearTimeout(t); }, [moved]);
   const onMove = useCallback(async (path: string, x: number, y: number, key: string) => {
     const label = `Move ${title(path)}${key !== "coords" ? ` (${key})` : ""}`, n = vault.get(path), was = n?.data[key];
     const from = Array.isArray(was) && typeof was[0] === "number" && typeof was[1] === "number" ? was : null;
@@ -540,7 +553,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     if (ok) {
       const d = from ? Math.hypot(x - from[0], y - from[1]) : 0;
       setSelected(path);   // attention stays on what moved
-      setMoved({ label, text: `Moved ${title(path)}${d ? ` ${d >= 10 ? Math.round(d) : Math.round(d * 10) / 10} ${units}` : ""}` });
+      setStatus({ text: `Moved ${title(path)}${d ? ` ${d >= 10 ? Math.round(d) : Math.round(d * 10) / 10} ${units}` : ""}`, kind: "info", undo: label });
     }
     return ok;
   }, [run, vault]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -668,34 +681,101 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     setTlFocus({ path, nonce: Date.now() });
   };
 
-  const trash = async (path: string) => {
-    if (!confirm(`Move "${title(path)}" to the vault's .trash folder? You can undo this.`)) return;
-    if (await run(`Delete ${title(path)}`, [{ kind: "trash", path }])) setSelected(null);
+  /** Delete notes: no question first, but the message has an Undo. */
+  const trash = async (which: string | string[]) => {
+    const paths = [which].flat().filter((p) => vault.get(p));
+    if (!paths.length) return;
+    const what = paths.length === 1 ? title(paths[0]) : `${paths.length} notes`, label = `Delete ${what}`;
+    const linking = new Set(paths.flatMap((p) => vault.backlinks(p).map((n) => n.path)).filter((p) => !paths.includes(p))).size;
+    if (!(await run(label, paths.map((path) => ({ kind: "trash", path }))))) return;
+    setSelected((x) => (x && paths.includes(x) ? null : x));
+    setStatus({ text: `Deleted ${what}${linking ? `. ${linking} note${linking === 1 ? " links" : "s link"} to ${paths.length === 1 ? "it" : "them"}` : ""}`, kind: "info", undo: label });
   };
+  /** A copy of a note beside it, without its place on the map, its other names and its battle: those belong to the first. */
+  const duplicate = async (path: string) => {
+    const n = vault.get(path);
+    if (!n) return;
+    const taken = new Set([...vault.notes.keys()].map((x) => x.toLowerCase())), base = n.title.replace(/ \d+$/, "");
+    let k = 2;
+    while (taken.has(renamedPath(path, `${base} ${k}`).toLowerCase())) k++;
+    const name = `${base} ${k}`, to = renamedPath(path, name), own = /^(coords|shape|path|aliases|scenario)(@|$)/;
+    const lead = `# ${n.title}`, body = splitNote(n.text).body.split("\n").map((l) => (l.trimEnd() === lead ? `# ${name}` : l)).join("\n");
+    const label = `Duplicate ${n.title}`;
+    if (!(await run(label, [{ kind: "create", path: to, text: newNoteText(Object.fromEntries(Object.entries(n.data).filter(([x]) => !own.test(x))), body) }]))) return;
+    setSelected(to);
+    setStatus({ text: `Made ${name}, a copy of ${n.title}${Object.keys(n.data).some((x) => /^(coords|shape|path)(@|$)/.test(x)) ? ". It isn't on the map yet" : ""}`, kind: "info", undo: label });
+  };
+  const copyText = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); setStatus({ text: `Copied ${text}`, kind: "info" }); }
+    catch { setStatus({ text: `Couldn't copy ${text}`, kind: "error" }); }
+  };
+  const copyLink = (paths: string[]) => void copyText(paths.map((p) => `[[${linkTarget(vault, p)}]]`).join(", "));
+  /** A new note in a folder, of the type most notes there have. */
+  const newNoteIn = (folder: string) => {
+    const m = new Map<string, number>();
+    for (const n of vault.notes.values()) if (n.folder === folder) m.set(n.type, (m.get(n.type) ?? 0) + 1);
+    setNewNote({ folder, type: [...m].sort((a, b) => b[1] - a[1])[0]?.[0] });
+  };
+  // ---- putting notes on the map: the map's own menu, and "+ Place" (UX review 2 §5.5)
+  const [mapMenu, setMapMenu] = useState<{ space: string; x: number; y: number; at: { x: number; y: number }; doc: Document } | null>(null);
+  const openMapMenu = (sp: string, x: number, y: number, e: MouseEvent) => setMapMenu({ space: sp, x, y, at: { x: e.clientX, y: e.clientY }, doc: (e.target as Node | null)?.ownerDocument ?? document });
+  /** Choosing the note: for a point on the map, or for the next click there. */
+  const [placing, setPlacing] = useState<{ at: { x: number; y: number } | null; doc: Document; to?: { space: string; x: number; y: number } } | null>(null);
+  /** The next click on the map puts this note there, or makes one of this name. */
+  const startPlacing = (what: string | { name: string }) => {
+    const path = typeof what === "string" ? what : undefined;
+    if (path) setSelected(path);
+    reveal("map", { focus: true });
+    setToolMode({ kind: "place", type: (path && vault.get(path)?.type) || "place", once: path ? { path } : { name: (what as { name: string }).name } });
+  };
+  const placeOnce = (sp: string, what: { path?: string; name?: string }, at: Pt) => {
+    setToolMode({ kind: "none" });
+    if (what.path) onPlace(what.path, sp, at[0], at[1]);
+    else setNewNote({ space: sp, x: at[0], y: at[1], name: what.name || undefined });
+  };
+  /** Notes that are being given a property together; `key`: which one, when it's known. */
+  const [setting, setSetting] = useState<{ paths: string[]; key?: string } | null>(null);
 
   // ---- renaming and moving notes: links to them follow, and so does everything here that shows them
-  const relocate = useCallback(async (from: string, to: string): Promise<boolean> => {
-    if (previewing || from === to) return from === to;
+  const relocate = useCallback(async (plan: () => (NoteMove & { moves: Move[]; label: string }) | string): Promise<boolean> => {
+    if (previewing) return false;
     const fail = (text: string) => { setStatus({ text, kind: "error" }); return false; };
     if (!(await flushEdits())) return fail("Nothing was renamed or moved: some text couldn't be saved first. Choose which version of it to keep.");
-    const was = vault.get(from)?.title ?? from, r = moveNote(vault, from, to);
+    const r = plan();
     if (typeof r === "string") return fail(r);
-    const name = to.split("/").pop()!.replace(/\.md$/i, ""), folder = to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "the top folder";
-    const label = name === was ? `Move ${was} to ${folder}` : `Rename ${was} to ${name}`;
-    const a = await vault.apply(label, r.mutations, { from, to });
+    if (!r.moves.length) return true;
+    const label = r.label, one = r.moves.length === 1;
+    const a = await vault.apply(label, r.mutations, { ...r.moves[0], ...(!one && { also: r.moves.slice(1) }) });
     if (!a.ok) return fail(a.error);
-    const players = r.secrecy === "hidden" ? ". Players can't see it there" : r.secrecy === "shown" ? ". It left a secret folder, so players can see it now" : "";
-    setStatus({ text: `${label}${r.linked ? `: links updated in ${r.linked} file${r.linked === 1 ? "" : "s"}` : ""}${players}`, kind: "info" });
+    const players = r.secrecy === "hidden" ? `. Players can't see ${one ? "it" : "them"} there` : r.secrecy === "shown" ? `. ${one ? "It" : "Some"} left a secret folder, so players can see ${one ? "it" : "them"} now` : "";
+    setStatus({ text: `${label}${r.linked ? `: links updated in ${r.linked} file${r.linked === 1 ? "" : "s"}` : ""}${players}`, kind: "info", undo: label });
     return true;
   }, [vault, previewing, setStatus]);
   const renameNote = useCallback((path: string, name: string) => {
     if (!name.trim()) { setStatus({ text: "Give it a name.", kind: "error" }); return Promise.resolve(false); }
     // a slash would make it a move
     if (/[\\/]/.test(name)) { setStatus({ text: "Names can't contain \\ / : * ? \" < > | # ^ [ ]", kind: "error" }); return Promise.resolve(false); }
-    return relocate(path, renamedPath(path, name));
-  }, [relocate, setStatus]);
-  const moveNoteTo = useCallback((path: string, folder: string) => relocate(path, movedPath(path, folder)), [relocate]);
-  const follow = (from: string, to: string) => {
+    return relocate(() => {
+      const moves = [{ from: path, to: renamedPath(path, name) }].filter((m) => m.from !== m.to), r = moveNotes(vault, moves);
+      return typeof r === "string" ? r : { ...r, moves, label: `Rename ${vault.get(path)?.title ?? path} to ${name.trim()}` };
+    });
+  }, [relocate, vault, setStatus]);
+  /** Move notes to a folder ("" is the top one), in one step. */
+  const moveNotesTo = useCallback((paths: string[], folder: string) => relocate(() => {
+    const moves = paths.map((from) => ({ from, to: movedPath(from, folder) })).filter((m) => m.from !== m.to), r = moveNotes(vault, moves);
+    return typeof r === "string" ? r : { ...r, moves, label: `Move ${moves.length === 1 ? vault.get(moves[0].from)?.title : `${moves.length} notes`} to ${folder || "the top folder"}` };
+  }), [relocate, vault]);
+  /** Give a folder another path: its notes move, and links to them follow. */
+  const renameFolder = useCallback((from: string, to: string) => relocate(() => {
+    const r = moveFolder(vault, from, to);
+    return typeof r === "string" ? r : { ...r, label: `Rename the folder ${from.split("/").pop()} to ${to.split("/").pop()}` };
+  }), [relocate, vault]);
+  const follow = (moves: Move[]) => {
+    const to = new Map(moves.map((m) => [m.from, m.to]));
+    if (ranges.some((r) => to.has(r))) setRanges(ranges.map((r) => to.get(r) ?? r));
+    for (const m of moves) followOne(m.from, m.to);
+  };
+  const followOne = (from: string, to: string) => {
     const f = <T,>(x: T): T | string => (x === from ? to : x), title = (x: string) => x.split("/").pop()!.replace(/\.md$/i, "");
     const shownLayers = store.get<unknown>(layersKey(info.root, from), null);
     if (shownLayers) store.set(layersKey(info.root, to), shownLayers);
@@ -706,7 +786,6 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     setSelected((x) => f(x));
     setWhere((x) => (x.mapPath === from ? { ...x, mapPath: to } : x));
     updatePanes((o) => (o.panes.some((x) => x.mapPath === from) ? { ...o, panes: o.panes.map((x) => (x.mapPath === from ? { ...x, mapPath: to } : x)) } : o));
-    if (ranges.includes(from)) setRanges(ranges.map(f));
     setBattle((b) => b && { ...b, path: f(b.path), ret: { ...b.ret, mapPath: f(b.ret.mapPath) } });
     setTool((t) => ("path" in t && t.path === from ? { ...t, path: to } as Tool : t));
     setActiveFeature((x) => f(x));
@@ -725,7 +804,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const followRef = useRef(follow);
   followRef.current = follow;
   // in one render with the vault's change, so nothing sees the note as gone in between
-  useEffect(() => gm.subscribe((c) => { const m = c.moved; if (m) flushSync(() => followRef.current(m.from, m.to)); }), [gm]);
+  useEffect(() => gm.subscribe((c) => { const m = c.moved; if (m) flushSync(() => followRef.current([{ from: m.from, to: m.to }, ...(m.also ?? [])])); }), [gm]);
 
   const lensLbl = useMemo(() => lensLabel(gm, players.lens), [gm, gmVersion, players.lens]);   // eslint-disable-line react-hooks/exhaustive-deps
   const currentView: PlayerViewState = {
@@ -839,14 +918,14 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   useEffect(() => { if (context === "features" || context === "locality") bringIn(context); }, [chosen]);   // eslint-disable-line react-hooks/exhaustive-deps
   // selecting a note reveals the Inspector when nothing shows the note
   useEffect(() => {
-    if (selected && context === "inspector" && !shown("inspector") && !shown("outline")) reveal("inspector");
+    if (selected && context === "inspector" && !battle && !shown("inspector") && !shown("outline")) reveal("inspector");
   }, [selected]);   // eslint-disable-line react-hooks/exhaustive-deps
   // a battle opens as a panel beside the map, and closing it (or its tab) goes back
   useEffect(() => {
     const api = dockApi.current;
     if (!api) return;
-    if (battle) reveal("battle", { focus: true });
-    else { const p = api.getPanel("battle"); if (p) { p.api.close(); reveal("map"); } }
+    if (battle) { reveal("battle", { focus: true }); if (store.get("wb.battleAlone", true)) showBattle(true); }
+    else { const p = api.getPanel("battle"); if (p) { showBattle(false); p.api.close(); reveal("map"); } }
   }, [battle?.path, battle?.nonce]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const timeErrors = vault.timeErrors();
@@ -856,7 +935,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const configErrors = [...vault.config.errors.map((e) => (e.startsWith("config.yaml") ? e : `config.yaml: ${e}`)), ...vault.relationErrors(), ...(previewing ? [] : ruleErrors(vault)), ...(previewing ? [] : planeSpaceErrors(vault))];
 
   return {
-    palette, setPalette, shortcuts, setShortcuts, time, ownDate, setOwnDate, timeBar, setTimeBar, clock, dateNote, setDateNote, hiddenBy, recentNotes, createMissing, broughtIn, updateLayout, moved, setMoved, envLayer, setEnvLayer, environmentEditor, setEnvironmentEditor, langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, renameNote, moveNoteTo, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+    palette, setPalette, shortcuts, setShortcuts, time, ownDate, setOwnDate, timeBar, setTimeBar, clock, dateNote, setDateNote, hiddenBy, recentNotes, createMissing, broughtIn, updateLayout, envLayer, setEnvLayer, environmentEditor, setEnvironmentEditor, langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, duplicate, copyText, copyLink, newNoteIn, setting, setSetting, mapMenu, setMapMenu, openMapMenu, battleAlone, setBattleAlone, placing, setPlacing, startPlacing, placeOnce, renameNote, moveNotesTo, renameFolder, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
   };
 }
 

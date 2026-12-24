@@ -8,6 +8,7 @@ import { NotePortals } from "../planes/Portals.tsx";
 import { NoteInfluences } from "../almanac/Influences.tsx";
 import { colorOf } from "../mapstyle.ts";
 import { spanLabel } from "../timeui.ts";
+import { fieldName } from "../fieldnames.ts";
 import { inline, Markdown, type MdContext } from "../markdown/render.tsx";
 
 const HIDDEN_KEYS = new Set(["type", "coords", "space", "fc-date", "fc-end", "fc-start", "fc-calendar", "date-precision", "aliases", "tags", "icon", "image", "shape", "art", "scenario", "map-hidden", "bounds", "bleeds-as"]);
@@ -45,7 +46,7 @@ export function ReadNote({ vault, path, cursor, onOpen, onClose }: { vault: Vaul
       <NotePortals vault={vault} version={vault.version} note={note} cursor={cursor} onOpen={onOpen} />
       {props.length > 0 && (
         <dl className="read-props">
-          {props.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{(Array.isArray(v) ? v : [v]).map((x, i) => <span key={i}>{i ? ", " : ""}{inline(valueText(x), ctx, k + i)}</span>)}</dd></div>)}
+          {props.map(([k, v]) => <div key={k}><dt title={k}>{fieldName(vault, note.type, k)}</dt><dd>{(Array.isArray(v) ? v : [v]).map((x, i) => <span key={i}>{i ? ", " : ""}{inline(valueText(x), ctx, k + i)}</span>)}</dd></div>)}
         </dl>
       )}
       <div className="read-body"><Markdown text={body} ctx={ctx} /></div>

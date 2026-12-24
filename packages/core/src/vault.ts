@@ -115,7 +115,7 @@ export interface VaultChange {
 }
 
 export interface FileChangeRecord { path: VaultPath; before: FileContent | null; after: FileContent | null }
-export interface Moved { from: VaultPath; to: VaultPath }
+export interface Moved { from: VaultPath; to: VaultPath; /** The others, when several moved in one step. */ also?: { from: VaultPath; to: VaultPath }[] }
 export interface UndoEntry { label: string; changes: FileChangeRecord[]; moved?: Moved }
 
 export type ApplyResult = { ok: true; entry: UndoEntry } | { ok: false; error: string };
@@ -319,6 +319,12 @@ export class Vault {
   }
 
   /** Write a binary asset (no undo: the asset manager offers Reset instead). */
+  /** The notes whose files were changed last, the latest first. */
+  async changedLast(count: number): Promise<VaultPath[]> {
+    const all = await this.fs.list();
+    return all.filter((e) => e.mtime > 0 && this.notes.has(e.path)).sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path)).slice(0, count).map((e) => e.path);
+  }
+
   async writeAsset(path: VaultPath, data: Uint8Array): Promise<string | null> {
     if (!this.fs.writeBinary) return "this file service can't write binary files";
     const r = await this.fs.writeBinary(path, data);
@@ -1298,7 +1304,7 @@ export class Vault {
       const entry = from.at(-1);
       if (!entry) return { ok: false, error: "nothing to " + (backwards ? "undo" : "redo") };
       const done: FileChangeRecord[] = [];
-      const moved = entry.moved && (backwards ? { from: entry.moved.to, to: entry.moved.from } : entry.moved);
+      const moved = entry.moved && (backwards ? { from: entry.moved.to, to: entry.moved.from, ...(entry.moved.also && { also: entry.moved.also.map((m) => ({ from: m.to, to: m.from })) }) } : entry.moved);
       if (moved) this.held = { source: "local", changed: [], removed: [] };
       try {
         for (const c of backwards ? [...entry.changes].reverse() : entry.changes) {

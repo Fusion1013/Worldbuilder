@@ -13,11 +13,13 @@ import { hitUnit, metresPerUnit, SceneLayer, unitBox, drawScene, type Scene, typ
 import { newVersionMutations } from "../shapeedit.ts";
 import { BattleBar, speedsFor } from "./BattleBar.tsx";
 import { BattlePanel } from "./BattlePanel.tsx";
+import { savedSplit, Split } from "./Split.tsx";
 import { DopeSheet, snapOf, type KeySel } from "./DopeSheet.tsx";
 import { compileFor, CONFIG, download, linkPath, narrative, promoteUnitMutations, saveMutation, setupMutations, sideColor, sideName, suggestSides, type Run } from "./common.ts";
 import { summarySvg, svgToPng } from "./summary.ts";
 import { parseDocument } from "yaml";
 import { winOff, winOn } from "../workspace/windows.ts";
+import { askText } from "../workspace/ask.tsx";
 
 type MapTool = "select" | "unit" | "path" | "area" | "arrow" | "moment" | "poi";
 const TOOLS: [MapTool, string, string][] = [
@@ -43,6 +45,8 @@ export interface BattleProps {
   /** World time to open at (drill-down keeps time in sync). */
   atWorld?: number;
   onClose: (worldEnd?: number) => void;
+  /** Whether the battle has the window to itself (the Battle layout), where that can be chosen. */
+  alone?: boolean; onAlone?: (on: boolean) => void;
   onOpen: (path: string) => void;
   onOpenBattle: (path: string, atWorld?: number) => void;
   /** The world day the battle is at, for the map's places and the rest of the app. */
@@ -94,6 +98,7 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
   const [summary, setSummary] = useState<number | null | undefined>(undefined);
   const [show, setShow] = useState({ trails: true, arrows: false, labels: true });
   const [pts, setPts] = useState<Pt[]>([]);
+  const [split, setSplit] = useState(savedSplit);
   const [hover, setHover] = useState<string | null>(null);
   const [dragInfo, setDragInfo] = useState<{ x: number; y: number; text: string } | null>(null);
   const [newKind, setNewKind] = useState({ side: Object.keys(p.compiled.s.sides)[0] ?? "", kind: skirmish ? "hero" : "infantry" });
@@ -249,8 +254,8 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
   props.current = { c, T, selected, edit, record, tool, scene, commit, snap, skirmish, grid, newKind, pts, children, player };
   const drag = useRef<null | { kind: "move" | "rotate"; ids: string[]; start: Pt; startPx: L.Point; moved: boolean; base: Scenario }>(null);
   const downPx = useRef<L.Point | null>(null);
-  const finishShape = useRef<() => void>(() => {});
-  finishShape.current = () => {
+  const finishShape = useRef<() => void | Promise<void>>(() => {});
+  finishShape.current = async () => {
     const q = props.current, list = q.pts;
     setPts([]);
     if (q.tool === "path") {
@@ -261,10 +266,10 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
       const route: Pt[] = [st.pos, ...list];
       if (route.length < 2) return;
       const def = KIND_DEFAULTS[cu.u.kind ?? "infantry"]?.speed ?? 70;
-      const ans = prompt(`${cu.u.name} sets off at ${fmt(q.T)}. Arrive at what time? Leave empty to march at ${def} m a minute.`, "");
+      const ans = await askText({ title: `When does ${cu.u.name} arrive?`, text: `It sets off at ${fmt(q.T)}. Leave this empty to march at ${def} m a minute.`, placeholder: fmt(Math.min(q.c.end, q.T + 60)), optional: true, ok: "Set the route",
+        check: (x) => (q.c.clock.parse(x) === undefined ? `"${x}" isn't a time like ${fmt(q.T)}.` : undefined) });
       if (ans === null) return;
-      const T1 = ans.trim() ? q.c.clock.parse(ans.trim()) : undefined;
-      if (ans.trim() && T1 === undefined) { p.onStatus(`"${ans}" isn't a time.`, "error"); return; }
+      const T1 = ans ? q.c.clock.parse(ans) : undefined;
       const mpu = metresPerUnit(mapUnits);
       void q.commit(`Route for ${cu.u.name} from ${fmt(q.T)}`, followPath(q.c.s, q.c, id, route, q.T, { T1, speed: def / mpu }));
     } else if (q.tool === "area") {
@@ -274,7 +279,7 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
         const id = sel.slice(5);
         void q.commit(`Redraw ${q.c.s.areas.find((a) => a.id === id)?.label ?? id} at ${fmt(q.T)}`, setAreaKey(q.c.s, q.c.clock, id, q.T, { polys: [[list]] }));
       } else {
-        const label = prompt("Name this area (river fog, burning mill, Aldor-held…):", "");
+        const label = await askText({ title: "Name this area", placeholder: "River fog, burning mill, Aldor-held…", optional: true, ok: "Add area" });
         if (label === null) return;
         const id = nextId(q.c.s, "a");
         const kind = /fog|mist|rain|snow/i.test(label) ? "weather" : /fire|burn/i.test(label) ? "fire" : /smoke/i.test(label) ? "smoke" : world ? "control" : "zone";
@@ -283,7 +288,8 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
       }
     } else if (q.tool === "arrow") {
       if (list.length < 2) return;
-      const label = prompt("Label for the arrow (optional):", "") ?? "";
+      const label = await askText({ title: "Label for the arrow", text: "You can leave this empty.", optional: true, ok: "Add arrow" });
+      if (label === null) return;
       const sideOf = q.c.units.find((u) => q.selected.has(u.u.id))?.u.side ?? Object.keys(q.c.s.sides)[0];
       const ph = q.c.phases.find((x) => q.T >= x.T0 && q.T < x.T1);
       const to = ph ? ph.end : q.c.clock.format(Math.min(q.c.end, q.T + (skirmish ? q.c.clock.roundLength / 60 : world ? 1440 * 7 : 60)));
@@ -297,7 +303,7 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
     const view = () => { const nw = map.containerPointToLatLng([0, 0]); return { ox: nw.lng, oy: -nw.lat, scale: 2 ** map.getZoom() }; };
     const take = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
     const ui = (e: Event) => !!(e.target as HTMLElement).closest(".map-editor-ui, .leaflet-control, .battle-overlay");
-    const down = (e: PointerEvent) => {
+    const down = async (e: PointerEvent) => {
       if (e.button !== 0 || ui(e)) return;
       const q = props.current;
       const { pt, px } = at(e);
@@ -305,17 +311,17 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
       if (q.tool !== "select" && q.edit) {
         take(e);
         if (q.tool === "unit") {
-          const name = prompt("Name of the new unit:", q.skirmish ? "" : `${q.newKind.kind[0].toUpperCase()}${q.newKind.kind.slice(1)}`);
+          const name = await askText({ title: "Name of the new unit", value: q.skirmish ? "" : `${q.newKind.kind[0].toUpperCase()}${q.newKind.kind.slice(1)}`, ok: "Add unit" });
           if (!name) return;
           const token = q.skirmish || q.newKind.kind === "hero" || q.newKind.kind === "monster";
           const r = addUnit(q.c.s, q.c.clock, q.T, { name, side: q.newKind.side || undefined, kind: q.newKind.kind, ...(token ? { token: true, ...(q.skirmish ? { hp: 10, "max-hp": 10 } : {}) } : {}) }, q.snap(pt));
           void q.commit(`Add ${name} at ${fmt(q.T)}`, r.s).then((ok) => ok && setSelected(new Set([r.id])));
         } else if (q.tool === "moment") {
-          const text = prompt(`What happens here at ${fmt(q.T)}?`, "");
+          const text = await askText({ title: `What happens here at ${fmt(q.T)}?`, ok: "Add moment" });
           if (!text) return;
           void q.commit(`Add moment ${text}`, setList(q.c.s, "moments", [...q.c.s.moments, { id: nextId(q.c.s, "m"), t: q.c.clock.format(q.T), text, pos: pt }]));
         } else if (q.tool === "poi") {
-          const name = prompt("Name of the point (a ford, a ridge, a mill):", "");
+          const name = await askText({ title: "Name of the point", placeholder: "A ford, a ridge, a mill…", ok: "Add point" });
           if (!name) return;
           void q.commit(`Add point ${name}`, setList(q.c.s, "pois", [...q.c.s.pois, { id: nextId(q.c.s, "poi"), name, pos: pt }]));
         } else setPts((d) => [...d, pt]);
@@ -499,7 +505,7 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
   const caption = phase ? sections.find((x) => x.heading.toLowerCase() === (phase.narrative?.match(/#([^\]|]+)/)?.[1] ?? phase.name).toLowerCase()) : undefined;
 
   return (
-    <div className={"battle" + (present ? " present" : "") + (edit ? " editing" : "")}>
+    <div className={"battle" + (present ? " present" : "") + (edit ? " editing" : "")} style={split !== null && !present ? { gridTemplateColumns: `minmax(0, 1fr) 5px ${Math.round(split * 1000) / 10}%` } : undefined}>
       <div className="battle-main">
         <header className="battle-head">
           {parentBattle && !present && <button onClick={() => p.onOpenBattle(parentBattle.path, c.clock.world(T))} title="Back to the battle this is part of, at this moment">↑ {parentBattle.title}</button>}
@@ -519,6 +525,7 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
             <button onClick={() => setSummary(c.phases.findIndex((x) => x === phase) >= 0 ? c.phases.findIndex((x) => x === phase) : null)} title="A history-book diagram of the battle or a phase, to export">Summary</button>
             <button onClick={() => setPresent(true)} title="Full window, player view, the camera follows its keyframes (Esc leaves)">Present</button>
             <button className={edit ? "on" : ""} onClick={() => { setEdit(!edit); setRecord(false); setTool("select"); setPts([]); }} disabled={player} title={vault.player ? "The players' view can't be edited" : player ? "Switch to the GM view to edit" : "Edit units, keyframes and phases"}>{edit ? "Done editing" : "Edit"}</button>
+            {p.onAlone && <button className={p.alone ? "on" : ""} aria-pressed={p.alone} onClick={() => p.onAlone!(!p.alone)} title={p.alone ? "Show the Explorer, the map and the Inspector again" : "Give the battle the whole window: the other panels come back when it closes"} data-testid="battle-alone">Battle only</button>}
             <button onClick={close} title="Back to the map, at the battle's current moment">Close</button>
           </>}
           {present && !p.viewer && <button onClick={() => setPresent(false)}>Leave presentation</button>}
@@ -554,8 +561,9 @@ function BattleMain(p: BattleProps & { note: NoteRecord; scenarioPath: string; c
           onSelect={(id, add) => setSelected((cur) => { const n = new Set(add ? cur : []); if (add && n.has(id)) n.delete(id); else n.add(id); return n; })}
           onSelectGroup={(ids) => setSelected(new Set(ids))} onRetime={retimeKeys} onDelete={deleteKeys} sideColor={colors} sideName={names} />}
       </div>
+      {!present && <Split value={split} onChange={setSplit} />}
       {!present && <BattlePanel vault={vault} note={note} c={c} T={T} setT={setT} fmt={fmt} selected={selected} setSelected={setSelected} player={player} edit={edit} sections={sections}
-        commit={(label, next) => void commit(label, next)} onOpen={p.onOpen} onPromote={promote} onCommitBorders={commitBorders} sideColor={colors} sideName={names}
+        commit={(label, next) => void commit(label, next)} onOpen={p.onOpen} onPromote={promote} onStatus={p.onStatus} onCommitBorders={commitBorders} sideColor={colors} sideName={names}
         children={children} onOpenChild={(cp) => { const ch = children.find((x) => x.path === cp); p.onOpenBattle(cp, c.clock.world(Math.max(T, ch?.T0 ?? T))); }} />}
       {summary !== undefined && <SummaryDialog vault={vault} c={c} space={p.space} units={mapUnits} title={note.title} date={vault.calendars.fc(nt.from, "day", nt.calendar)} phase={summary} setPhase={setSummary}
         sideColor={colors} sideName={names} style={style} friendly={Object.keys(s.sides)[0]} player={player} notePath={note.path} run={p.run} onStatus={p.onStatus} onClose={() => setSummary(undefined)} />}

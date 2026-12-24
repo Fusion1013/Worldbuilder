@@ -12,7 +12,7 @@ import { useWs } from "../store.ts";
 const opened = new Set<string>();
 
 export const TablePanel = memo(function TablePanel({ id, params, setParams, setTitle }: PanelProps) {
-  const { info, mapCursor, match, openNote, run, selected, vault, version } = useWs();
+  const { info, mapCursor, match, openNote, previewing, run, selected, setSetting, vault, version } = useWs();
   const first = id === "table";
   const saved: TablePrefs = first ? store.get(`wb.table:${info.root}`, {}) : ((params.table as TablePrefs | undefined) ?? {});
   // it starts with the selected note's type, else the one shown last
@@ -26,7 +26,7 @@ export const TablePanel = memo(function TablePanel({ id, params, setParams, setT
   };
   return (
     <div className="map-col">
-      <TableView key={id} filterControl={<FilterButton />} vault={vault} version={version} cursor={mapCursor} match={match} selected={selected} onSelect={openNote} run={run} initial={initial} onPrefs={onPrefs} />
+      <TableView key={id} filterControl={<FilterButton />} vault={vault} version={version} cursor={mapCursor} match={match} selected={selected} onSelect={openNote} run={run} onSetProperty={previewing ? undefined : (paths, key) => setSetting({ paths, key })} initial={initial} onPrefs={onPrefs} />
       <PanelDate of="map" />
     </div>
   );

@@ -19,7 +19,7 @@ That opens the sample world `examples/Erathis` in a browser at http://localhost:
 npm run dev
 ```
 
-Then choose **Open vault folder…** and pick any Obsidian vault or folder of notes.
+Then choose **Open vault folder…** and pick any Obsidian vault or folder of notes, or **Open the sample world**, which copies Erathis to your Documents. In an empty vault, the right column lists the first steps: starter types, a map image, a first note, a calendar.
 
 ## Putting a note on a map
 
@@ -41,6 +41,10 @@ image: "[[erathis.png]]"
 bounds: [[0, 0], [4000, 3000]]
 ---
 ```
+
+Or do it in the app: **Place** on the map picks a note that isn't on one yet, or makes a new one, and the next click says where. A right-click on the map can do the same at that point, and also inspects, measures from there and copies the coordinates. The Explorer lists places without a position under **Unplaced**.
+
+**Layers** on the map has what is drawn over it (links, relations, environment, languages, ranges) and which types of note show.
 
 ## Shapes and map art
 
@@ -69,7 +73,7 @@ Events, wars, reigns, treaties, journeys and sessions are notes too. The time ba
 A battle, skirmish, war, journey or spread note can have a scenario: units, keyframes and phases you play like a video, saved as a `.scenario.json` file next to the note.
 
 - **Create scenario…** on the note picks the scale (field battle, skirmish, or world) and the map. A new battlefield is anchored where the note sits on the world map.
-- **⚔ Open battle view** plays it. The note's level-2 headings are the phases, and the text follows the playhead. **Edit** shows the tools and the dope sheet: turn on **Rec** (R) and drag units to record them at the playhead, draw routes with **Path**, and drag diamonds to retime.
+- **⚔ Open battle view** plays it, over the other panels until it closes (**Battle only** turns that off). Drag the line beside the story to resize it. The note's level-2 headings are the phases, and the text follows the playhead. **Edit** shows the tools and the dope sheet: turn on **Rec** (R) and drag units to record them at the playhead, draw routes with **Path**, and drag diamonds to retime.
 - **Summary** exports a phase diagram as SVG or PNG. **Present** plays it full window with captions. **Player view** hides secret units.
 - Skirmishes use rounds and turns: the **Turns** tab has the initiative and **Next turn**. A skirmish that is part of a battle shows inside it.
 - On the world map, battles and wars active at the time cursor play in place: use **▶ Play here**.
@@ -88,7 +92,7 @@ Players see only what you've revealed. Secret notes are notes with `secret: true
 
 ## Table, graph and exports
 
-- **Table** lists the notes of one type with their properties at the time cursor. It starts with the selected note's type and at most eight columns; **Columns** adds others, remembered per type. Click a column to sort, double-click a cell to edit, and **Export CSV**.
+- **Table** lists the notes of one type with their properties at the time cursor. It starts with the selected note's type and at most eight columns; **Columns** adds others, remembered per type. Click a column to sort. The arrows move, Enter edits, Tab goes on, and Space selects rows for **Set property…**. **Export CSV** saves the table to a file.
 - **Graph** shows how notes link at the time cursor, with the schema's relation names on the links. It starts around the selected note; **Show everything** shows them all. Drag a note to pin it.
 - **Export map** saves the map as SVG or PNG, for players (no secrets) or for yourself.
 - **Types → Obsidian property types** adds the schemas' property types to `.obsidian/types.json`, so Obsidian shows numbers as numbers. Keys Obsidian already types are left alone; `obsidian-types: false` in the config turns this off.
@@ -101,7 +105,7 @@ Everything Worldbuilder adds lives in `_worldbuilder/` inside the vault:
 |---|---|
 | `config.yaml` | Spaces (units, parent, anchor note, extent), saved filters, secret folders and `secret-properties`, default calendar, the present date, bookmarks, unit symbols (`unit-symbols: fantasy`, `nato` or `custom`) |
 | `calendars/*.yaml` | Calendars: months, weeks, leap days, eras, moons (edit them in **Calendars**, or import from Calendarium) |
-| `types/*.yaml` | Type schemas: fields, relations, templates, map styles (edit them in **Types**) |
+| `types/*.yaml` | Type schemas: fields and the names they are shown by, relations, templates, map styles (edit them in **Types**) |
 | `assets/icons/` | Icons that replace or add to the built-in ones (manage them in **Icons**) |
 | `assets/units/custom/` | Unit images by kind (`cavalry.png`, `infantry.svg`, …) for `unit-symbols: custom` |
 
@@ -109,7 +113,7 @@ Everything Worldbuilder adds lives in `_worldbuilder/` inside the vault:
 
 Shortcuts: **Ctrl+P** finds any command by name, and **?** lists every key. Others: **Ctrl+O** quick switcher (recent notes first; it can create a note that isn't there), **Ctrl+Shift+F** search, **L** links, **Ctrl+Z / Ctrl+Shift+Z** undo and redo. On the map and the Timeline, **Space** plays and pauses, **,** and **.** step, and **Home** goes to the present. The arrows move through the Explorer. Double-click a ringed place to open its map.
 
-Rename a note with **F2** or a right-click in the Explorer, or by clicking its title in the Text view or the Inspector. Drag it onto a folder to move it. Links in other notes, boards, scenarios and settings are updated, and it is one undo step.
+Rename a note with **F2** or a right-click in the Explorer, or by clicking its title in the Text view or the Inspector. Drag it onto a folder to move it. Ctrl- or Shift-click selects several notes to move, delete or give a property. A right-click on a folder renames it. Links in other notes, boards, scenarios and settings are updated, and it is one undo step.
 
 ## Layout
 

@@ -15,6 +15,10 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 export interface FieldDef {
   name: string;
   type: FieldType;
+  /** What the app calls it (`Founded` for `founded-by`...); without it, the name as words. */
+  label?: string;
+  /** What it is for, in a few words: shown when a field is added and in tooltips. */
+  description?: string;
   values?: string[];          // enum
   target?: string[];          // link(s): allowed note types (and their subtypes)
   relation?: string;          // label for link lines and backlinks ("ruled by")
@@ -112,6 +116,8 @@ export function parseSchema(type: string, text: string, path?: string): TypeSche
       if (f && typeof f === "object") {
         if (f.values !== undefined) d.values = strList(f.values);
         if (f.target !== undefined) d.target = strList(f.target);
+        d.label = str(f.label);
+        d.description = str(f.description);
         d.relation = str(f.relation);
         d.kind = str(f.kind);
         if (f.inverse === true) d.inverse = true;
@@ -339,6 +345,8 @@ export function writeSchemaText(prev: string | null, d: SchemaDraft): string {
     const base = ["fields", f.name];
     if (!isMap(doc.getIn(base))) doc.setIn(base, doc.createNode({}));
     set([...base, "type"], f.type);
+    set([...base, "label"], f.label);
+    set([...base, "description"], f.description);
     set([...base, "values"], f.type === "enum" ? f.values : undefined);
     set([...base, "target"], f.type === "link" || f.type === "links" ? f.target : undefined);
     set([...base, "relation"], f.type === "link" || f.type === "links" ? f.relation : undefined);

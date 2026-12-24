@@ -2,7 +2,7 @@
  * Quick creation (MAP-EDITOR.md §8.4): rapid placement (click, click, click to make numbered markers
  * of one type) and Duplicate (Ctrl+D: a new note with a copy of the shape, offset a little).
  */
-import { newNoteText, type Shape, type Vault } from "@worldbuilder/core";
+import { newNoteText, type Pt, type Shape, type Vault } from "@worldbuilder/core";
 import { newFeatureMutations } from "../shapeedit.ts";
 import { BAD_NAME } from "../util.ts";
 import { bboxOf, translate } from "./geom.ts";
@@ -35,6 +35,7 @@ export const placeTool: ToolImpl = {
     const t = c.tool;
     if (t.kind !== "place") return true;
     const at = snapPoint(c, e.pt, { ctrl: e.ctrl, extra: ["markers", "lines", "coast"] }).pt;
+    if (t.once) { c.session.snapHit = null; c.placeOnce?.(t.once, at.map((x) => Math.round(x * 1000) / 1000) as Pt); return true; }
     const folder = folderFor(c.vault, t.type);
     const base = c.session.placeBase.trim() || typeName(c.vault, t.type);
     if (BAD_NAME.test(base)) { c.status("Names can't contain \\ / : * ? \" < > | # ^ [ ]", "error"); return true; }
@@ -51,6 +52,7 @@ export const placeTool: ToolImpl = {
   hint: (c) => {
     const t = c.tool;
     if (t.kind !== "place") return "";
+    if (t.once) return `Click where ${(t.once.path && c.vault.get(t.once.path)?.title) || t.once.name || "the new note"} is · Esc cancels · Ctrl: no snapping`;
     const base = c.session.placeBase.trim() || typeName(c.vault, t.type);
     return `Click to place ${base} ${nextNumbered(c.vault, folderFor(c.vault, t.type), base).split(" ").pop()}, then the next · F2 renames the selected one · Esc stops · Ctrl: no snapping`;
   },

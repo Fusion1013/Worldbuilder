@@ -433,7 +433,7 @@ Sizes: **S** is a change in one or two components, **M** touches several, **L** 
 | [6.1](#61-no-keyboard-control-of-time-p2) | Time shortcuts | Time | P2 | S |
 | [3.4](#34-the-explorer-cant-be-used-from-the-keyboard-p2) | Keyboard in the Explorer | Finding | P2 | S |
 | [1.4](#14-17-panels-in-one-flat-list-p2) | Group the Window menu | Layout | P2 | S |
-| | **Step 4: smoother work on content** | | | |
+| | **Step 4: smoother work on content** (done 2026-12-24) | | | |
 | [2.4](#24-messages-stay-forever-and-are-easy-to-miss-p2) | Pop-up messages with Undo | Feedback | P2 | S |
 | [2.5](#25-browser-pop-ups-for-everyday-actions-p2) | In-app dialogs | Feedback | P2 | M |
 | [4.2](#42-set-and-empty-properties-are-mixed-together-p2) | Hide empty fields | Inspector | P2 | S |
@@ -486,6 +486,22 @@ Sizes: **S** is a change in one or two components, **M** touches several, **L** 
 - **Time keys (6.1).** Space also pans the map while it's held, so only a short tap plays. The keys are off while a drawing tool is in use, where a dot is part of a length.
 - **Explorer (3.4).** Down goes from the search box into the list, and Up goes back. The arrows work in the search results too.
 
+**Step 4 is done (2026-12-24).** Where it differs from the suggestions, or settles something they left open:
+
+- **Messages (2.4).** They stay five seconds, longer while the pointer is on them. Errors stay until closed. Every edit's message has *Undo*. The status bar no longer has messages.
+- **Dialogs (2.5).** Deleting a note asks nothing now, because its message has *Undo*. What can't be undone, such as deleting a layout, still asks.
+- **Inspector fields (4.2).** Empty fields the type expects are shown too, not only the filled ones. The rest are behind **+ Add field**, which can also make a field that isn't in the type.
+- **Display names (4.3).** A field without a `label` gets one made from its key (*Kind of map*, *Part of*). Labels and descriptions are set in **Types**, below each field, and the Table, the Inspector and the players' view use them. The files keep the keys.
+- **Text (4.4).** The Inspector shows the text; **Edit** opens the Text view, which is now the only editor.
+- **Table (7.2).** Space selects a row, and *Set property…* fills one property for all selected rows as one undo step.
+- **Explorer (3.5).** Folders can be renamed but not deleted. Files that aren't notes stay in the old folder. A folder made here and still empty is only remembered by the app, not made on disk.
+- **Layers (5.3).** *Links*, *Relations*, *Environment*, *Languages* and *Ranges* moved into the panel, each with its options under it. *Labels* is among the note types.
+- **Map menu (5.5).** While previewing as a player it has only *Inspect*, *Measure* and *Copy coordinates*. **Place** also offers notes that are on a map already, and says that they move.
+- **Unplaced (5.6).** Listed are notes of the types that extend `place`, without a position or shape at any date. Maps, templates and notes with `map-hidden: true` are left out.
+- **Battle layout (9.3).** It isn't one of the stored built-ins: the battle covers the other panels, and closing it brings them back as they were. A battle opens that way until **Battle only** is switched off. Only unit names give way to each other, the larger unit first; names of places and points of interest can still overlap them.
+- **Start page (1.8).** *Edited last* goes by the files' own dates, so edits made in Obsidian count too. It isn't shown while previewing as a player.
+- **First steps (3.9).** Each step ticks itself, and the list goes when all are done or it's hidden. Working on it turned up a bug: a list of lists was written wrongly, so every new map got settings that couldn't be read. That is fixed. *Open the sample world* copies Erathis to *Documents/Worldbuilder* the first time. The welcome screen's buttons are only in the desktop app, and there they have been compiled but not tried.
+
 **Where to start.** Step 1 is six small changes, and it removes every case found where the app changes or loses something without saying so. After that, the command palette (3.1) and the single time bar (1.1) give the most back.
 
 ---
@@ -496,8 +512,8 @@ Numbers are those in [UX-REVIEW.md](UX-REVIEW.md).
 
 | State | Items |
 |---|---|
-| **Done** | 3.4 search context, 4.1 property inputs (as noted there), 6.3 Timeline labels |
-| **Partly done** | 1.1 bars per view (since Step 3 the filter is in each panel it affects) · 2.2 map fit (on load only) · 2.3 labels and selection ring (overlaps remain) · 3.1 rename, move and note menu (no folder menu or duplicate) · 7.2 Graph (*Around* and *Scope* exist, but aren't the default) · 8.1 player safety (GM-only maps are held back; the sign is a small dot) · 10.1 dialog markup |
+| **Done** | 3.1 rename, move and menus, 3.4 search context, 4.1 property inputs (as noted there), 6.3 Timeline labels |
+| **Partly done** | 1.1 bars per view (since Step 3 the filter is in each panel it affects) · 2.2 map fit (on load only) · 2.3 labels and selection ring (overlaps remain) · 7.2 Graph (*Around* and *Scope* exist, but aren't the default) · 8.1 player safety (GM-only maps are held back; the sign is a small dot) · 10.1 dialog markup |
 | **Still open** | 1.2 · 1.3 · 1.4 · 1.5 · 1.6 · 1.7 · 1.8 · 2.1 · 2.4 · 2.5 · 3.2 · 3.3 · 4.2 · 4.3 · 4.4 · 5.1 · 5.2 · 6.1 · 6.2 · 7.1 · 8.2 · 9.1 · 9.2 · 10.2 · 10.3 |
 
 Most open items come back here with new evidence. Still valid but not repeated as items of their own: stacked warning banners (1.3), Delete beside everyday buttons (4.4), hiding the Explorer while writing (9.2) and narrow windows (10.3).

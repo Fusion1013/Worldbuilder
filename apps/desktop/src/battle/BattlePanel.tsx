@@ -5,6 +5,7 @@ import {
 } from "@worldbuilder/core";
 import { fmtNum, linkPath, phaseSection, plain, SIDE_COLORS } from "./common.ts";
 import { PHASE_COLORS } from "./BattleBar.tsx";
+import { askText } from "../workspace/ask.tsx";
 
 type Tab = "story" | "stats" | "inspect" | "setup" | "turns";
 
@@ -23,6 +24,7 @@ interface Props {
   commit: (label: string, s: Scenario | string) => void;
   onOpen: (path: string) => void;
   onPromote: (unitId: string) => void;
+  onStatus: (text: string, kind?: "info" | "error") => void;
   onCommitBorders: (areaId: string) => void;
   sideColor: (side?: string) => string;
   sideName: (side?: string) => string;
@@ -196,7 +198,10 @@ function Inspector(p: Props & { ids: string[] }) {
   const rec = (label: string, patch: Parameters<typeof setKey>[4]) => p.commit(`${label} of ${u.name} at ${at}`, setKey(s, c.clock, u.id, T, patch));
   const upd = (label: string, patch: Parameters<typeof updateUnit>[2]) => p.commit(`${label} of ${u.name}`, updateUnit(s, u.id, patch));
   const notePath = linkPath(vault, u.note);
-  const askTime = (q: string, def: number) => { const v = prompt(q, p.fmt(def)); if (v === null) return undefined; const t = c.clock.parse(v.trim()); if (t === undefined) alert(`"${v}" isn't a time like ${p.fmt(def)}.`); return t; };
+  const askTime = async (title: string, def: number) => {
+    const v = await askText({ title, value: p.fmt(def), check: (x) => (c.clock.parse(x) === undefined ? `"${x}" isn't a time like ${p.fmt(def)}.` : undefined) });
+    return v === null ? undefined : c.clock.parse(v);
+  };
   const ro = !p.edit;
   return (
     <div className="bp-inspect" key={u.id}>
@@ -240,15 +245,15 @@ function Inspector(p: Props & { ids: string[] }) {
       {!p.player && (
         <div className="bp-grid">
           <label className="chk"><input disabled={ro} type="checkbox" checked={!!u.secret} onChange={(e) => upd("Secret", { secret: e.target.checked || undefined })} /> Secret (GM only)</label>
-          <label>Hidden until<input disabled={ro} defaultValue={u["secret-until"] ?? ""} placeholder={p.fmt(T)} onBlur={(e) => { const v = e.target.value.trim(); if (v && c.clock.parse(v) === undefined) { alert(`"${v}" isn't a time.`); return; } if (v !== (u["secret-until"] ?? "")) upd("Hidden until", { "secret-until": v || undefined }); }} /></label>
+          <label>Hidden until<input disabled={ro} defaultValue={u["secret-until"] ?? ""} placeholder={p.fmt(T)} onBlur={(e) => { const v = e.target.value.trim(); if (v && c.clock.parse(v) === undefined) { p.onStatus(`"${v}" isn't a time like ${p.fmt(T)}.`, "error"); e.target.value = u["secret-until"] ?? ""; return; } if (v !== (u["secret-until"] ?? "")) upd("Hidden until", { "secret-until": v || undefined }); }} /></label>
         </div>
       )}
       {p.edit && (
         <div className="bp-actions">
-          <button disabled={!st} onClick={() => { const t1 = askTime(`${u.name} holds position until:`, Math.min(c.end, T + (c.clock.scale === "skirmish" ? c.clock.roundLength / 60 : 60))); if (t1 !== undefined) p.commit(`${u.name} holds until ${p.fmt(t1)}`, holdUntil(s, c, u.id, T, t1)); }}>Hold until…</button>
-          <button disabled={!st} onClick={() => { const t1 = askTime(`${u.name} retreats along the way it came, arriving at:`, Math.min(c.end, T + 60)); if (t1 !== undefined) p.commit(`${u.name} retreats`, retreat(s, c, u.id, T, t1)); }}>Retreat…</button>
+          <button disabled={!st} onClick={async () => { const t1 = await askTime(`${u.name} holds position until`, Math.min(c.end, T + (c.clock.scale === "skirmish" ? c.clock.roundLength / 60 : 60))); if (t1 !== undefined) p.commit(`${u.name} holds until ${p.fmt(t1)}`, holdUntil(s, c, u.id, T, t1)); }}>Hold until…</button>
+          <button disabled={!st} onClick={async () => { const t1 = await askTime(`${u.name} retreats along the way it came, arriving at`, Math.min(c.end, T + 60)); if (t1 !== undefined) p.commit(`${u.name} retreats`, retreat(s, c, u.id, T, t1)); }}>Retreat…</button>
           {keyHere && <button onClick={() => p.commit(`Delete keyframe of ${u.name} at ${at}`, { ...s, units: s.units.map((x) => (x.id === u.id ? { ...x, track: x.track.filter((_, i) => i !== keyHere.index) } : x)) })}>Delete keyframe</button>}
-          <button className="danger" onClick={() => { if (confirm(`Remove ${u.name} from the scenario? You can undo this.`)) { p.setSelected(new Set()); p.commit(`Remove ${u.name}`, removeUnit(s, u.id)); } }}>Remove unit</button>
+          <button className="danger" onClick={() => { p.setSelected(new Set()); p.commit(`Remove ${u.name}`, removeUnit(s, u.id)); }}>Remove unit</button>
         </div>
       )}
     </div>
@@ -362,15 +367,15 @@ function Setup(p: Props) {
           <div key={ph.id + i} className="bp-row phase">
             <i style={{ background: PHASE_COLORS[i % PHASE_COLORS.length] }} />
             <input defaultValue={ph.name} aria-label="Phase name" onBlur={(e) => e.target.value.trim() && e.target.value !== ph.name && set("Rename phase", "phases", s.phases.map((x, j) => (j === i ? { ...x, name: e.target.value.trim() } : x)))} />
-            <input className="time" defaultValue={ph.start} aria-label="Start" onBlur={(e) => { const v = e.target.value.trim(); if (v === ph.start) return; if (!timeOk(v)) { alert(`"${v}" isn't a time.`); return; } set(`Phase ${ph.name} starts at ${v}`, "phases", s.phases.map((x, j) => (j === i ? { ...x, start: v } : j === i - 1 && x.end === ph.start ? { ...x, end: v } : x))); }} />
-            <input className="time" defaultValue={ph.end} aria-label="End" onBlur={(e) => { const v = e.target.value.trim(); if (v === ph.end) return; if (!timeOk(v)) { alert(`"${v}" isn't a time.`); return; } set(`Phase ${ph.name} ends at ${v}`, "phases", s.phases.map((x, j) => (j === i ? { ...x, end: v } : j === i + 1 && x.start === ph.end ? { ...x, start: v } : x))); }} />
+            <input className="time" defaultValue={ph.start} aria-label="Start" onBlur={(e) => { const v = e.target.value.trim(); if (v === ph.start) return; if (!timeOk(v)) { p.onStatus(`"${v}" isn't a time like ${p.fmt(p.T)}.`, "error"); e.target.value = ph.start; return; } set(`Phase ${ph.name} starts at ${v}`, "phases", s.phases.map((x, j) => (j === i ? { ...x, start: v } : j === i - 1 && x.end === ph.start ? { ...x, end: v } : x))); }} />
+            <input className="time" defaultValue={ph.end} aria-label="End" onBlur={(e) => { const v = e.target.value.trim(); if (v === ph.end) return; if (!timeOk(v)) { p.onStatus(`"${v}" isn't a time like ${p.fmt(p.T)}.`, "error"); e.target.value = ph.end; return; } set(`Phase ${ph.name} ends at ${v}`, "phases", s.phases.map((x, j) => (j === i ? { ...x, end: v } : j === i + 1 && x.start === ph.end ? { ...x, start: v } : x))); }} />
             <button onClick={() => set(`Remove phase ${ph.name}`, "phases", s.phases.filter((_, j) => j !== i))} aria-label="Remove phase">×</button>
           </div>
         ))}
         <div className="bp-actions">
           <button onClick={() => { const last = c.phases.at(-1); const t0 = last ? last.T1 : 0; const t1 = Math.min(Math.max(c.end, t0 + 60), t0 + Math.max(60, c.end / 4)); set("Add phase", "phases", [...s.phases, { id: `p${s.phases.length + 1}`, name: `Phase ${s.phases.length + 1}`, start: c.clock.format(t0), end: c.clock.format(t1) }]); }}>Add phase</button>
           <button disabled={!p.sections.length} title="One phase per heading of the note, splitting the battle evenly; adjust the times after"
-            onClick={() => { if (s.phases.length && !confirm("Replace the phases with one per heading of the note?")) return; p.commit("Phases from the note's headings", phasesFromHeadings(s, c.clock, s.note ?? `[[${p.note.title}]]`, p.sections.map((x) => x.heading), c.end)); }}>From note headings</button>
+            onClick={() => { p.commit("Phases from the note's headings", phasesFromHeadings(s, c.clock, s.note ?? `[[${p.note.title}]]`, p.sections.map((x) => x.heading), c.end)); }}>From note headings</button>
           <button disabled={!c.phases.some((ph) => ph.T1 <= p.T + 1e-6)} title="Every unit's state at the end of the previous phase, keyed at the playhead"
             onClick={() => p.commit(`Copy state from previous phase at ${p.fmt(p.T)}`, copyPreviousPhase(s, c, p.T))}>Copy previous phase</button>
         </div>

@@ -51,7 +51,8 @@ interface Props {
   onSelect: (path: string) => void;
   /** Resolves false if the write failed; the marker then goes back where it was. `key` is coords or the dated coords in force. */
   onMove: (path: string, x: number, y: number, key: string) => Promise<boolean>;
-  onCreateAt: (space: string, x: number, y: number) => void;
+  /** A right-click on the map itself: where, in the space and on the screen. */
+  onCreateAt: (space: string, x: number, y: number, e: MouseEvent) => void;
   onDrill: (space: string) => void;
   /** A note dragged in from the explorer. */
   onPlace: (path: string, space: string, x: number, y: number) => void;
@@ -420,7 +421,7 @@ export function MapView(p: Props) {
       if (props.current.toolActive) return;
       const [x, y] = fromLL(e.latlng);
       const z = map.getZoom();
-      props.current.onCreateAt(props.current.target.space, roundCoord(x, z), roundCoord(y, z));
+      props.current.onCreateAt(props.current.target.space, roundCoord(x, z), roundCoord(y, z), e.originalEvent);
     });
     // child maps' contents show inside their footprint once it is big enough on screen
     map.on("zoomend", () => {

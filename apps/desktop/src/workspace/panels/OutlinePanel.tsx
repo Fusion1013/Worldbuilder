@@ -21,7 +21,7 @@ export const OutlinePanel = memo(function OutlinePanel() {
           onOpenSpace={(sp) => { reveal("map", { focus: true }); goSpace(sp); }} onOpenMap={(m) => { reveal("map", { focus: true }); goMap(m); }}
           onSetProperty={(pth, k, v) => void setPropertyOf(pth, k, v)}
           onDeleteProperty={(pth, k) => void run(`Remove ${k} from ${title(pth)}`, [{ kind: "deleteProperty", path: pth, key: k }])}
-          onSaveBody={onSaveBody} onTrash={trash} onOpenBattle={openBattle}
+          onTrash={trash} onOpenBattle={openBattle}
           onPreviewAt={(sp) => setPlayers({ ...players, preview: true, lens: { ...players.lens, session: sp } })}
           onOpenCalc={(pth) => { openNote(pth); reveal("calculators", { focus: true }); }} onShowRings={showRings} />}
         minimap={<Minimap vault={vault} version={version} space={space} info={mapInfo} maps={allMaps} spaces={spaces}
