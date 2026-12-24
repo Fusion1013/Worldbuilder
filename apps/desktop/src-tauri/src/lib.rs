@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
 use vaultfs::{is_ignored, FileContent, FileEntry, VaultFs, WriteResult};
 
 #[derive(Default)]
@@ -96,12 +97,63 @@ fn start_watcher(app: AppHandle, vfs: Arc<VaultFs>) -> Result<RecommendedWatcher
     Ok(watcher)
 }
 
+/// The page dockview opens for a popped-out panel: the only address `window.open` may use.
+fn is_popout(url: &Url) -> bool {
+    url.path() == "/popout.html" && match (url.scheme(), url.host_str(), url.port()) {
+        ("http", Some("localhost"), Some(1420)) | ("http", Some("tauri.localhost"), None) | ("tauri", Some("localhost"), None) => true,
+        _ => false,
+    }
+}
+
+/// The main window, made here and not from the config so that pop-out windows can turn off Tauri's own
+/// file-drop handler too: on Windows it blocks every drag inside the page (config `onNewWindow` can't do that).
+/// Pop-outs are labelled `main-created-<n>`, which popoutWindows.ts looks for.
+fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
+    let config = app.config().app.windows[0].clone();
+    let handle = app.clone();
+    WebviewWindowBuilder::from_config(app, &config)?
+        .on_new_window(move |url, features| {
+            if !is_popout(&url) { return NewWindowResponse::Deny; }
+            let label = (0..).map(|n| format!("main-created-{n}")).find(|l| handle.get_webview_window(l).is_none()).unwrap();
+            let blank = WebviewUrl::External("about:blank".parse().unwrap());
+            let window = WebviewWindowBuilder::new(&handle, label, blank)
+                .window_features(features)
+                .disable_drag_drop_handler()
+                .on_document_title_changed(|window, title| { let _ = window.set_title(&title); })
+                .on_navigation(|url| url.as_str() == "about:blank" || is_popout(url))
+                .title(url.as_str())
+                .build();
+            match window {
+                Ok(window) => NewWindowResponse::Create { window },
+                Err(e) => { eprintln!("could not open a pop-out window: {e}"); NewWindowResponse::Deny }
+            }
+        })
+        .build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![open_vault, list_files, read_file, read_files, write_file, write_binary, trash_file])
+        .setup(|app| Ok(open_main_window(app.handle())?))
         .run(tauri::generate_context!())
         .expect("error while running Worldbuilder");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_popout;
+
+    #[test]
+    fn only_the_popout_page_may_open_a_window() {
+        for ok in ["http://localhost:1420/popout.html", "http://tauri.localhost/popout.html", "tauri://localhost/popout.html"] {
+            assert!(is_popout(&ok.parse().unwrap()), "{ok}");
+        }
+        for no in ["https://example.com/popout.html", "http://localhost:9999/popout.html", "http://tauri.localhost/index.html", "http://tauri.localhost.example.com/popout.html"] {
+            assert!(!is_popout(&no.parse().unwrap()), "{no}");
+        }
+    }
 }

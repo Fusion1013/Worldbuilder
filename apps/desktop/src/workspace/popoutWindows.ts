@@ -1,6 +1,6 @@
 // The platform side of pop-out windows (DOCKING.md §8.2): the screens a pop-out may go on, closing a
 // pop-out's native window, and the main window closing. In Tauri a pop-out is a real window labelled
-// `main-created-N` (the `onNewWindow: allowTauriWindow` setting), sharing this JavaScript context.
+// `main-created-N` (made in src-tauri/src/lib.rs, `open_main_window`), sharing this JavaScript context.
 import { isTauri } from "../platform.ts";
 import type { Box } from "./layouts.ts";
 

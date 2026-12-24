@@ -10,8 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Worldbuilder", "width": 1440, "height": 900, "minWidth": 900, "minHeight": 600,
-      "onNewWindow": { "action": "allowTauriWindow", "urls": ["http://localhost:1420/popout.html", "http://tauri.localhost/popout.html", "tauri://localhost/popout.html"] } }],
+    "windows": [{ "title": "Worldbuilder", "width": 1440, "height": 900, "minWidth": 900, "minHeight": 600, "dragDropEnabled": false, "create": false }],
     "security": {
       "csp": null,
       "assetProtocol": { "enable": true, "scope": [] }
