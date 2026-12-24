@@ -1,5 +1,5 @@
 import { distributionNotes, type Vault } from "@worldbuilder/core";
-import { Popover } from "./FilterBar.tsx";
+import { Ico, Popover } from "./FilterBar.tsx";
 import type { LayerState, LinkSettings } from "./MapView.tsx";
 import { colorOf } from "./mapstyle.ts";
 
@@ -19,7 +19,7 @@ export function LayersPanel({ vault, types, layers, onChange }: { vault: Vault; 
   const portals = types.some(([t]) => t === "portal" || vault.schemas.isA(t, "portal"));
   const hiddenCount = types.filter(([t]) => layers.hidden.has(t)).length;
   return (
-    <Popover label={hiddenCount ? `Layers (${types.length - hiddenCount}/${types.length})` : "Layers"} active={hiddenCount > 0} wide>
+    <Popover title="Which types of place the map shows" label={<Ico i="🗂" l="Layers" n={hiddenCount ? ` (${types.length - hiddenCount}/${types.length})` : ""} />} active={hiddenCount > 0} wide>
       <label className="pick-row"><input type="checkbox" checked={layers.labels} onChange={(e) => onChange({ ...layers, labels: e.target.checked })} /> Labels</label>
       {portals && <label className="pick-row" data-testid="portals-open-only"><input type="checkbox" checked={!!layers.openOnly} onChange={(e) => onChange({ ...layers, openOnly: e.target.checked })} /> Portals: only open ones</label>}
       {portals && <label className="pick-row"><input type="checkbox" checked={!!layers.portalLinks} onChange={(e) => onChange({ ...layers, portalLinks: e.target.checked })} /> Portals: lines to the other end</label>}
@@ -50,7 +50,7 @@ export function LinksPanel({ links, onChange }: { links: LinkSettings; onChange:
   const set = (p: Partial<LinkSettings>) => onChange({ ...links, ...p });
   return (
     <div className="links-ctl">
-      <label className="toggle" title="Show links between notes (L)"><input type="checkbox" checked={links.on} onChange={(e) => set({ on: e.target.checked })} /> Links</label>
+      <label className="toggle" title="Show links between notes (L)"><input type="checkbox" checked={links.on} onChange={(e) => set({ on: e.target.checked })} /> <Ico i="🔗" l="Links" /></label>
       <Popover label="" title="Link options">
         <div className="seg" role="group" aria-label="Which links">
           {(["selected", "neighborhood", "all"] as const).map((m) => (
@@ -80,7 +80,7 @@ export function RangesPanel({ vault, version, ranges, onChange }: { vault: Vault
   const shown = ranges.filter((r) => vault.get(r));
   if (!notes.length && !shown.length) return null;
   return (
-    <Popover label={shown.length ? `Ranges (${shown.length})` : "Ranges"} active={shown.length > 0} wide>
+    <Popover title="Where species, plants and the like are found" label={<Ico i="🐾" l="Ranges" n={shown.length ? ` (${shown.length})` : ""} />} active={shown.length > 0} wide>
       <div className="layer-list" data-testid="ranges-panel">
         {notes.map((n) => {
           const i = shown.indexOf(n.path);

@@ -206,7 +206,50 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
     if (ok) { refocus.current = renamedPath(path, name); setReveal(refocus.current); }
     return ok;
   };
+  /** Give the keyboard to a row, scrolling just enough to show it. */
+  const focusRow = (i: number) => {
+    const r = rows[i], tree = nav.current?.querySelector<HTMLElement>(".tree");
+    if (!r || !tree) return;
+    const y = i * ROW_H;
+    if (y < tree.scrollTop) tree.scrollTop = y; else if (y + ROW_H > tree.scrollTop + tree.clientHeight) tree.scrollTop = y + ROW_H - tree.clientHeight;
+    let tries = 0;
+    const look = () => {   // a row far away is drawn only after the scroll
+      const el = tree.querySelector<HTMLElement>(`[data-row="${CSS.escape(r.key)}"]`);
+      if (el) el.focus({ preventScroll: true }); else if (tries++ < 10) setTimeout(look, 20);
+    };
+    look();
+  };
+  /** Up and Down move, Right and Left open and close (or go in and out), Home and End go to the ends. */
+  const onArrows = (e: React.KeyboardEvent): boolean => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+    const t = e.target as HTMLElement, box = t.closest<HTMLInputElement>(".explorer-head input");
+    if (tab === "search") {
+      const hits = [...nav.current!.querySelectorAll<HTMLElement>(".hit")], i = hits.indexOf(t.closest<HTMLElement>(".hit")!);
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp" || (i < 0 && !box)) return false;
+      if (e.key === "ArrowUp" && i <= 0) searchRef.current?.focus(); else hits[Math.min(hits.length - 1, i + (e.key === "ArrowDown" ? 1 : -1))]?.focus();
+      return true;
+    }
+    if (box) {
+      if (e.key === "ArrowDown") { focusRow(0); return rows.length > 0; }
+      const first = e.key === "Enter" && q ? rows.find((r) => r.kind === "note") : undefined;
+      if (first) onOpen(first.key);
+      return !!first;
+    }
+    const key = t.closest<HTMLElement>("[data-row]")?.dataset.row, i = rows.findIndex((r) => r.key === key), r = rows[i];
+    if (!r) return false;
+    if (e.key === "ArrowDown") focusRow(Math.min(rows.length - 1, i + 1));
+    else if (e.key === "ArrowUp") { if (i) focusRow(i - 1); else nav.current?.querySelector<HTMLElement>(".explorer-head input")?.focus(); }
+    else if (e.key === "Home") focusRow(0);
+    else if (e.key === "End") focusRow(rows.length - 1);
+    else if (e.key === "ArrowRight") { if (r.kind === "group") { if (!r.open) toggle(r.key); else if (rows[i + 1]?.depth > r.depth) focusRow(i + 1); } }
+    else if (e.key === "ArrowLeft") {
+      if (r.kind === "group" && r.open) toggle(r.key);
+      else for (let j = i - 1; j >= 0; j--) if (rows[j].depth < r.depth) { focusRow(j); break; }
+    } else return false;
+    return true;
+  };
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (onArrows(e)) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.key !== "F2" || !onRename || tab === "search") return;
     const path = (e.target as HTMLElement).closest<HTMLElement>("[data-path]")?.dataset.path ?? selected;
     e.preventDefault(); e.stopPropagation();   // not the map's own F2 as well
@@ -251,7 +294,7 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
 
   const renderRow = (r: Row) => r.kind === "group"
     ? (
-      <button className={"folder-name" + (folders && dropOn === r.key.slice(4) ? " drop" : "")} data-folder={r.key.startsWith("dir:") ? r.key.slice(4) : undefined} onClick={() => toggle(r.key)} style={{ paddingLeft: 6 + r.depth * 12 }} aria-expanded={r.open}>
+      <button data-row={r.key} className={"folder-name" + (folders && dropOn === r.key.slice(4) ? " drop" : "")} data-folder={r.key.startsWith("dir:") ? r.key.slice(4) : undefined} onClick={() => toggle(r.key)} style={{ paddingLeft: 6 + r.depth * 12 }} aria-expanded={r.open}>
         {r.open ? "▾" : "▸"} {r.color && <span className="dot" style={{ background: r.color }} />}{r.label}{r.count !== undefined && <span className="count">{r.count}</span>}
       </button>
     )
@@ -266,7 +309,7 @@ export function Explorer({ vault, root, version, selected, onOpen, onOpenText, o
     <nav className="explorer" ref={nav} onKeyDown={onKeyDown}>
       <div className="tabs" role="tablist">
         {(["files", "types", "search"] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)} title={t === "search" ? "Search (Ctrl+Shift+F)" : undefined}>
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); if (t === "search") setTimeout(() => searchRef.current?.focus(), 0); }} title={t === "search" ? "Search (Ctrl+Shift+F)" : undefined}>
             {t === "files" ? "Files" : t === "types" ? "Types" : "Search"}
           </button>
         ))}
@@ -308,7 +351,7 @@ function NoteRow({ n, depth, sub, vault, selected, onOpen, onOpenText, canMove, 
   return (
     <button className={"tree-note" + (n.path === selected ? " selected" : "")} onClick={() => onOpen(n.path)} onDoubleClick={onOpenText ? () => onOpenText(n.path) : undefined}
       title={n.path + (n.place ? "" : " · drag onto the map to place it") + (canMove ? " · drag onto a folder to move it" : "") + (onOpenText ? " · double-click to write in it" : "")}
-      style={{ paddingLeft: 8 + depth * 12 }} draggable data-path={n.path} data-folder={n.folder}
+      style={{ paddingLeft: 8 + depth * 12 }} draggable data-row={n.path} data-path={n.path} data-folder={n.folder}
       onContextMenu={onMenu && ((e) => { e.preventDefault(); onMenu(n.path, e); })} onDragEnd={() => onDrag(null)}
       onDragStart={(e) => { onDrag(n.path); e.dataTransfer.setData(NOTE_DRAG_TYPE, n.path); e.dataTransfer.effectAllowed = "move"; }}>
       <span className="dot" style={{ background: n.place ? c : "transparent", borderColor: c }} />

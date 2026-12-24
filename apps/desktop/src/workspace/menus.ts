@@ -4,7 +4,7 @@ import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import type { Ws } from "./model.ts";
 import { dockBack, isPoppedOut, moveToEdge, newInstance, popOut, rememberPlace } from "./dock.ts";
 import { SEP, type MenuItem } from "./Menu.tsx";
-import { kindOf, PANELS, type PanelKind } from "./panels.ts";
+import { kindOf, PANEL_GROUPS, PANELS, type PanelKind } from "./panels.ts";
 import { BUILTINS, chosenName, DEFAULT_LAYOUT, sortedLayouts } from "./layouts.ts";
 
 /** Close a panel, remembering where it was. The Battle tab ends the battle; the Explorer can't be closed. */
@@ -77,11 +77,11 @@ export function windowMenu(ws: Ws): MenuItem[] {
   const api = ws.dockApi.current;
   const multi = openable().filter((k) => k.multi);
   return [
-    ...openable().map((k): MenuItem => ({
-      label: k.title, hint: SHORTCUTS[k.kind], checked: ws.dock.visible.some((id) => kindOf(id) === k.kind),
+    ...PANEL_GROUPS.flatMap(([heading, kinds]) => [{ label: heading, heading: true }, ...kinds.map((x) => PANELS[x]).map((k): MenuItem => ({
+      label: k.title, about: k.about, hint: SHORTCUTS[k.kind], checked: ws.dock.visible.some((id) => kindOf(id) === k.kind),
       testid: k.kind === "table" ? "view-table" : k.kind === "graph" ? "view-graph" : "window-" + k.kind,
       onClick: () => ws.reveal(k.kind, { focus: true }),
-    })),
+    }))]),
     SEP,
     {
       label: "New panel", testid: "window-new", disabled: !api, items: multi.map((k): MenuItem => ({
@@ -93,6 +93,26 @@ export function windowMenu(ws: Ws): MenuItem[] {
 }
 
 /** The Layouts menu (§7.1): built-ins, the user's layouts, save, rename, delete, export, import, reset. */
+/** Choose a layout file, which is added and applied. */
+export function pickLayoutFile(ws: Ws) {
+  const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json" });
+  input.onchange = () => { const f = input.files?.[0]; if (f) void ws.importLayout(f); };
+  input.click();
+}
+
+/** This world's own settings and what can be brought into it. */
+export function worldMenu(ws: Ws): MenuItem[] {
+  const off = ws.previewing, gm = (title: string) => (off ? "Not while previewing as a player" : title);
+  return [
+    { label: "Types…", testid: "world-types", title: "Type schemas", onClick: () => ws.setSchemaEditor(ws.selected ? ws.vault.get(ws.selected)?.type ?? "" : "") },
+    { label: "Icons…", testid: "world-icons", title: "Marker icons for this world", onClick: () => ws.setAssets(true) },
+    { label: "Calendars…", testid: "world-calendars", title: "Calendars of this world", onClick: () => ws.setCalendarEditor(true) },
+    { label: "Environment…", testid: "world-environment", title: gm("Biomes, climates, heights: their values, the rules that work them out, and travel"), disabled: off, onClick: () => ws.setEnvironmentEditor(true) },
+    { label: "Import a canvas…", testid: "world-canvas", title: gm("Turn an Obsidian canvas of a family or of relations into notes"), disabled: off, onClick: () => ws.setCanvasImport(true) },
+    { label: "Import a family tree…", testid: "world-gedcom", title: gm("Read a GEDCOM file from a genealogy program"), disabled: off, onClick: () => ws.setGedcomImport(true) },
+  ];
+}
+
 export function layoutMenu(ws: Ws, pickImport: () => void): MenuItem[] {
   const mine = sortedLayouts(ws.library);
   const isChosen = (kind: "builtin" | "user", id: string) => ws.chosen?.kind === kind && ws.chosen.id === id;

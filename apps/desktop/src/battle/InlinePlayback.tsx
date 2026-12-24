@@ -94,11 +94,14 @@ export function InlinePlayback(p: Props) {
     });
   }, [active, playing, cursor, style, p.player, handle]);
 
+  // several: one line that opens the list, which stays open while one plays
+  const [open, setOpen] = useState(false);
   const battles = active.filter((a) => !a.world);
   if (!battles.length) return null;
   return (
-    <div className="inline-battles map-editor-ui">
-      {battles.map((a) => {
+    <div className="inline-battles map-editor-ui" data-testid="inline-battles">
+      {battles.length > 1 && <button className="inline-more" aria-expanded={open} data-testid="battles-today" onClick={() => setOpen(!open)}>⚔ {battles.length} battles today {open ? "▴" : "▾"}</button>}
+      {(battles.length === 1 || open ? battles : battles.filter((a) => a.path === playing?.path)).map((a) => {
         const on = playing?.path === a.path;
         const T = on ? playing!.T : 0;
         return (

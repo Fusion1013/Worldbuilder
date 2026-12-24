@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { isLanguage, isScript, backlinkLines, formatArea, formatHa, populationFor, populationKind, servicesFor, round, formatLength, lineLength, revealsIn, shapeArea, splitNote, type Place, type Cursor, type Mutation, type NoteRecord, type Vault } from "@worldbuilder/core";
 import { BodyEditor } from "./BodyEditor.tsx";
 import { NoteTitle, type RenameFn } from "./NoteTitle.tsx";
@@ -16,6 +16,7 @@ import { NoteSpeaks } from "./language/People.tsx";
 import { HandoutDialog, NoteScript } from "./language/Script.tsx";
 import { MissingLink, NoteRelations } from "./NoteRelations.tsx";
 import { NotePortals } from "./planes/Portals.tsx";
+import { store } from "./workspace/prefs.ts";
 import { EchoSection } from "./planes/Echo.tsx";
 
 interface Props {
@@ -71,9 +72,33 @@ interface Props {
 const linkName = (v: unknown) => (typeof v === "string" ? /\[\[([^\]|#^]+)/.exec(v)?.[1].trim() ?? v.trim() : "");
 const mentions = (v: unknown, path: string, vault: Vault) => (Array.isArray(v) ? v : [v]).some((x) => typeof x === "string" && vault.resolve(linkName(x)) === path);
 
+type SectionId = "properties" | "links" | "timeline" | "text" | "more";
+type Folds = Partial<Record<SectionId, boolean>>;
+const SECTIONS: Record<SectionId, string> = { properties: "Properties", links: "Relations and links", timeline: "Timeline", text: "Text", more: "More" };
+
+/** A section of the Inspector that folds away; which ones are folded is remembered. `plain`: just what's in it. */
+function Fold({ id, plain, folds, onFold, children }: { id: SectionId; plain?: boolean; folds: Folds; onFold: (id: SectionId, folded: boolean) => void; children: ReactNode }) {
+  if (plain) return <>{children}</>;
+  // folded, what's in it stays: the text may have words not saved yet
+  return (
+    <div className={"np-sec" + (folds[id] ? " folded" : "")} data-sec={id} data-testid={"np-" + id}>
+      <h3 className="np-head"><button className="linkish" aria-expanded={!folds[id]} onClick={() => onFold(id, !folds[id])}>{folds[id] ? "▸" : "▾"} {SECTIONS[id]}</button></h3>
+      <div className="np-body">{children}</div>
+    </div>
+  );
+}
+
+/** The sections by name, at the top while the note scrolls. */
+function SectionLinks({ onGo, has }: { onGo: (id: SectionId) => void; has: (id: SectionId) => boolean }) {
+  const short: [SectionId, string][] = [["properties", "Properties"], ["links", "Links"], ["timeline", "Timeline"], ["text", "Text"]];
+  return <nav className="np-links" aria-label="Sections of this note" data-testid="np-links">{short.filter(([id]) => has(id)).map(([id, label]) => <button key={id} className="linkish" onClick={() => onGo(id)}>{label}</button>)}</nav>;
+}
+
 export function NotePanel(p: Props) {
   const { vault } = p;
   const note = vault.get(p.path), [sheet, setSheet] = useState<string>();
+  const [folds, setFolds] = useState(() => store.get<Folds>("wb.inspector.folds", {}));
+  const box = useRef<HTMLElement>(null);
   if (!note) {
     return <aside className="note-panel"><div className="empty">This note isn't in the vault any more. It was deleted, renamed or undone.</div></aside>;
   }
@@ -103,6 +128,12 @@ export function NotePanel(p: Props) {
     .sort((a, b) => vault.time.noteTime(a.n).from - vault.time.noteTime(b.n).from);
   const placeNow = vault.time.placeAt(note, p.cursor);
   const jump = (t: number) => p.onCursor(t);
+  const hasTime = nt.dated || nt.recurring || changes.length > 0 || history.length > 0;
+  const folding = { folds, onFold: (id: SectionId, folded: boolean) => { const f = { ...folds, [id]: folded }; setFolds(f); store.set("wb.inspector.folds", f); } };
+  const go = (id: SectionId) => {
+    if (folds[id]) folding.onFold(id, false);
+    setTimeout(() => box.current?.querySelector(`[data-sec="${id}"]`)?.scrollIntoView({ block: "start" }), 0);
+  };
   // shape: the one in force at the cursor, and the regions this place is in
   const canShape = vault.schemas.isA(note.type, "place") || !!vault.schemas.field(note.type, "shape");
   const shape = vault.shapeAt(note, p.cursor);
@@ -122,7 +153,7 @@ export function NotePanel(p: Props) {
   const only = p.sectionsOnly === true;
   const Box = only ? "div" : "aside";
   return (
-    <Box className={only ? "note-sections" : "note-panel"} data-testid={only ? "note-sections" : "note-panel"}>
+    <Box ref={box as never} className={only ? "note-sections" : "note-panel"} data-testid={only ? "note-sections" : "note-panel"}>
       {p.onBack && <button className="linkish back-to-features" onClick={p.onBack} data-testid="back-to-features">← Features</button>}
       {!only && <header className="note-head">
         <div>
@@ -189,86 +220,97 @@ export function NotePanel(p: Props) {
       )}
       {!only && p.mapSpace && <EchoSection vault={vault} note={note} space={p.mapSpace} cursor={p.cursor} run={p.run} onOpen={p.onOpen} />}
       {!only && <NotePortals vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} onShowOnMap={p.onShowOnMap} onOpenMap={p.onOpenMap} mapSpace={p.mapSpace} run={p.run} />}
-      {!only && <ExpectedLine key={note.path} vault={vault} note={note} run={p.run} />}
-      {!only && <FoundLine key={"found " + note.path} vault={vault} version={p.version} note={note} run={p.run} onLook={p.onFromText} />}
-      {!only && <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen} onCreate={p.onCreateLinked}
-        onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />}
-      {!only && <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
-        dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />}
-      {(nt.dated || nt.recurring || changes.length > 0 || history.length > 0) && (
-        <section className="note-time" data-testid="note-time">
-          <h3>Timeline</h3>
-          {nt.dated && (
-            <div className="time-row">
-              <button className="linkish" disabled={!Number.isFinite(nt.from)} onClick={() => jump(nt.from)} title="Move the time cursor here">{spanLabel(vault, note)}</button>
-              {p.cursor !== null && !vault.time.exists(note, p.cursor) && <span className="muted"> · not there on {vault.calendars.format(Math.floor(p.cursor))}</span>}
-              {p.onShowOnTimeline && <> · <button className="linkish" onClick={() => p.onShowOnTimeline!(note.path)} title="Open the timeline at this note">Show on timeline</button></>}
-            </div>
-          )}
-          {nt.recurring && (() => {
-            const next = nextLabel(vault, note, p.cursor);
-            return (
-              <div className="time-row" data-testid="note-repeats">
-                <span>{spanLabel(vault, note)}</span>
-                {next ? <> · <button className="linkish" onClick={() => jump(next.day)} title="Move the time cursor there">{next.text}</button></>
-                  : <span className="muted"> · {vault.time.neverOccurs(note) ? (nt.pattern ? "no year has this date" : "this never happens") : nt.pattern || vault.hints(note).every((h) => h.key !== "occurs") ? "not again" : "can't be read; see occurs"}</span>}
+      {!only && <SectionLinks onGo={go} has={(id) => id !== "timeline" || hasTime} />}
+      {!only && <Fold id="properties" {...folding}>
+        <ExpectedLine key={note.path} vault={vault} note={note} run={p.run} />
+        <FoundLine key={"found " + note.path} vault={vault} version={p.version} note={note} run={p.run} onLook={p.onFromText} />
+        <PropertiesForm vault={vault} version={p.version} note={note} cursor={p.cursor} run={p.run} mapSpace={p.mapSpace} ranges={p.ranges} onRanges={p.onRanges} onPickWhere={p.onPickWhere} onOpen={p.onOpen} onCreate={p.onCreateLinked}
+          onSet={(k, v) => p.onSetProperty(note.path, k, v)} onDelete={(k) => p.onDeleteProperty(note.path, k)} />
+      </Fold>}
+      {!only && <Fold id="links" {...folding}>
+        <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} onCreate={p.onCreateLinked} onShow={p.onShowRelations} />
+        <NoteLinks vault={vault} note={note} onOpen={p.onOpen} onCreate={p.onCreateLinked} />
+      </Fold>}
+      <Fold id="timeline" plain={only} {...folding}>
+        {hasTime && (
+          <section className="note-time" data-testid="note-time">
+            {only && <h3>Timeline</h3>}
+            {nt.dated && (
+              <div className="time-row">
+                <button className="linkish" disabled={!Number.isFinite(nt.from)} onClick={() => jump(nt.from)} title="Move the time cursor here">{spanLabel(vault, note)}</button>
+                {p.cursor !== null && !vault.time.exists(note, p.cursor) && <span className="muted"> · not there on {vault.calendars.format(Math.floor(p.cursor))}</span>}
                 {p.onShowOnTimeline && <> · <button className="linkish" onClick={() => p.onShowOnTimeline!(note.path)} title="Open the timeline at this note">Show on timeline</button></>}
               </div>
-            );
-          })()}
-          {nt.errors.map((e) => <div key={e} className="hint">{e}</div>)}
-          {changes.map((c) => (
-            <div key={c.key} className="time-row">
-              <button className="linkish" onClick={() => jump(c.day)}>{vault.calendars.format(c.day, c.precision, nt.calendar)}</button>
-              <span> {c.key.split("@")[0]} → {String(c.value).replace(/^\[\[|\]\]$/g, "")}</span>
-            </div>
-          ))}
-          {history.map(({ n, how }) => (
-            <div key={n.path} className="time-row">
-              <button className="linkish" onClick={() => { const t = vault.time.noteTime(n).from; if (Number.isFinite(t)) jump(t); }}>{spanLabel(vault, n)}</button>
-              <button className="link" onClick={() => p.onOpen(n.path)}><span className="dot" style={{ background: colorOf(vault, n.type) }} />{n.title}</button>
-              <span className="muted">{how}</span>
-            </div>
-          ))}
-        </section>
-      )}
-      <NoteEnvironment vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />
-      {!only && <NoteInfluences vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} />}
-      {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} onShowRings={p.onShowRings} onOpen={p.onOpen} />}
-      {canShape && (
-        <section className="note-shape" data-testid="note-shape">
-          <h3>Shape</h3>
-          {shape ? (
-            <div className="time-row">
-              <span>{shape.shape.kind === "area" ? `Area ${formatArea(shapeArea(shape.shape), vault.spaceDef(shape.space).units ?? "")}` : `Length ${formatLength(lineLength(shape.shape.lines[0]), vault.spaceDef(shape.space).units ?? "")}`}</span>
-              <span className="muted"> · {shape.path}{shapeDated ? ` (${shape.key})` : ""}{shape.space !== p.mapSpace ? ` · on the ${shape.space} map` : ""}</span>
-            </div>
-          ) : shapeKeys.length > 0 ? <div className="muted">No shape at this date.</div> : <div className="muted">No shape. Draw its border or course on the map.</div>}
-          {shapeIssues.map((e) => <div key={e} className="hint">{e}</div>)}
-          <div className="shape-actions">
-            {editingThis
-              ? <button className="primary" onClick={() => p.onTool({ kind: "none" })}>Done</button>
-              : shape
-                ? <button disabled={shape.space !== p.mapSpace} onClick={() => p.onTool({ kind: "edit-shape", path: note.path })} title="Move, add and delete points on the map">Edit shape</button>
-                : <>
-                    <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: "area" })} title="Click its border on the map">Draw area</button>
-                    <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: "line" })} title="Click its course on the map (a river or road)">Draw line</button>
-                  </>}
-            {shape && p.cursor !== null && !editingThis && (
-              <button onClick={() => void newVersion()} title="The shape changes from the time cursor's date (a border change); earlier dates keep the old one">New version from {vault.calendars.format(Math.floor(p.cursor))}</button>
             )}
-            {shapeKeys.length > 0 && !editingThis && (
-              <button className="danger subtle" title="Remove the shape properties (the files stay)" onClick={() => void p.run(`Remove the shape of ${note.title}`, shapeKeys.map((k) => ({ kind: "deleteProperty" as const, path: note.path, key: k })))}>Remove</button>
-            )}
-          </div>
-          {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
-        </section>
-      )}
-      {!only && isScript(vault, note) && <NoteScript vault={vault} version={p.version} note={note} onEdit={vault.player || !p.onEditLanguage ? undefined : () => p.onEditLanguage!(note.path)} />}
+            {nt.recurring && (() => {
+              const next = nextLabel(vault, note, p.cursor);
+              return (
+                <div className="time-row" data-testid="note-repeats">
+                  <span>{spanLabel(vault, note)}</span>
+                  {next ? <> · <button className="linkish" onClick={() => jump(next.day)} title="Move the time cursor there">{next.text}</button></>
+                    : <span className="muted"> · {vault.time.neverOccurs(note) ? (nt.pattern ? "no year has this date" : "this never happens") : nt.pattern || vault.hints(note).every((h) => h.key !== "occurs") ? "not again" : "can't be read; see occurs"}</span>}
+                  {p.onShowOnTimeline && <> · <button className="linkish" onClick={() => p.onShowOnTimeline!(note.path)} title="Open the timeline at this note">Show on timeline</button></>}
+                </div>
+              );
+            })()}
+            {nt.errors.map((e) => <div key={e} className="hint">{e}</div>)}
+            {changes.map((c) => (
+              <div key={c.key} className="time-row">
+                <button className="linkish" onClick={() => jump(c.day)}>{vault.calendars.format(c.day, c.precision, nt.calendar)}</button>
+                <span> {c.key.split("@")[0]} → {String(c.value).replace(/^\[\[|\]\]$/g, "")}</span>
+              </div>
+            ))}
+            {history.map(({ n, how }) => (
+              <div key={n.path} className="time-row">
+                <button className="linkish" onClick={() => { const t = vault.time.noteTime(n).from; if (Number.isFinite(t)) jump(t); }}>{spanLabel(vault, n)}</button>
+                <button className="link" onClick={() => p.onOpen(n.path)}><span className="dot" style={{ background: colorOf(vault, n.type) }} />{n.title}</button>
+                <span className="muted">{how}</span>
+              </div>
+            ))}
+          </section>
+        )}
+      </Fold>
+      {!only && <Fold id="text" {...folding}>
+        <BodyEditor path={note.path} body={body} onSave={p.onSaveBody}
+          dataview={(q, js) => renderDataview(vault, note, q, js, p.onOpen)} dataviewVersion={p.version} />
+      </Fold>}
+      <Fold id="more" plain={only} {...folding}>
+        <NoteEnvironment vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />
+        {!only && <NoteInfluences vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} onJump={jump} />}
+        {p.onOpenCalc && <PopulationSection vault={vault} note={note} cursor={p.cursor} onOpenCalc={p.onOpenCalc} onShowRings={p.onShowRings} onOpen={p.onOpen} />}
+        {canShape && (
+          <section className="note-shape" data-testid="note-shape">
+            <h3>Shape</h3>
+            {shape ? (
+              <div className="time-row">
+                <span>{shape.shape.kind === "area" ? `Area ${formatArea(shapeArea(shape.shape), vault.spaceDef(shape.space).units ?? "")}` : `Length ${formatLength(lineLength(shape.shape.lines[0]), vault.spaceDef(shape.space).units ?? "")}`}</span>
+                <span className="muted"> · {shape.path}{shapeDated ? ` (${shape.key})` : ""}{shape.space !== p.mapSpace ? ` · on the ${shape.space} map` : ""}</span>
+              </div>
+            ) : shapeKeys.length > 0 ? <div className="muted">No shape at this date.</div> : <div className="muted">No shape. Draw its border or course on the map.</div>}
+            {shapeIssues.map((e) => <div key={e} className="hint">{e}</div>)}
+            <div className="shape-actions">
+              {editingThis
+                ? <button className="primary" onClick={() => p.onTool({ kind: "none" })}>Done</button>
+                : shape
+                  ? <button disabled={shape.space !== p.mapSpace} onClick={() => p.onTool({ kind: "edit-shape", path: note.path })} title="Move, add and delete points on the map">Edit shape</button>
+                  : <>
+                      <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: "area" })} title="Click its border on the map">Draw area</button>
+                      <button onClick={() => p.onTool({ kind: "draw", path: note.path, shape: "line" })} title="Click its course on the map (a river or road)">Draw line</button>
+                    </>}
+              {shape && p.cursor !== null && !editingThis && (
+                <button onClick={() => void newVersion()} title="The shape changes from the time cursor's date (a border change); earlier dates keep the old one">New version from {vault.calendars.format(Math.floor(p.cursor))}</button>
+              )}
+              {shapeKeys.length > 0 && !editingThis && (
+                <button className="danger subtle" title="Remove the shape properties (the files stay)" onClick={() => void p.run(`Remove the shape of ${note.title}`, shapeKeys.map((k) => ({ kind: "deleteProperty" as const, path: note.path, key: k })))}>Remove</button>
+              )}
+            </div>
+            {containing.length > 0 && <div className="muted">Inside: {containing.map((r, k) => <span key={r.path}>{k ? ", " : ""}<button className="linkish" onClick={() => p.onOpen(r.path)}>{r.title}</button></span>)}</div>}
+          </section>
+        )}
+        {!only && isScript(vault, note) && <NoteScript vault={vault} version={p.version} note={note} onEdit={vault.player || !p.onEditLanguage ? undefined : () => p.onEditLanguage!(note.path)} />}
+        {!only && <NoteSpeaks vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />}
+      </Fold>
       {sheet === note.path && isText && <HandoutDialog key={note.path} vault={vault} version={p.version} note={note} onClose={() => setSheet(undefined)} />}
-      {!only && <NoteSpeaks vault={vault} version={p.version} note={note} cursor={p.cursor} onOpen={p.onOpen} />}
-      {!only && <NoteRelations vault={vault} note={note} cursor={p.cursor} onOpen={p.onOpen} onCreate={p.onCreateLinked} onShow={p.onShowRelations} />}
-      {!only && <NoteLinks vault={vault} note={note} onOpen={p.onOpen} onCreate={p.onCreateLinked} />}
     </Box>
   );
 }

@@ -102,8 +102,12 @@ interface Props {
 const NO_LOCKS = new Set<string>();
 const GOLD = "#ffd166";
 
+/** Give the focused map a tool's key, as if it was pressed there (the command palette). */
+const presses = new Set<(k: string) => boolean>();
+export const pressMapKey = (k: string) => { for (const f of [...presses]) if (f(k.toLowerCase())) return; };
+
 /** The tool rail: feature tools first, art below a divider. */
-const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | "place" | "field-brush" | PaintToolKind; icon: string; key: string; title: string }[] = [
+export const RAIL: { tool: "select" | "edit-shape" | "draw" | "measure" | "inspect" | "knife" | "reshape" | "place" | "field-brush" | PaintToolKind; icon: string; key: string; title: string }[] = [
   { tool: "select", icon: "↖", key: "V", title: "Select: pick a feature, move, rotate or scale it" },
   { tool: "edit-shape", icon: "⬚", key: "A", title: "Direct select: drag the points of a feature" },
   { tool: "draw", icon: "✎", key: "P", title: "Pen: click the points of the selected feature's shape" },
@@ -587,11 +591,18 @@ export function MapEditor(p: Props) {
       if (q.editMode && !q.inspectOnly && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); if (q.selected) void duplicateFeature(c, q.selected); else c.status("Select a feature to duplicate (Ctrl+D)", "error"); return; }
       if (q.editMode && !q.inspectOnly && q.onRename && e.key === "F2") { e.preventDefault(); const n = q.selected ? c.vault.get(q.selected) : undefined; if (n) { session.renaming = { path: n.path, name: n.title }; refresh(); } else c.status("Select a note to rename (F2)", "error"); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key.toLowerCase();
+      letter(e.key.toLowerCase());
+      if (e.key === "Escape" && !q.inspectOnly && t.kind !== "none" && !(q.editMode && t.kind === "select")) q.setTool(q.editMode ? { kind: "select" } : { kind: "none" });
+      else if (e.key === "Escape" && q.inspectOnly && t.kind !== "none") q.setTool({ kind: "none" });
+    };
+    /** The tools' own letters. */
+    const letter = (k: string) => {
+      const q = props.current, t = q.tool, c = ctxRef.current;
+      if (!c) return;
       const rest: Tool = q.editMode ? { kind: "select" } : { kind: "none" };
       if (k === "m" && !q.inspectOnly) { q.setTool(t.kind === "measure" ? rest : { kind: "measure" }); return; }
       if (k === "i" && q.onInspect) { q.setTool(t.kind === "inspect" ? rest : { kind: "inspect" }); return; }
-      if (q.inspectOnly) { if (e.key === "Escape" && t.kind !== "none") q.setTool({ kind: "none" }); return; }
+      if (q.inspectOnly) return;
       if (k === "e" && q.onEditMode) { q.onEditMode(!q.editMode); return; }
       if (q.editMode) {
         if (k === "v") { q.setTool({ kind: "select" }); return; }
@@ -604,8 +615,9 @@ export function MapEditor(p: Props) {
         const paintKey: Record<string, PaintToolKind> = { b: "brush", g: "fill", l: "lasso", x: "eraser", n: "line-brush", w: "wand" };
         if (paintKey[k]) { startPaint(c, paintKey[k]); return; }
       }
-      if (e.key === "Escape" && t.kind !== "none" && !(q.editMode && t.kind === "select")) q.setTool(rest);
     };
+    const pressed = (k: string) => { if (props.current.focused === false || !ctxRef.current) return false; letter(k); return true; };
+    presses.add(pressed);
     container.addEventListener("pointerdown", down, true);
     container.addEventListener("mousedown", md, true);
     container.addEventListener("pointermove", move);
@@ -616,6 +628,7 @@ export function MapEditor(p: Props) {
     winOn("keydown", key);
     winOn("keyup", key);
     return () => {
+      presses.delete(pressed);
       container.removeEventListener("pointerdown", down, true);
       container.removeEventListener("mousedown", md, true);
       container.removeEventListener("pointermove", move);
@@ -640,7 +653,7 @@ export function MapEditor(p: Props) {
   );
   const inspectButton = p.onInspect && (
     <button className={tool.kind === "inspect" ? "on" : ""} title="Inspect: what is at a point (terrain, biome, who rules it, what happened there) (I)" aria-pressed={tool.kind === "inspect"}
-      data-testid="tool-inspect" onClick={() => p.setTool(tool.kind === "inspect" ? { kind: p.editMode ? "select" : "none" } : { kind: "inspect" })}>🔍 Inspect</button>
+      data-testid="tool-inspect" onClick={() => p.setTool(tool.kind === "inspect" ? { kind: p.editMode ? "select" : "none" } : { kind: "inspect" })}>🔍<span className="lbl"> Inspect</span></button>
   );
   if (p.focused === false) return (
     <>
@@ -677,11 +690,11 @@ export function MapEditor(p: Props) {
       <div className="map-editor-ui map-tools" role="toolbar" aria-label="Map tools">
         {!p.editMode && inspectButton}
         {!p.editMode && <button className={tool.kind === "measure" ? "on" : ""} title="Measure distances (M)" aria-pressed={tool.kind === "measure"}
-          onClick={(e) => { e.currentTarget.blur(); p.setTool(tool.kind === "measure" ? { kind: "none" } : { kind: "measure" }); }}>📏 Measure</button>}
+          onClick={(e) => { e.currentTarget.blur(); p.setTool(tool.kind === "measure" ? { kind: "none" } : { kind: "measure" }); }}>📏<span className="lbl"> Measure</span></button>}
         {!p.editMode && p.extraTools}
         {p.onEditMode && <button className={p.editMode ? "on" : ""} aria-pressed={!!p.editMode} data-testid="edit-mode"
-          title="Edit mode: select and reshape features, draw new ones, paint map art (E)" onClick={() => p.onEditMode!(!p.editMode)}>✎ {p.editMode ? "Editing" : "Edit"}</button>}
-        <button onClick={p.onChecks} title="Region borders and history contradictions" className={p.checks ? "warn" : ""}>Checks{p.checks ? ` (${p.checks})` : ""}</button>
+          title="Edit mode: select and reshape features, draw new ones, paint map art (E)" onClick={() => p.onEditMode!(!p.editMode)}>✎<span className="lbl"> {p.editMode ? "Editing" : "Edit"}</span></button>}
+        <button onClick={p.onChecks} title="Region borders and history contradictions" className={p.checks ? "warn" : ""}>✓<span className="lbl"> Checks</span>{p.checks ? ` (${p.checks})` : ""}</button>
       </div>
 
       {p.editMode && (

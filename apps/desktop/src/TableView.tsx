@@ -16,6 +16,8 @@ interface Props {
   selected: string | null;
   onSelect: (path: string) => void;
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
+  /** The filter's button, for the panel's bar. */
+  filterControl?: React.ReactNode;
   /** Remembered per vault: the type last shown, and the columns chosen for each type. */
   initial?: TablePrefs;
   onPrefs?: (p: { type: string; columns: Record<string, string[]> }) => void;
@@ -174,6 +176,7 @@ export function TableView(p: Props) {
           {types.map(([t, c]) => <option key={t} value={t}>{t} ({c})</option>)}
         </select></label>
         <span className="dot" style={{ background: colorOf(vault, type) }} />
+        {p.filterControl}
         <span className="muted">{rows.length} note{rows.length === 1 ? "" : "s"}{p.match ? " matching the filters" : ""}{cursor !== null ? `, values at ${vault.calendars.format(Math.floor(cursor))}` : ""}</span>
         {cursor !== null && <label className="chk"><input type="checkbox" checked={onlyNow} onChange={(e) => setOnlyNow(e.target.checked)} /> Only what exists then</label>}
         <div className="spacer" />

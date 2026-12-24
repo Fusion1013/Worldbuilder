@@ -17,7 +17,7 @@ import { type MapHandle, fromLL, toLL } from "../mapcoords.ts";
 import { type NewNoteRequest } from "../NewNoteDialog.tsx";
 import { type PlayerViewState } from "../player/channel.ts";
 import { type PlayersState, lensLabel, usePlayerLink, usePreviewVault } from "../player/gm.tsx";
-import { type SyncGroup } from "../TimeBar.tsx";
+import { type Clock, type OwnDate, type SyncGroup, timeKeys, useTime } from "./time.ts";
 import { type Tool } from "../MapEditor.tsx";
 import { type VaultInfo } from "../platform.ts";
 import { issueId, loadDismissed } from "../RegionChecks.tsx";
@@ -143,13 +143,16 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const [textPrefs, setTextPrefsRaw] = useState<TextPrefs>(() => ({ ...DEFAULT_TEXT_PREFS, ...store.get(`wb.text:${info.root}`, {}) }));
   const setTextPrefs = (x: TextPrefs) => { setTextPrefsRaw(x); store.set(`wb.text:${info.root}`, x); };
   const initialCursor = (): Cursor => mapStartCursor(vault, mapInfo?.date) ?? vault.present() ?? null;
+  const savedSync = useRef(store.get<{ map: SyncGroup; timeline: SyncGroup }>(`wb.sync:${info.root}`, { map: "main", timeline: "main" })).current;
   const [cursors, setCursors] = useState<{ main: Cursor; map: Cursor; timeline: Cursor }>(() => {
     const saved = store.get<{ main: Cursor; map: Cursor; timeline: Cursor } | null>(`wb.time:${info.root}`, null);
+    // both had their own date, which left the window's with nothing to show: the Timeline's is the window's now
+    if (saved && savedSync.map === "none" && savedSync.timeline === "none") return { ...saved, main: saved.timeline };
     if (saved) return saved;
     const c = initialCursor();
     return { main: c, map: c, timeline: c };
   });
-  const [sync, setSync] = useState<{ map: SyncGroup; timeline: SyncGroup }>(() => store.get(`wb.sync:${info.root}`, { map: "main", timeline: "main" }));
+  const [sync, setSync] = useState<{ map: SyncGroup; timeline: SyncGroup }>(() => (savedSync.map === "none" ? { map: "none", timeline: "main" } : savedSync));
   const [windowDays, setWindowDays] = useState<number | null>(() => { const w = store.get<number | null | "all">(`wb.window:${info.root}`, null); return w === "all" ? Infinity : w; });
   useEffect(() => { const t = setTimeout(() => store.set(`wb.time:${info.root}`, cursors), 400); return () => clearTimeout(t); }, [cursors, info.root]);
   useEffect(() => store.set(`wb.sync:${info.root}`, sync), [sync, info.root]);
@@ -158,6 +161,17 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const timelineCursor = sync.timeline === "main" ? cursors.main : cursors.timeline;
   const setMapCursor = useCallback((t: Cursor) => setCursors((c) => (sync.map === "main" ? { ...c, main: t } : { ...c, map: t })), [sync.map]);
   const setTimelineCursor = useCallback((t: Cursor) => setCursors((c) => (sync.timeline === "main" ? { ...c, main: t } : { ...c, timeline: t })), [sync.timeline]);
+  const ownDate: OwnDate = sync.map === "none" ? "map" : sync.timeline === "none" ? "timeline" : "none";
+  /** Give a panel a date of its own, starting from the one it shows now; or have them all follow the window's. */
+  const setOwnDate = (of: OwnDate) => {
+    if (of !== "none") setCursors((c) => ({ ...c, [of]: of === "map" ? mapCursor : timelineCursor }));
+    setSync({ map: of === "map" ? "none" : "main", timeline: of === "timeline" ? "none" : "main" });
+  };
+  const time = useTime(vault, version, cursors, setCursors);
+  const [timeBar, setTimeBarRaw] = useState(() => store.get("wb.timeBar", true));
+  const setTimeBar = (on: boolean) => { setTimeBarRaw(on); store.set("wb.timeBar", on); };
+  /** The clock the keys move: the Timeline's while it has the keyboard, else the map's. */
+  const clock: Clock = activeKind === "timeline" ? (ownDate === "timeline" ? "timeline" : "main") : ownDate === "map" ? "map" : "main";
   /** The date was changed by something other than the time bar: what happened, and the way back. Shown while the map is at `at`. */
   const [dateNote, setDateNote] = useState<{ at: Cursor; text: string; to: Cursor; label: string } | null>(null);
   const dateText = (c: Cursor) => (c === null ? "all time" : vault.calendars.format(Math.floor(c)));
@@ -214,6 +228,8 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   /** A fresh dialog for each request, so one made right after another (Create notes) starts clean. */
   const newNoteKey = useMemo(() => Math.random(), [newNote]);
   const [switcher, setSwitcher] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
   const [schemaEditor, setSchemaEditor] = useState<string | null>(null);
   const [assets, setAssets] = useState(false);
   const [calendarEditor, setCalendarEditor] = useState(false);
@@ -401,16 +417,27 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
     setStatus(r.ok ? { text: `Redid: ${label}`, kind: "info" } : { text: r.error, kind: "error" });
   }, [vault, setStatus]);
 
+  // keyboard: time, while the map or the Timeline has it and no drawing tool wants the keys (a dot is part of a length)
+  const timeRef = useRef({ on: false, clock, time });
+  timeRef.current = { on: (activeKind === "map" || activeKind === "timeline" || !activeKind) && ["none", "select", "inspect"].includes(tool.kind), clock, time };
+  useEffect(() => {
+    const k = timeKeys(() => timeRef.current);
+    winOn("keydown", k.down); winOn("keyup", k.up); winOn("pointerdown", k.press, true);
+    return () => { winOff("keydown", k.down); winOff("keyup", k.up); winOff("pointerdown", k.press, true); };
+  }, []);
+
   // keyboard: undo/redo, quick switcher, search, links
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       const typing = t instanceof Element && !!t.closest(".cm-editor, input, textarea, select, [contenteditable=true]");
       const k = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && k === "o") { e.preventDefault(); setSwitcher(true); return; }
+      if ((e.ctrlKey || e.metaKey) && k === "o") { e.preventDefault(); setPalette(false); setSwitcher(true); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === "p") { e.preventDefault(); setSwitcher(false); setPalette(true); return; }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "f") { e.preventDefault(); setSearchNonce(Date.now()); return; }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "e") { e.preventDefault(); reveal(dockRef.current.active === "text" ? lastMain.current : "text", { focus: true }); return; }
       if (typing) return;
+      if (!(e.ctrlKey || e.metaKey) && !e.altKey && e.key === "?") { e.preventDefault(); setShortcuts(true); return; }
       if (!(e.ctrlKey || e.metaKey) && !e.altKey && k === "l") { setLinks((l) => ({ ...l, on: !l.on })); return; }
       if (!(e.ctrlKey || e.metaKey)) return;
       if (k === "z" && !e.shiftKey) { e.preventDefault(); void undo(); }
@@ -829,7 +856,7 @@ export function useWorkspaceModel({ vault: gm, info, version: gmVersion, loadInf
   const configErrors = [...vault.config.errors.map((e) => (e.startsWith("config.yaml") ? e : `config.yaml: ${e}`)), ...vault.relationErrors(), ...(previewing ? [] : ruleErrors(vault)), ...(previewing ? [] : planeSpaceErrors(vault))];
 
   return {
-    dateNote, setDateNote, hiddenBy, recentNotes, createMissing, broughtIn, updateLayout, moved, setMoved, envLayer, setEnvLayer, environmentEditor, setEnvironmentEditor, langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, renameNote, moveNoteTo, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
+    palette, setPalette, shortcuts, setShortcuts, time, ownDate, setOwnDate, timeBar, setTimeBar, clock, dateNote, setDateNote, hiddenBy, recentNotes, createMissing, broughtIn, updateLayout, moved, setMoved, envLayer, setEnvLayer, environmentEditor, setEnvironmentEditor, langLayer, setLangLayer, editLanguage, jump, setJump, openAt, openAround, gedcomImport, setGedcomImport, openBoard, gm, info, gmVersion, loadInfo, status, setStatus, onOpenVault, players, setPlayersRaw, setPlayers, pv, pvVersion, vault, version, previewing, spaces, allMaps, firstMapOf, where, setWhere, mapInfo, space, target, mapKey, goSpace, goMap, textPrefs, setTextPrefsRaw, setTextPrefs, initialCursor, cursors, setCursors, sync, setSync, windowDays, setWindowDays, mapCursor, timelineCursor, setMapCursor, setTimelineCursor, lastMap, dockApi, closedPlaces, dock, setDock, dockRef, shown, reveal, chosen, setChosen, library, layoutModified, applyWorkspace, applyLayout, saveLayout, renameLayout, deleteLayout, exportLayout, importLayout, lastMain, textShown, mapKeys, inspecting, context, battleHandle, setBattleHandle, selected, setSelected, filter, setFilter, links, setLinks, relLayer, setRelLayer, placedHere, shapedHere, typeCounts, layers, setLayersState, setLayers, focus, setFocus, showOnMap, tlFocus, setTlFocus, hinterland, setHinterlandRaw, setHinterland, newNote, setNewNote, newNoteKey, switcher, setSwitcher, schemaEditor, setSchemaEditor, assets, setAssets, calendarEditor, setCalendarEditor, canvasImport, setCanvasImport, searchNonce, setSearchNonce, mapHandle, setMapHandle, tool, setTool, editMode, setEditModeRaw, editPin, setEditPin, locked, setLocked, ghost, setGhost, editPanel, setEditPanel, activeFeature, setActiveFeature, sketchSel, setSketchSel, setEditMode, editCursor, setChecksOpen, exportOpen, setExportOpen, battle, setBattle, openBattle, closeBattle, battleT, setBattleT, battleTRef, onBattleT, viewport, setViewport, inspect, setInspect, highlight, setHighlight, setToolMode, ranges, setRangesRaw, setRanges, pickWhere, setPickWhere, startPick, addClause, query, compiled, match, regionIssues, dismissTick, setDismissTick, shapeList, setShapeList, flash, setFlash, panes, setPanesRaw, setPanes, paneHandles, setPaneHandles, setPaneHandle, footprint, setFootprint, historyCount, compiledTl, matchTl, queryError, shownNow, shownCount, allTypes, run, undo, redo, openNote, showRings, writing, setWriting, tabs, focusMode, setFocusMode, tabsRef, focusModeRef, editorRef, insertLink, title, onMove, onPlace, onSaveBody, create, lastLinkType, createLinked, setPropertyOf, newFeature, newSession, showOnTimeline, trash, renameNote, moveNoteTo, lensLbl, currentView, sentView, setSentView, link, mapsShown, extras, layout, floating, paneInfos, allHandles, focusedId, focusInfo, focusPane, updatePane, closePane, docked, newMapPanel, adoptPanes, compare, diff, diffs, paneStatus, rewriteAt, showMismatch, timeErrors, drift, chain, ext, configErrors,
   };
 }
 

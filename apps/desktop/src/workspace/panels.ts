@@ -38,6 +38,8 @@ export interface PanelKind {
   kind: string;
   title: string;
   icon: string;
+  /** What it is for, in a few words (the Window menu, the command palette). */
+  about?: string;
   /** Several may be open: the menus offer "New <kind>" (§4.1). */
   multi: boolean;
   /** Shows a placeholder while previewing as a player. */
@@ -53,6 +55,14 @@ export interface PanelKind {
 
 const k = (kind: string, title: string, icon: string, rest: Partial<PanelKind> & { component: ComponentType<PanelProps>; defaultPlacement: Placement }): PanelKind =>
   ({ kind, title, icon, multi: false, keepAlive: false, ...rest });
+
+const ABOUT: Record<string, string> = {
+  explorer: "Every note, by folder or type, and search", map: "Places, borders and what happens there", timeline: "Events, reigns and lives, in lanes",
+  table: "Notes of one type, in columns", graph: "Who and what is related", text: "Write in a note", outline: "The note's headings, links and mentions while you write",
+  inspector: "The selected note: properties, text, links", almanac: "The day's sky, weather and events", languages: "The languages of a place or person",
+  language: "Words, sounds and grammar of a language", calculators: "Population, farmland and services", workbench: "What's unfinished, missing or only in the text",
+  checks: "Borders and dates that disagree", history: "Every change, and undoing one", features: "The shapes on the map, and their order", locality: "What is known about one point",
+};
 
 export const PANELS: Record<string, PanelKind> = Object.fromEntries([
   k("explorer", "Explorer", "📁", { component: ExplorerPanel, defaultPlacement: { side: "left" }, minWidth: 160 }),
@@ -74,4 +84,13 @@ export const PANELS: Record<string, PanelKind> = Object.fromEntries([
   k("battle", "Battle", "⚔", { component: BattlePanel, defaultPlacement: { side: "center" } }),
   k("checks", "Checks", "✓", { component: ChecksPanel, defaultPlacement: { tabWith: "inspector" }, gmOnly: true, minWidth: 300 }),
   k("history", "Edit history", "⟲", { component: HistoryPanel, defaultPlacement: { tabWith: "inspector" }, gmOnly: true, minWidth: 220 }),
-].map((p) => [p.kind, p]));
+].map((p) => [p.kind, { ...p, about: ABOUT[p.kind] }]));
+
+/** The Window menu's groups. The Battle view opens from a battle's note, so it isn't here. */
+export const PANEL_GROUPS: [string, string[]][] = [
+  ["Explore", ["explorer", "map", "timeline", "table", "graph"]],
+  ["Write", ["text", "outline", "inspector"]],
+  ["World", ["almanac", "languages", "language", "calculators"]],
+  ["Improve", ["workbench", "checks", "history"]],
+  ["Map tools", ["features", "locality"]],
+];

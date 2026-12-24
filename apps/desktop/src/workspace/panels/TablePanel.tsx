@@ -2,7 +2,8 @@
 // (DOCKING.md §4.1): the first under `wb.table:<root>` as before, the others with the layout.
 import { memo } from "react";
 import { TableView, type TablePrefs } from "../../TableView.tsx";
-import { TimeBar } from "../../TimeBar.tsx";
+import { FilterButton } from "../../FilterButton.tsx";
+import { PanelDate } from "../../TimeBar.tsx";
 import type { PanelProps } from "../panels.ts";
 import { store } from "../prefs.ts";
 import { useWs } from "../store.ts";
@@ -11,7 +12,7 @@ import { useWs } from "../store.ts";
 const opened = new Set<string>();
 
 export const TablePanel = memo(function TablePanel({ id, params, setParams, setTitle }: PanelProps) {
-  const { info, mapCursor, match, openNote, run, selected, setMapCursor, setSync, setWindowDays, sync, vault, version, windowDays } = useWs();
+  const { info, mapCursor, match, openNote, run, selected, vault, version } = useWs();
   const first = id === "table";
   const saved: TablePrefs = first ? store.get(`wb.table:${info.root}`, {}) : ((params.table as TablePrefs | undefined) ?? {});
   // it starts with the selected note's type, else the one shown last
@@ -25,9 +26,8 @@ export const TablePanel = memo(function TablePanel({ id, params, setParams, setT
   };
   return (
     <div className="map-col">
-      <TableView key={id} vault={vault} version={version} cursor={mapCursor} match={match} selected={selected} onSelect={openNote} run={run} initial={initial} onPrefs={onPrefs} />
-      <TimeBar vault={vault} version={version} cursor={mapCursor} onChange={setMapCursor} sync={sync.map} onSync={(g) => setSync({ ...sync, map: g })}
-        windowDays={windowDays} onWindow={setWindowDays} what="map" />
+      <TableView key={id} filterControl={<FilterButton />} vault={vault} version={version} cursor={mapCursor} match={match} selected={selected} onSelect={openNote} run={run} initial={initial} onPrefs={onPrefs} />
+      <PanelDate of="map" />
     </div>
   );
 });

@@ -8,7 +8,7 @@ import L from "leaflet";
 import {
   contours, gridFor, LocalityGrid, matchHere, pointIndex, taxonomyDepth, themeLegend, themeValue, type Cursor, type Locality, type Theme, type ThemeKey, type Vault,
 } from "@worldbuilder/core";
-import { Popover } from "../FilterBar.tsx";
+import { Ico, Popover } from "../FilterBar.tsx";
 import { fromLL, toLL, type MapHandle } from "../mapcoords.ts";
 import { themeOf, type EnvironmentLayerState } from "./layerState.ts";
 
@@ -105,7 +105,7 @@ export function EnvironmentControl({ vault, version, state, onChange, onEdit }: 
   const value = theme.kind === "attr" ? `a:${theme.attr}` : theme.kind, depth = theme.kind === "attr" ? taxonomyDepth(vault, theme.attr) : 1, isNumber = theme.kind === "attr" && vault.environment.attributes.get(theme.attr)?.type === "number";
   return (
     <div className="links-ctl">
-      <label className="toggle" title="Colour the map by biome, climate, height… at the date shown"><input type="checkbox" checked={state.on} onChange={(e) => set({ on: e.target.checked })} data-testid="environment-on" /> Environment</label>
+      <label className="toggle" title="Colour the map by biome, climate, height… at the date shown"><input type="checkbox" checked={state.on} onChange={(e) => set({ on: e.target.checked })} data-testid="environment-on" /> <Ico i="🌿" l="Environment" /></label>
       <Popover label="" title="Environment options">
         <label className="pick-row">Show <select value={value} aria-label="What the colours show" data-testid="environment-theme" onChange={(e) => { const v = e.target.value; set({ on: true, only: null, theme: v.startsWith("a:") ? { kind: "attr", attr: v.slice(2) } : { kind: v as "coverage" | "richness" } }); }}>
           <optgroup label="Attributes">{attrs.map((a) => <option key={a.name} value={`a:${a.name}`}>{a.name}{a.secret ? " (GM)" : ""}</option>)}</optgroup>

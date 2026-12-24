@@ -105,7 +105,7 @@ Every region of today's UI becomes a panel kind. *Multi* means several instances
 | **Region checks** | `RegionChecks` | no | Phase 11e: from modal to panel. |
 | **History** | `HistoryMenu` | no | Phase 11e: from menu to panel. |
 
-The top bar (vault, Go to…, Players, Undo/Redo, Layouts menu, Window menu) and the status bar are not dockable, so the menus that rescue a broken layout are always visible.
+The top bar (vault, Go to…, Commands, Players, Undo/Redo, Layouts menu, Window menu), the time bar at the bottom and the status bar are not dockable, so the menus that rescue a broken layout are always visible.
 
 ### 4.2 What a panel kind declares
 
@@ -245,7 +245,7 @@ Everything drag does is also in this menu, so docking works from the keyboard an
 
 ### 6.4 Window menu
 
-A **Window** menu in the top bar lists every panel kind with its shortcut. Choosing one reveals it; for multi kinds there is also *New Map*, *New Table*… It also lists open pop-outs ("Map: Varn — window 2") to bring them forward.
+A **Window** menu in the top bar lists every panel kind with its shortcut. Choosing one reveals it; for multi kinds there is also *New Map*, *New Table*… It also lists open pop-outs ("Map: Varn — window 2") to bring them forward. The kinds are grouped under headings, each with a few words on what it is for (`PANEL_GROUPS` and `about` in `panels.ts`).
 
 ---
 
@@ -393,7 +393,7 @@ Several Map, Table, Graph, Text and Inspector panels; locks; per-panel toolbars 
 
 *Done when:* two Map panels on different maps link their panning across windows, a locked Inspector keeps its note while another follows the selection, and Panes ▸ Side by side opens a docked second Map.
 
-**Status: done; see [PHASE11E.md](PHASE11E.md).** Not built: world layouts (§7.4) and a second Text or Timeline panel. The filter bar stays global and isn't folded below 1280 px.
+**Status: done; see [PHASE11E.md](PHASE11E.md).** Not built: world layouts (§7.4) and a second Text or Timeline panel. The filter bar stayed global then; since 2026-12-24 it is a button in the panels it affects ([UX-REVIEW-2 §1.5](UX-REVIEW-2.md#15-the-filter-bar-is-always-there-and-its-scope-is-unclear-p2)).
 
 ---
 

@@ -24,6 +24,8 @@ interface Props {
   onNewSession: () => void;
   /** Where the view and lane layout are remembered (the vault root); none: not remembered. */
   storeKey?: string;
+  /** The filter's button, for the panel's bar. */
+  filterControl?: React.ReactNode;
   /** Bring a note into view and flash it ("Show on timeline"). */
   focus?: { path: string; nonce: number } | null;
 }
@@ -69,7 +71,7 @@ const readJSON = <T,>(key: string | null): T | null => {
  * The axis and the era band stay pinned above the lanes; busy lanes pack into compact rows or
  * collapse to a density strip; the view is remembered per vault and follows the cursor.
  */
-export function Timeline({ vault, version, cursor, onCursor, match, selected, onSelect, run, onCreate, onNewSession, storeKey, focus }: Props) {
+export function Timeline({ vault, version, cursor, onCursor, match, selected, onSelect, run, onCreate, onNewSession, storeKey, focus, filterControl }: Props) {
   const cals = vault.calendars;
   const year = cals.default.meanYear;
   const host = useRef<HTMLDivElement>(null);
@@ -623,6 +625,7 @@ export function Timeline({ vault, version, cursor, onCursor, match, selected, on
         <button onClick={fit} title="Show all of history">Fit</button>
         <label className="toggle" title="Shade the in-world time the party has played through"><input type="checkbox" checked={showPlayed} onChange={(e) => setShowPlayed(e.target.checked)} /> Played through</label>
         <button onClick={onNewSession} title="Create the next session note">New session</button>
+        {filterControl}
         <div className="spacer" />
         <span className="muted" data-testid="timeline-count">{items.length} dated notes{recurring.length ? ` · ${recurring.length} repeating` : ""} · {mode === "type" ? "drag on a lane to add" : "group by type to add by dragging"}</span>
       </div>

@@ -45,7 +45,7 @@ bounds: [[0, 0], [4000, 3000]]
 ## Shapes and map art
 
 - Select a region, river or road and use **Draw area** / **Draw line** in its Shape section, then click on the map. **Edit shape** drags points; **New version from <date>** starts a new border from the time cursor's date, so earlier dates keep the old one.
-- `within [[Aldor]]` in the filter box shows what lies inside a region at the cursor's date. **Checks** on the map lists places whose `region` disagrees with the borders.
+- `within [[Aldor]]` under **Filter** shows what lies inside a region at the cursor's date. **Checks** on the map lists places whose `region` disagrees with the borders.
 - **Measure** (M) measures distances. **Map art** paints land, water, terrain, rivers, roads, symbols and labels, and places reference images you can calibrate and trace. Open the *Erathis - Atlas* map for an example.
 
 ## History and time
@@ -62,7 +62,7 @@ ruler@1012-01-20: "[[Queen Isra]]"
 ---
 ```
 
-Events, wars, reigns, treaties, journeys and sessions are notes too. The time bar under each map scrubs or plays through history, and **Timeline** shows it all in lanes you can drag to edit.
+Events, wars, reigns, treaties, journeys and sessions are notes too. The time bar at the bottom of the window scrubs or plays through history for every panel (bookmarks, speed and panels with their own date are under **⋯**), and **Timeline** shows it all in lanes you can drag to edit.
 
 ## Battles and scenarios
 
@@ -105,7 +105,9 @@ Everything Worldbuilder adds lives in `_worldbuilder/` inside the vault:
 | `assets/icons/` | Icons that replace or add to the built-in ones (manage them in **Icons**) |
 | `assets/units/custom/` | Unit images by kind (`cavalry.png`, `infantry.svg`, …) for `unit-symbols: custom` |
 
-Shortcuts: **Ctrl+O** quick switcher (recent notes first; it can create a note that isn't there), **Ctrl+Shift+F** search, **L** links, **Ctrl+Z / Ctrl+Shift+Z** undo and redo. Double-click a ringed place to open its map.
+**Filter**, in the bar of the Map, Timeline, Table and Graph, is one filter for all four: words or a query, types, tags, regions and dates. What is on shows as chips beside it.
+
+Shortcuts: **Ctrl+P** finds any command by name, and **?** lists every key. Others: **Ctrl+O** quick switcher (recent notes first; it can create a note that isn't there), **Ctrl+Shift+F** search, **L** links, **Ctrl+Z / Ctrl+Shift+Z** undo and redo. On the map and the Timeline, **Space** plays and pauses, **,** and **.** step, and **Home** goes to the present. The arrows move through the Explorer. Double-click a ringed place to open its map.
 
 Rename a note with **F2** or a right-click in the Explorer, or by clicking its title in the Text view or the Inspector. Drag it onto a folder to move it. Links in other notes, boards, scenarios and settings are updated, and it is one undo step.
 

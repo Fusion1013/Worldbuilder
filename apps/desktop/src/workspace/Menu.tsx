@@ -11,6 +11,10 @@ export interface MenuItem {
   title?: string;
   items?: MenuItem[];
   testid?: string;
+  /** Said beside the label, for a menu of things whose names aren't enough. */
+  about?: string;
+  /** A heading over the items after it. */
+  heading?: boolean;
 }
 export const SEP: MenuItem = { label: "-" };
 
@@ -35,12 +39,13 @@ export function MenuList({ items, at, onClose, label, anchor, doc = anchor?.owne
   }, [onClose, anchor, win]);
   return createPortal(
     <div ref={ref} className="wb-menu" role="menu" aria-label={label} style={{ left: pos.x, top: pos.y }}>
-      {items.map((it, i) => it.label === "-" ? <div key={i} className="wb-menu-sep" role="separator" /> : (
+      {items.map((it, i) => it.label === "-" ? <div key={i} className="wb-menu-sep" role="separator" /> : it.heading ? <div key={i} className="wb-menu-head" role="presentation">{it.label}</div> : (
         <div key={i} className="wb-menu-row" onMouseEnter={() => setSub(it.items ? i : null)}>
           <button role="menuitem" disabled={it.disabled} title={it.title} data-testid={it.testid} aria-haspopup={it.items ? "menu" : undefined}
             onClick={() => { if (it.items) { setSub(i); return; } it.onClick?.(); onClose(); }}>
             <span className="wb-menu-check">{it.checked ? "✓" : ""}</span>
             <span className="wb-menu-label">{it.label}</span>
+            {it.about && <span className="wb-menu-about">{it.about}</span>}
             {it.hint && <span className="wb-menu-hint">{it.hint}</span>}
             {it.items && <span className="wb-menu-hint">▸</span>}
           </button>

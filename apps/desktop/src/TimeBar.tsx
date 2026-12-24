@@ -1,152 +1,123 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { eclipseLabel, eclipsesOn, moonDay, planetsOn, planetWord, seasonAt, seasonStart, type Cursor, type Vault } from "@worldbuilder/core";
-import { cursorLabel, PLAY_RATES, setFastPlay, worldRange, type StepUnit } from "./timeui.ts";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { eclipseLabel, eclipsesOn, moonDay, planetsOn, planetWord, seasonAt, type Cursor, type Vault } from "@worldbuilder/core";
+import { cursorLabel, PLAY_RATES, type StepUnit } from "./timeui.ts";
 import { Popover } from "./FilterBar.tsx";
+import { useWs } from "./workspace/store.ts";
+import type { Clock, OwnDate } from "./workspace/time.ts";
 
-export type SyncGroup = "main" | "none";
-
-interface Props {
-  vault: Vault;
-  version: number;
-  cursor: Cursor;
-  onChange: (t: Cursor) => void;
-  sync: SyncGroup;
-  onSync: (s: SyncGroup) => void;
-  /** Days of history shown before the cursor (null: each type's own linger). */
-  windowDays: number | null;
-  onWindow: (d: number | null) => void;
-  /** Label for what this bar drives ("map", "timeline"). */
-  what: string;
+/** Back, forward, play and the date: what the window's bar and a panel's own date share. */
+function DateControls({ clock, cursor }: { clock: Clock; cursor: Cursor }) {
+  const { time, vault, version } = useWs();
+  const cals = vault.calendars;
+  const { unit, playing } = time, on = playing === clock, unitName = unit === "event" ? "event" : unit === "decade" ? "10 years" : unit === "century" ? "100 years" : `one ${unit}`;
+  const [typed, setTyped] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const commit = () => {
+    if (typed === null) return;
+    const s = typed.trim();
+    if (!s) { setTyped(null); setError(null); return; }
+    const r = cals.parse(s);
+    if ("error" in r) { setError(r.error); return; }
+    time.go(clock, r.from);
+    setTyped(null); setError(null);
+  };
+  const repeating = useMemo(() => [...vault.notes.values()].filter((n) => vault.time.noteTime(n).recurring), [vault, version]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // what kind of day it is, on hover
+  const title = () => {
+    if (cursor === null) return "Timeless: everything is shown, properties at their present value";
+    const moons = (cals.default.def.moons ?? []).filter((m) => m.cycle > 0).map((m) => `${m.name}: ${moonDay(cals.default, m, cursor).name}`);
+    const planets = planetsOn(vault, cursor).filter((p) => p.state !== "visible").map((p) => `${p.planet.name}: ${planetWord(p.state)}`);
+    const today = repeating.filter((n) => vault.time.occurring(n, cursor)).map((n) => n.title);
+    return [cals.default.weekday(Math.floor(cursor)), seasonAt(cals.default, cursor)?.name, ...eclipsesOn(vault, cursor).map((e) => eclipseLabel(vault, e)), ...today.slice(0, 5), today.length > 5 && `${today.length - 5} more`,
+      ...moons, ...planets, ...cals.list.filter((c) => c !== cals.default).map((c) => `${c.name}: ${cals.format(cursor, "day", c)}`)].filter(Boolean).join(" · ");
+  };
+  return (
+    <>
+      <button className="icon" title={unit === "event" ? "Back to the event before (,)" : `Back ${unitName} (,)`} aria-label="Step back" onClick={() => time.step(clock, -1)}>◀</button>
+      {clock === "main" && <select value={unit} aria-label="Step size" title="How far a step goes" onChange={(e) => time.setUnit(e.target.value as StepUnit)}>
+        <option value="day">day</option><option value="month">month</option>{!!cals.default.def.seasons?.length && <option value="season">season</option>}<option value="year">year</option>
+        <option value="decade">10 years</option><option value="century">100 years</option><option value="event">next event</option>
+      </select>}
+      <button className="icon" title={unit === "event" ? "Forward to the next event (.)" : `Forward ${unitName} (.)`} aria-label="Step forward" onClick={() => time.step(clock, 1)}>▶</button>
+      <button className={"icon" + (on ? " on" : "")} aria-label={on ? "Pause" : "Play"} title={(on ? "Pause" : "Play through history") + " (Space)"} data-testid={"time-play-" + clock} onClick={() => time.toggle(clock)}>{on ? "⏸" : "⏵"}</button>
+      <input className={"time-date" + (error ? " bad" : "")} aria-label="Date" title={error ?? title()} data-testid={clock === "main" ? "time-date" : "time-date-" + clock}
+        value={typed ?? cursorLabel(vault, cursor === null ? null : Math.floor(cursor))}
+        onFocus={() => setTyped(cursor === null ? "" : cals.fc(Math.floor(cursor)))}
+        onChange={(e) => { setTyped(e.target.value); setError(null); }}
+        onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setTyped(null); setError(null); (e.target as HTMLInputElement).blur(); } }} />
+      {error && <span className="query-error" role="alert">{error}</span>}
+    </>
+  );
 }
 
 /**
- * The time bar under a map (design §9.9): date in the world calendar, step and play controls,
- * Timeless, Present and bookmarks, the history window, sync group, and a mini-timeline showing how
- * busy each period is. Click or drag the mini-timeline to scrub.
+ * The window's time bar (UX review 2 §1.1): one row at the bottom, for every panel that follows the
+ * window's date. The histogram is the scrubber; what's set once and left alone is under ⋯.
  */
-export function TimeBar({ vault, version, cursor, onChange, sync, onSync, windowDays, onWindow, what }: Props) {
-  const cals = vault.calendars;
-  const year = cals.default.meanYear;
-  const range = useMemo(() => worldRange(vault), [vault, version]);
-  const moments = useMemo(() => vault.time.moments(vault.notes.values()), [vault, version]);
-  const bookmarks = useMemo(() => vault.bookmarks(), [vault, version]);
-  const [unit, setUnit] = useState<StepUnit>("year");
-  const [rate, setRate] = useState(3);
-  const [playing, setPlaying] = useState(false);
-  const [typed, setTyped] = useState<string | null>(null);
-  const [typedError, setTypedError] = useState<string | null>(null);
-  const cur = useRef(cursor);
-  cur.current = cursor;
-  const change = useRef(onChange);
-  change.current = onChange;
-
-  // playback: advance by `rate` per second, stop at the end of the range
-  useEffect(() => {
-    if (!playing) return;
-    let last = performance.now(), raf = 0;
-    const perSec = PLAY_RATES[rate].days(year);
-    const frame = (now: number) => {
-      const dt = Math.min(1, (now - last) / 1000);   // slow or throttled frames keep the real speed; a long pause (hidden tab) doesn't jump ahead
-      last = now;
-      const t = (cur.current ?? range[0]) + perSec * dt;
-      if (t >= range[1]) { change.current(range[1]); setPlaying(false); return; }
-      cur.current = t;
-      change.current(t);
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, rate, range, year]);
-
-  useEffect(() => {
-    if (!playing || PLAY_RATES[rate].days(year) < year) return;
-    setFastPlay(true);
-    return () => setFastPlay(false);
-  }, [playing, rate, year]);
-
-  const step = (dir: 1 | -1) => {
-    const t = cursor ?? vault.present() ?? range[0];
-    if (unit === "event") {
-      const next = dir > 0 ? moments.find((m) => m > t + 0.5) : [...moments].reverse().find((m) => m < t - 0.5);
-      if (next !== undefined) onChange(next);
-      return;
-    }
-    if (unit === "season") {
-      const next = seasonStart(cals.default, t, dir);
-      if (next !== undefined) onChange(next);
-      return;
-    }
-    const [n, u] = unit === "decade" ? [10, "year"] as const : unit === "century" ? [100, "year"] as const : [1, unit];
-    onChange(cals.add(Math.floor(t), dir * n, u));
-  };
-
-  const commitTyped = () => {
-    if (typed === null) return;
-    const s = typed.trim();
-    if (!s) { setTyped(null); setTypedError(null); return; }
-    const r = cals.parse(s);
-    if ("error" in r) { setTypedError(r.error); return; }
-    onChange(r.from);
-    setTyped(null); setTypedError(null);
-  };
-
-  const weekday = cursor !== null ? cals.default.weekday(Math.floor(cursor)) : undefined;
-  const season = cursor !== null ? seasonAt(cals.default, cursor)?.name : undefined;
-  const moons = cursor !== null ? (cals.default.def.moons ?? []).filter((m) => m.cycle > 0).map((m) => `${m.name}: ${moonDay(cals.default, m, cursor).name}`) : [];
-  const planets = cursor !== null ? planetsOn(vault, cursor).filter((p) => p.state !== "visible").map((p) => `${p.planet.name}: ${planetWord(p.state)}`) : [];
-  const repeating = useMemo(() => [...vault.notes.values()].filter((n) => vault.time.noteTime(n).recurring), [vault, version]);
-  const today = cursor !== null ? repeating.filter((n) => vault.time.occurring(n, cursor)).map((n) => n.title) : [];
-  const skyToday = cursor !== null ? eclipsesOn(vault, cursor).map((e) => eclipseLabel(vault, e)) : [];
-  const title = cursor === null ? "Timeless: everything is shown, properties at their present value"
-    : [weekday, season, ...skyToday, ...today.slice(0, 5), today.length > 5 && `${today.length - 5} more`, ...moons, ...planets, ...cals.list.filter((c) => c !== cals.default).map((c) => `${c.name}: ${cals.format(cursor, "day", c)}`)].filter(Boolean).join(" · ");
-  const windows: [string, number | null][] = [["By type", null], ["1 month", Math.round(year / 12)], ["1 year", Math.round(year)], ["10 years", Math.round(year * 10)], ["100 years", Math.round(year * 100)], ["All history", Infinity]];
-
+export function TimeBar() {
+  const { cursors, ownDate, setOwnDate, setTimeBar, setWindowDays, time, vault, version, windowDays } = useWs();
+  const cursor = cursors.main, year = vault.calendars.default.meanYear, { range, present } = time;
+  const bookmarks = useMemo(() => vault.bookmarks(), [vault, version]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const windows: [string, number | null][] = [["As each type says", null], ["1 month", Math.round(year / 12)], ["1 year", Math.round(year)], ["10 years", Math.round(year * 10)], ["100 years", Math.round(year * 100)], ["All history", Infinity]];
+  if (windowDays !== null && !windows.some((w) => w[1] === windowDays)) windows.push([`${windowDays} days`, windowDays]);
   return (
-    <div className="time-bar" role="group" aria-label={`Time for the ${what}`}>
-      <div className="time-controls">
-        <button className="icon" title="Earliest date" aria-label="Go to the earliest date" onClick={() => onChange(range[0])}>⏮</button>
-        <button className="icon" title={`Back one ${unit}`} aria-label="Step back" onClick={() => step(-1)}>◀</button>
-        <select value={unit} aria-label="Step size" onChange={(e) => setUnit(e.target.value as StepUnit)}>
-          <option value="day">day</option><option value="month">month</option>{!!cals.default.def.seasons?.length && <option value="season">season</option>}<option value="year">year</option>
-          <option value="decade">10 years</option><option value="century">100 years</option><option value="event">next event</option>
-        </select>
-        <button className="icon" title={`Forward one ${unit}`} aria-label="Step forward" onClick={() => step(1)}>▶</button>
-        <button className={"icon" + (playing ? " on" : "")} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play through history"}
-          onClick={() => { if (!playing && (cursor === null || cursor >= range[1] - 1)) onChange(range[0]); setPlaying(!playing); }}>{playing ? "⏸" : "⏵"}</button>
-        <select value={rate} aria-label="Play speed" onChange={(e) => setRate(Number(e.target.value))}>
-          {PLAY_RATES.map((r, i) => <option key={r.label} value={i}>{r.label}</option>)}
-        </select>
-        <input className={"time-date" + (typedError ? " bad" : "")} aria-label="Date" title={typedError ?? title} data-testid="time-date"
-          value={typed ?? cursorLabel(vault, cursor === null ? null : Math.floor(cursor))}
-          onFocus={() => setTyped(cursor === null ? "" : cals.fc(Math.floor(cursor)))}
-          onChange={(e) => { setTyped(e.target.value); setTypedError(null); }}
-          onBlur={commitTyped} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setTyped(null); setTypedError(null); (e.target as HTMLInputElement).blur(); } }} />
-        <button className={"chip" + (cursor === null ? " active" : "")} aria-pressed={cursor === null} title="Show everything, whatever its dates"
-          onClick={() => { setPlaying(false); onChange(cursor === null ? (vault.present() ?? range[0]) : null); }}>Timeless</button>
-        {vault.present() !== null && <button onClick={() => { setPlaying(false); onChange(vault.present()); }} title={`The world's present: ${cursorLabel(vault, vault.present())}`}>Present</button>}
-        {bookmarks.length > 0 && (
-          <select value="" aria-label="Bookmarks" onChange={(e) => { if (e.target.value !== "") { setPlaying(false); onChange(Number(e.target.value)); } }}>
-            <option value="">Bookmarks…</option>
-            {bookmarks.map((b) => <option key={b.name} value={b.day}>{b.name} · {cursorLabel(vault, b.day)}</option>)}
-          </select>
-        )}
-        <Popover label={windowDays === null ? "Window" : `Window: ${windows.find((w) => w[1] === windowDays)?.[0] ?? `${windowDays} d`}`} active={windowDays !== null}
-          title="How long history stays on the map after it happened">
-          <div className="pick-list">
-            {windows.map(([label, d]) => (
-              <label key={label} className="pick-row"><input type="radio" checked={windowDays === d} onChange={() => onWindow(d)} />{label}</label>
-            ))}
+    <div className="time-bar" role="group" aria-label="Time" data-testid="time-bar">
+      <DateControls clock="main" cursor={cursor} />
+      <button className={"chip" + (cursor === null ? " active" : "")} aria-pressed={cursor === null} title="Show everything, whatever its dates"
+        onClick={() => time.go("main", cursor === null ? (present ?? range[0]) : null)}>Timeless</button>
+      {present !== null && <button onClick={() => time.go("main", present)} title={`The world's present: ${cursorLabel(vault, present)} (Home)`}>Present</button>}
+      <MiniTimeline vault={vault} version={version} range={range} moments={time.moments} cursor={cursor} bookmarks={bookmarks} onScrub={(t) => time.go("main", t)} />
+      <Popover label="⋯" active={windowDays !== null || ownDate !== "none"} title="Bookmarks, play speed, how long history stays on the map, and panels with a date of their own" testid="time-more">
+        <div className="time-more">
+          {bookmarks.length > 0 && <label>Go to
+            <select value="" aria-label="Bookmarks" onChange={(e) => { if (e.target.value !== "") time.go("main", Number(e.target.value)); }}>
+              <option value="">a bookmark…</option>
+              {bookmarks.map((b) => <option key={b.name} value={b.day}>{b.name} · {cursorLabel(vault, b.day)}</option>)}
+            </select>
+          </label>}
+          <label>Play speed
+            <select value={time.rate} aria-label="Play speed" onChange={(e) => time.setRate(Number(e.target.value))}>
+              {PLAY_RATES.map((r, i) => <option key={r.label} value={i}>{r.label}</option>)}
+            </select>
+          </label>
+          <label title="How long history stays on the map after it happened">Keep history on the map
+            <select value={windows.findIndex((w) => w[1] === windowDays)} aria-label="Keep history on the map" data-testid="time-window" onChange={(e) => setWindowDays(windows[Number(e.target.value)][1])}>
+              {windows.map(([label], i) => <option key={label} value={i}>{label}</option>)}
+            </select>
+          </label>
+          <label title="A panel with its own date gets a small date control of its own">This date is for
+            <select value={ownDate} aria-label="Which panels follow this date" data-testid="time-own" onChange={(e) => setOwnDate(e.target.value as OwnDate)}>
+              <option value="none">every panel</option>
+              <option value="timeline">all but the Timeline</option>
+              <option value="map">the Timeline only</option>
+            </select>
+          </label>
+          <div className="row">
+            <button onClick={() => time.go("main", range[0])}>Earliest date</button>
+            <button onClick={() => setTimeBar(false)} title="The date in the status bar opens it again" data-testid="time-hide">Hide this bar</button>
           </div>
-        </Popover>
-        <label className="toggle" title="Bars in the same sync group share one time cursor">
-          Sync
-          <select value={sync} aria-label={`Sync group of the ${what}`} onChange={(e) => onSync(e.target.value as SyncGroup)}>
-            <option value="main">Main</option><option value="none">None</option>
-          </select>
-        </label>
-        {typedError && <span className="query-error" role="alert">{typedError}</span>}
-      </div>
-      <MiniTimeline vault={vault} version={version} range={range} moments={moments} cursor={cursor} bookmarks={bookmarks} onScrub={(t) => { setPlaying(false); onChange(t); }} />
+        </div>
+      </Popover>
+    </div>
+  );
+}
+
+/**
+ * A panel's own small date control: when it doesn't follow the window's date, or is in a window of its
+ * own, where the time bar isn't.
+ */
+export function PanelDate({ of }: { of: "map" | "timeline" }) {
+  const { cursors, ownDate, setOwnDate } = useWs();
+  const own = ownDate === of, ref = useRef<HTMLDivElement>(null);
+  const [out, setOut] = useState(false);
+  useLayoutEffect(() => setOut(ref.current!.ownerDocument !== document));
+  return (
+    <div ref={ref} className="panel-date" hidden={!own && !out} data-testid={"panel-date-" + of}>
+      {(own || out) && <>
+        <DateControls clock={own ? of : "main"} cursor={cursors[own ? of : "main"]} />
+        {own && <><span className="muted">{of === "map" ? "Its own date (map, table, graph)" : "Its own date"}</span>
+          <button onClick={() => setOwnDate("none")} title="Use the date in the time bar at the bottom of the window">Follow the window's date</button></>}
+      </>}
     </div>
   );
 }

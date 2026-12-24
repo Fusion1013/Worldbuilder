@@ -5,6 +5,7 @@ import { useVaultVersion } from "./util.ts";
 import { useWorkspaceModel, type Status, type WorkspaceProps } from "./workspace/model.ts";
 import { createWorkspaceStore, useWs, WorkspaceContext } from "./workspace/store.ts";
 import { DockLayout } from "./workspace/DockLayout.tsx";
+import { TimeBar } from "./TimeBar.tsx";
 import { TopBar } from "./workspace/panels/TopBar.tsx";
 import { StatusBar } from "./workspace/panels/StatusBar.tsx";
 import { Dialogs } from "./workspace/panels/Dialogs.tsx";
@@ -63,12 +64,18 @@ function Workspace(props: WorkspaceProps) {
   return <WorkspaceContext.Provider value={store}><Shell /></WorkspaceContext.Provider>;
 }
 
+/** The one time bar, under the panels; hidden, the status bar's date brings it back. */
+const WindowTime = memo(function WindowTime() {
+  return useWs((w) => w.timeBar) ? <TimeBar /> : null;
+});
+
 const Shell = memo(function Shell() {
   const focusMode = useWs((w) => w.focusMode && w.textShown);
   return (
     <div className={"app" + (focusMode ? " focus-mode" : "")}>
       <TopBar />
       <DockLayout />
+      <WindowTime />
       <StatusBar />
       <Dialogs />
     </div>

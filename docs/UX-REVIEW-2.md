@@ -424,7 +424,7 @@ Sizes: **S** is a change in one or two components, **M** touches several, **L** 
 | [7.1](#71-table-starts-on-the-wrong-type-with-too-many-columns-p2) | Sensible first Table | Table | P2 | S |
 | [7.3](#73-the-first-graph-is-unreadable-p2) | Start the Graph around the selected note | Graph | P2 | S |
 | [2.7](#27-the-status-bar-counts-wrongly-p3) | Correct the place count | Feedback | P3 | S |
-| | **Step 3: speed and space** | | | |
+| | **Step 3: speed and space** (done 2026-12-24) | | | |
 | [3.1](#31-no-command-palette-and-no-shortcut-list-p1) | Command palette and shortcut sheet | Finding | P1 | M |
 | [1.1](#11-the-time-bar-repeats-under-every-panel-p1) | One time bar for the window | Layout | P1 | M |
 | [4.1](#41-the-inspector-is-one-very-long-page-p1) | Collapsible, reordered Inspector | Inspector | P1 | M |
@@ -475,6 +475,17 @@ Sizes: **S** is a change in one or two components, **M** touches several, **L** 
 - **Table (7.1).** The columns hidden in the old way aren't carried over: each type starts from its first eight.
 - **Graph (7.3).** The note in the middle no longer fades the others. A Graph opened before this keeps its settings, and with no note selected it still starts with everything.
 
+**Step 3 is done (2026-12-24).** Where it differs from the suggestions, or settles something they left open:
+
+- **Commands (3.1).** The list takes what the menus offer from the menus themselves, so a new menu item is in the palette too. It also has the saved filters, the bookmarks and the maps. Keys that only do something with the mouse, or only in one panel, are in the **?** sheet but not in the palette. *Add starter types* opens the Types window, where the button is.
+- **Time bar (1.1).** The bookmarks, play speed, how long history stays and *Earliest date* are under **⋯**, with which panels follow the date. Only one of the two may have its own date: the Timeline, or the Map, Table and Graph together. A world saved with both apart keeps the map's own date, and the window takes the Timeline's. Hidden, the bar comes back with a click on the date in the status bar. A panel in a window of its own shows the small date control as well, because the bar isn't there.
+- **Filter (1.5).** At most three chips fit in a panel's bar; the rest are counted. A map narrower than 480 px shows only the count. Several plain words find notes that have all of them. *Clear all* also turns off the map's own filter.
+- **Map (5.2).** The hint is written out for the first four starts, or until it's closed. Controls become icons when the map's bar is under 900 px wide and its tools under 560 px. Side by side, the opened bar still takes several rows, but it is closed to one unless **More** is pressed.
+- **Inspector (4.1).** The order is Properties, Relations and links, Timeline, Text, More. *More* holds the environment, population, shape and languages. Which are folded is remembered for every note, not per type.
+- **Window menu (1.4).** The *Language editor* is under World and *Edit history* under Improve. Neither was in the suggestion.
+- **Time keys (6.1).** Space also pans the map while it's held, so only a short tap plays. The keys are off while a drawing tool is in use, where a dot is part of a length.
+- **Explorer (3.4).** Down goes from the search box into the list, and Up goes back. The arrows work in the search results too.
+
 **Where to start.** Step 1 is six small changes, and it removes every case found where the app changes or loses something without saying so. After that, the command palette (3.1) and the single time bar (1.1) give the most back.
 
 ---
@@ -486,7 +497,7 @@ Numbers are those in [UX-REVIEW.md](UX-REVIEW.md).
 | State | Items |
 |---|---|
 | **Done** | 3.4 search context, 4.1 property inputs (as noted there), 6.3 Timeline labels |
-| **Partly done** | 1.1 bars per view (the filter bar is still global) · 2.2 map fit (on load only) · 2.3 labels and selection ring (overlaps remain) · 3.1 rename, move and note menu (no folder menu or duplicate) · 7.2 Graph (*Around* and *Scope* exist, but aren't the default) · 8.1 player safety (GM-only maps are held back; the sign is a small dot) · 10.1 dialog markup |
+| **Partly done** | 1.1 bars per view (since Step 3 the filter is in each panel it affects) · 2.2 map fit (on load only) · 2.3 labels and selection ring (overlaps remain) · 3.1 rename, move and note menu (no folder menu or duplicate) · 7.2 Graph (*Around* and *Scope* exist, but aren't the default) · 8.1 player safety (GM-only maps are held back; the sign is a small dot) · 10.1 dialog markup |
 | **Still open** | 1.2 · 1.3 · 1.4 · 1.5 · 1.6 · 1.7 · 1.8 · 2.1 · 2.4 · 2.5 · 3.2 · 3.3 · 4.2 · 4.3 · 4.4 · 5.1 · 5.2 · 6.1 · 6.2 · 7.1 · 8.2 · 9.1 · 9.2 · 10.2 · 10.3 |
 
 Most open items come back here with new evidence. Still valid but not repeated as items of their own: stacked warning banners (1.3), Delete beside everyday buttons (4.4), hiding the Explorer while writing (9.2) and narrow windows (10.3).

@@ -38,6 +38,8 @@ interface Props {
   run: (label: string, ms: Mutation[]) => Promise<boolean>;
   /** The filter bar's match (the "All notes" board only). */
   match?: ((n: import("@worldbuilder/core").NoteRecord) => boolean) | null;
+  /** The filter's button, for the panel's bar. */
+  filterControl?: React.ReactNode;
   /** Open a board note in this panel (after Save as board). */
   onOpenBoard?: (path: string) => void;
   /** The players' window: the chart alone, with nothing to change. */
@@ -518,6 +520,7 @@ export function BoardView(p: Props) {
       }}>
       <div className="table-bar">
         {!p.viewer && <strong className="bv-name">{title}</strong>}
+        {p.filterControl}
         {p.viewer && <span className="muted" data-testid="board-stats">{data.at !== null ? year(data.at) : ""}</span>}
         {!p.viewer && <>
         <div className="bv-modes" role="group" aria-label="Board mode">

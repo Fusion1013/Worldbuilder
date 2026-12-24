@@ -4,7 +4,7 @@
  */
 import { useMemo, useState } from "react";
 import { boardData, DEFAULT_BOARD, type BoardSettings, type Cursor, type Mutation, type Vault } from "@worldbuilder/core";
-import { Popover } from "../FilterBar.tsx";
+import { Ico, Popover } from "../FilterBar.tsx";
 import type { MapHandle } from "../mapcoords.ts";
 import { MapRelations } from "./MapRelations.tsx";
 import type { RelationsLayerState } from "./layerState.ts";
@@ -28,7 +28,7 @@ export function RelationsPanel({ vault, version, cursor, state, onChange }: { va
   const set = (x: Partial<RelationsLayerState>) => onChange({ ...state, ...x });
   return (
     <div className="links-ctl">
-      <label className="toggle" title="Show relations between places, and between the people and factions there"><input type="checkbox" checked={state.on} onChange={(e) => set({ on: e.target.checked })} data-testid="relations-on" /> Relations</label>
+      <label className="toggle" title="Show relations between places, and between the people and factions there"><input type="checkbox" checked={state.on} onChange={(e) => set({ on: e.target.checked })} data-testid="relations-on" /> <Ico i="🕸" l="Relations" /></label>
       <Popover label="" title="Relation options"><Options vault={vault} version={version} cursor={cursor} state={state} set={set} /></Popover>
     </div>
   );

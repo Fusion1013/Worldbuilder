@@ -9,7 +9,7 @@ import {
   arc, atlasAreas, isoglosses, labelPoint, languageArcs, languageIndex, languageProfile, speechCells, speechFills, speechPoints, themeKey, themeLabel, themeValues,
   type AtlasTheme, type AtlasValue, type Cursor, type LanguageProfile, type SpeechFill, type SpeechMode, type Vault,
 } from "@worldbuilder/core";
-import { Popover } from "../FilterBar.tsx";
+import { Ico, Popover } from "../FilterBar.tsx";
 import { fromLL, toLL, type MapHandle } from "../mapcoords.ts";
 import { AtlasOptions } from "./AtlasControls.tsx";
 import { LAYER_ROLES, ROLE_LABELS, type LanguagesLayerState } from "./layerState.ts";
@@ -233,7 +233,7 @@ export function LanguagesControl({ vault, version, cursor, state, onChange }: { 
   const langs = [...languageIndex(vault).byPath.values()];
   return (
     <div className="links-ctl">
-      <label className="toggle" title="Show which languages are spoken where, at the date shown"><input type="checkbox" checked={state.on} onChange={(e) => set({ on: e.target.checked })} data-testid="languages-on" /> Languages</label>
+      <label className="toggle" title="Show which languages are spoken where, at the date shown"><input type="checkbox" checked={state.on} onChange={(e) => set({ on: e.target.checked })} data-testid="languages-on" /> <Ico i="🗣" l="Languages" /></label>
       <Popover label="" title="Language options">
         <div className="seg" role="group" aria-label="What the colours show">
           {MODES.map((m) => <button key={m.id} className={!state.only && !state.theme && state.mode === m.id ? "on" : ""} title={m.title} data-testid={`languages-${m.id}`} onClick={() => set({ mode: m.id, only: null, theme: null, on: true })}>{m.label}</button>)}
