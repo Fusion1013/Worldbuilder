@@ -12,6 +12,15 @@ export type Dir = "left" | "right" | "above" | "below" | "within";
  */
 export const kindOf = (id: string) => { const i = id.indexOf(":"); return i < 0 ? id : id.slice(0, i); };
 
+/**
+ * The state a panel set while it was opening, if any. `now` is what dockview's `getParameters` says, and it
+ * says {} until something updates it, whatever the panel was `opened` with: empty means nothing was set.
+ */
+export function setWhileOpening(opened: Record<string, unknown> | undefined, now: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  if (!now || !Object.keys(now).length) return null;
+  return JSON.stringify(now) === JSON.stringify(opened ?? {}) ? null : now;
+}
+
 /** One panel of a built-in layout, placed relative to a panel placed before it. */
 export interface Slot {
   /** The panel's id: its kind, or `kind:instance` for a second one (see `kindOf`). */

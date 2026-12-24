@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arrangementKey, BUILTINS, sameArrangement, TOOL_PANELS, clampBox, popoutPanels, dockToBuiltin, kindOf, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
+import { arrangementKey, BUILTINS, sameArrangement, TOOL_PANELS, clampBox, popoutPanels, setWhileOpening, dockToBuiltin, kindOf, fromOldView, kindsIn, layoutFile, nameProblem, parseLayoutFile, sortedLayouts, validateDock, type NamedLayout } from "./layouts.ts";
 
 const KNOWN = new Set(["explorer", "map", "timeline", "table", "graph", "calculators", "text", "inspector", "features", "locality", "outline", "battle"]);
 const leaf = (id: string, views: string[], activeView = views[0], size = 100) => ({ type: "leaf", data: { id, views, activeView }, size });
@@ -20,6 +20,16 @@ test("every built-in places each panel after its reference, once", () => {
     for (const a of b.active) assert.ok(seen.has(a), `${b.id}: active ${a} is in the layout`);
     assert.ok(seen.has("explorer"), `${b.id} has the Explorer`);
   }
+});
+
+test("a panel keeps what it was opened with, unless it set its own state meanwhile", () => {
+  const board = { board: "Boards/Cosmology.md" };
+  assert.equal(setWhileOpening(board, {}), null, "dockview says {} for a panel nothing has updated yet");
+  assert.equal(setWhileOpening(board, undefined), null);
+  assert.equal(setWhileOpening(board, { ...board }), null);
+  assert.equal(setWhileOpening(undefined, {}), null);
+  assert.deepEqual(setWhileOpening({}, { local: { hops: 2 } }), { local: { hops: 2 } });
+  assert.deepEqual(setWhileOpening(board, { ...board, local: {} }), { ...board, local: {} });
 });
 
 test("the old View switch maps to a built-in", () => {

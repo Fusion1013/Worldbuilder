@@ -7,7 +7,7 @@ import { DockviewReact, themeDark, type DockviewApi, type DockviewReadyEvent, ty
 import "dockview-react/dist/styles/dockview.css";
 import { applyBuiltin, applyConstraints, ensureRequired, reveal, rememberPlace, syncMapPanels } from "./dock.ts";
 import { watchDragOut } from "./dragOut.ts";
-import { arrangementKey, clampPopouts, DEFAULT_LAYOUT, fromOldView, TOOL_PANELS, validateDock, type Box, type SavedDock } from "./layouts.ts";
+import { arrangementKey, clampPopouts, DEFAULT_LAYOUT, fromOldView, setWhileOpening, TOOL_PANELS, validateDock, type Box, type SavedDock } from "./layouts.ts";
 import { MenuList } from "./Menu.tsx";
 import { closePanel, tabMenu, toggleMaximize } from "./menus.ts";
 import { kindOf, PANELS } from "./panels.ts";
@@ -33,8 +33,8 @@ function PanelHost({ kind, props }: { kind: string; props: IDockviewPanelProps }
   useEffect(() => {
     const d = api.onDidParametersChange((p) => setParamsState({ ...(p as Record<string, unknown>) }));
     // a panel may set its state as it opens, before this listens
-    const now = api.getParameters<Record<string, unknown>>();
-    if (JSON.stringify(now) !== JSON.stringify(seen.current ?? {})) setParamsState({ ...now });
+    const now = setWhileOpening(seen.current, api.getParameters<Record<string, unknown>>());
+    if (now) setParamsState({ ...now });
     return () => d.dispose();
   }, [api]);
   const setParams = useMemo(() => (p: Record<string, unknown>) => api.updateParameters(p), [api]);
